@@ -62,7 +62,8 @@ bool _roomsStatusError = false;
 int _roomMaxMics = 8;
 int _roomLevel = 1;
 bool _allowGuestMic = true;
-bool _allowGuestGifts = true;
+bool _allowGuestEntry = true;
+  bool _allowGuestGifts = true;
 bool _allowGifts = true;
 bool _allowChat = true;
 List<dynamic> _roomLevels = const [];
@@ -543,7 +544,8 @@ if (!mounted) return;
 setState(() {
 _roomMaxMics = ((cfg['maxMics'] as num?)?.toInt() ?? _roomMaxMics).clamp(2, 16);
 _roomLevel = ((cfg['level'] ?? cfg['roomLevel']) as num?)?.toInt().clamp(1, 10) ?? _roomLevel;
-_allowGuestMic = cfg['allowGuestMic'] as bool? ?? _allowGuestMic;
+_allowGuestEntry = cfg['allowGuestEntry'] as bool? ?? _allowGuestEntry;
+  _allowGuestMic = cfg['allowGuestMic'] as bool? ?? _allowGuestMic;
 _allowGuestGifts = cfg['allowGuestGifts'] as bool? ?? _allowGuestGifts;
 _allowGifts = cfg['allowGifts'] as bool? ?? _allowGifts;
 _allowChat = cfg['allowChat'] as bool? ?? _allowChat;
@@ -579,7 +581,8 @@ final payload = <String, dynamic>{
 if (room.isNotEmpty) 'room': room,
 'maxMics': _roomMaxMics,
 'level': _roomLevel,
-'allowGuestMic': _allowGuestMic,
+'allowGuestEntry': _allowGuestEntry,
+  'allowGuestMic': _allowGuestMic,
 'allowGuestGifts': _allowGuestGifts,
 'allowGifts': _allowGifts,
 'allowChat': _allowChat,
@@ -719,7 +722,8 @@ label: Text('المستوى $lvl: $mics مايك | الحد $limit'),
 }).toList(),
 ),
 const SizedBox(height: 8),
-SwitchListTile(
+SwitchListTile(title: const Text('تفعيل دخول الزائر (الضيف) للغرفة'), value: _allowGuestEntry, onChanged: (v) => setState(() => _allowGuestEntry = v)),
+  SwitchListTile(
 title: const Text('السماح للضيف بالمايك (allowGuestMic)'),
 value: _allowGuestMic,
 onChanged: (v) => setState(() => _allowGuestMic = v),
