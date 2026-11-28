@@ -4,7 +4,6 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import '../../widgets/social_link_popup.dart';
 import 'live_room_web.dart' if (dart.library.io) 'live_room_native.dart';
 
 class HalaaLiveRoomScreen extends StatefulWidget {
@@ -45,7 +44,7 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     final response = body == null
       ? await http.get(base.resolve(path), headers: headers).timeout(const Duration(seconds: 20))
       : await http.post(base.resolve(path), headers: headers, body: jsonEncode(body)).timeout(const Duration(seconds: 20));
-    final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    final decoded = response.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(response.bodyBytes)); final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
       if (response.statusCode == 403 || data['code'] == 'GUEST_ENTRY_DISABLED') throw const _GuestEntryDisabledException();
     if (response.statusCode != 200) throw Exception(data['error'] ?? 'فشل تنفيذ الطلب');
     return data;
@@ -124,7 +123,7 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     final response = await http.post(base.resolve('/api/zego-token'),
       headers: {'Content-Type': 'application/json', if (!isGuest) 'Authorization': 'Bearer $token' , if (isGuest) 'X-Guest-Id': _guestId }, 
       body: jsonEncode({'room': widget.roomId, if (isGuest) 'guest': true})).timeout(const Duration(seconds: 20));
-    final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    final decoded = response.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(response.bodyBytes)); final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
       if (response.statusCode == 403 || data['code'] == 'GUEST_ENTRY_DISABLED') { _guestEntryBlocked = true; throw const _GuestEntryDisabledException(); }
     if (response.statusCode != 200) throw Exception(data['error'] ?? 'فشل تحميل بيانات الغرفة');
         if (isGuest && (data['allowGuestEntry'] == false || (data['roomConfig'] is Map && data['roomConfig']['allowGuestEntry'] == false))) { _guestEntryBlocked = true; throw const _GuestEntryDisabledException(); }
@@ -142,7 +141,7 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
           return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Text('دخول الزائر للغرفة متوقف حالياً من الإدارة', textAlign: TextAlign.center),
             const SizedBox(height: 12),
-            FilledButton(onPressed: () => showSocialLinkPopup(context), child: const Text('تسجيل الدخول / الربط')),
+            FilledButton(onPressed: () { Navigator.of(context).maybePop(); widget.onSignIn?.call(); }, child: const Text('تسجيل الدخول / الربط')),
           ])));
             }
         if (snapshot.hasError && widget.onSignIn != null) {
