@@ -43,7 +43,7 @@ jobs:
           if [ -f "assets/images/app-icon.png" ]; then mkdir -p android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi web/icons && convert assets/images/app-icon.png -resize 48x48 android/app/src/main/res/mipmap-mdpi/ic_launcher.png && convert assets/images/app-icon.png -resize 72x72 android/app/src/main/res/mipmap-hdpi/ic_launcher.png && convert assets/images/app-icon.png -resize 96x96 android/app/src/main/res/mipmap-xhdpi/ic_launcher.png && convert assets/images/app-icon.png -resize 144x144 android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png && convert assets/images/app-icon.png -resize 192x192 android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png && convert assets/images/app-icon.png -resize 64x64 web/favicon.png && convert assets/images/app-icon.png -resize 192x192 web/icons/Icon-192.png && convert assets/images/app-icon.png -resize 512x512 web/icons/Icon-512.png; fi
           flutter pub get
           flutter build web --release --base-href "/Halla/halaa-web/"
-          flutter build apk --release
+          flutter build apk --release --build-number=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk ../../Halaa-App-Android.apk
 
       - name: Build Halaa Admin App (Web + Android APK)
@@ -57,7 +57,7 @@ jobs:
           if [ -f "assets/images/admin-app-icon.png" ]; then mkdir -p android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi web/icons && convert assets/images/admin-app-icon.png -resize 48x48 android/app/src/main/res/mipmap-mdpi/ic_launcher.png && convert assets/images/admin-app-icon.png -resize 72x72 android/app/src/main/res/mipmap-hdpi/ic_launcher.png && convert assets/images/admin-app-icon.png -resize 96x96 android/app/src/main/res/mipmap-xhdpi/ic_launcher.png && convert assets/images/admin-app-icon.png -resize 144x144 android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png && convert assets/images/admin-app-icon.png -resize 192x192 android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png && convert assets/images/admin-app-icon.png -resize 64x64 web/favicon.png && convert assets/images/admin-app-icon.png -resize 192x192 web/icons/Icon-192.png && convert assets/images/admin-app-icon.png -resize 512x512 web/icons/Icon-512.png; fi
           flutter pub get
           flutter build web --release --base-href "/Halla/admin/" --dart-define=HALAA_ADMIN_USER="${HALAA_ADMIN_USER}" --dart-define=HALAA_ADMIN_PASS="${HALAA_ADMIN_PASS}"
-          flutter build apk --release --dart-define=HALAA_ADMIN_USER="${HALAA_ADMIN_USER}" --dart-define=HALAA_ADMIN_PASS="${HALAA_ADMIN_PASS}"
+          flutter build apk --release --build-number=${{ github.run_number }} --dart-define=HALAA_ADMIN_USER="${HALAA_ADMIN_USER}" --dart-define=HALAA_ADMIN_PASS="${HALAA_ADMIN_PASS}"
           cp build/app/outputs/flutter-apk/app-release.apk ../../Halaa-Admin-Android.apk
 
       - name: Upload Android APK Installers (App & Admin)
@@ -72,8 +72,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          APP_VERSION=$(awk '/^version:/ {print $2; exit}' halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml | tr -d '\r' | tr '+' '-')
-          RELEASE_TAG="android-${APP_VERSION}"
+          BASE_VER=$(awk '/^version:/ {print $2; exit}' halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml | tr -d '\r' | cut -d'+' -f1)
+          RELEASE_TAG="android-${BASE_VER}-${{ github.run_number }}"
           [ -f Halaa-Rooms-Android.apk ] || cp Halaa-App-Android.apk Halaa-Rooms-Android.apk
           gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --title "Halaa ${RELEASE_TAG}" --notes "Automatic build release"
           # Keep alre
@@ -105,9 +105,12 @@ jobs:
           mkdir -p halaa-web admin
           cp -r /tmp/halla-web-build/. halaa-web/
           cp -r /tmp/admin-web-build/. admin/
+          BASE_VER=$(awk '/^version:/ {print $2; exit}' halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml | tr -d '\r' | cut -d'+' -f1)
+          RELEASE_TAG="android-${BASE_VER}-${{ github.run_number }}"
+          RELEASE_TAG="$RELEASE_TAG" RUN_NUM="${{ github.run_number }}" python3 -c 'import json,re,os; tag=os.environ["RELEASE_TAG"]; rn=int(os.environ["RUN_NUM"]); d=json.load(open("app_version.json","r",encoding="utf-8")); upd=lambda o: [o.__setitem__(k,re.sub(r"/releases/download/[^/]+/",f"/releases/download/{tag}/",o[k])) for k in ("download_url","fresh_install_url","rooms_download_url") if k in o and isinstance(o[k],str) and "/releases/download/" in o[k]]; [ (d[a].update({"latest_build":rn,"min_required_build":rn,"force_update":True}), upd(d[a]), (d[a].get("platforms",{}).get("android") and (d[a]["platforms"]["android"].update({"latest_build":rn,"min_required_build":rn,"force_update":True}), upd(d[a]["platforms"]["android"])))) for a in ("user_app","admin_app") if a in d ]; json.dump(d,open("app_version.json","w",encoding="utf-8"),ensure_ascii=False,indent=2)'
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add halaa-web/ admin/
+          git add halaa-web/ admin/ app_version.json
           if ! git diff --cached --quiet; then
             git commit -m "Deploy separate Halaa User & Admin Flutter Web apps"
             git pull --rebase -X theirs origin main || true
