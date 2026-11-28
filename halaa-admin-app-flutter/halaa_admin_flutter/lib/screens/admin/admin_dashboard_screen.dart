@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import '../../models/halaa_models.dart';
 import '../../services/halaa_storage.dart';
@@ -45,6 +47,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   late TextEditingController _serverCtrl;
   late TextEditingController _tokenCtrl;
   final _imgTitleCtrl = TextEditingController();
+final _newAdminPassCtrl = TextEditingController();
+static const _accountsPrefKey = 'halaa_admin_accounts_v1';
+static const _defaultAdminUser = 'ADMIN';
+static const _defaultAdminPass = '583192';
+List<Map<String, dynamic>> _adminAccounts = [];
   final _imgUrlCtrl = TextEditingController();
   final _newAdminCtrl = TextEditingController();
   String _imgCat = 'شطرنج';
@@ -76,6 +83,7 @@ List<dynamic> _roomLevels = const [];
     _serverCtrl = TextEditingController(text: _cfg.serverEndpoint);
     _tokenCtrl = TextEditingController();
     _loadLogs();
+_loadAdminAccounts();
   }
 
   Future<void> _loadLogs() async {
@@ -84,6 +92,62 @@ List<dynamic> _roomLevels = const [];
     setState(() => _logs = l);
   }
 
+Future<void> _loadAdminAccounts() async {
+final prefs = await SharedPreferences.getInstance();
+final raw = prefs.getString(_accountsPrefKey);
+List<Map<String, dynamic>> accounts = [];
+if (raw != null && raw.trim().isNotEmpty) {
+try {
+final decoded = jsonDecode(raw);
+if (decoded is List) {
+accounts = decoded.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+}
+} catch (_) {}
+}
+final hasMain = accounts.any((a) => (a['username'] ?? '').toString().trim().toUpperCase() == _defaultAdminUser);
+if (!hasMain) {
+accounts.insert(0, {'username': _defaultAdminUser, 'password': _defaultAdminPass, 'role': 'super_admin'});
+await prefs.setString(_accountsPrefKey, jsonEncode(accounts));
+}
+if (!mounted) return;
+setState(() => _adminAccounts = accounts);
+}
+
+Future<void> _saveAdminAccounts(List<Map<String, dynamic>> accounts) async {
+final prefs = await SharedPreferences.getInstance();
+await prefs.setString(_accountsPrefKey, jsonEncode(accounts));
+if (!mounted) return;
+setState(() => _adminAccounts = accounts);
+}
+
+Future<void> _showEditAdminPasswordDialog(int index) async {
+final acc = _adminAccounts[index];
+final uname = (acc['username'] ?? '').toString();
+final passCtrl = TextEditingController(text: (acc['password'] ?? '').toString());
+final updated = await showDialog<String>(
+context: context,
+builder: (ctx) => AlertDialog(
+title: Text('تعديل كلمة المرور: $uname'),
+content: TextField(
+controller: passCtrl,
+decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة', border: OutlineInputBorder()),
+),
+actions: [
+TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+ElevatedButton(
+onPressed: () => Navigator.pop(ctx, passCtrl.text.trim()),
+child: const Text('حفظ'),
+),
+],
+),
+);
+passCtrl.dispose();
+if (updated == null || updated.isEmpty) return;
+final next = List<Map<String, dynamic>>.from(_adminAccounts);
+next[index] = {...acc, 'password': updated};
+await _saveAdminAccounts(next);
+await _saveAll('Updated password for $uname');
+}
   @override
   void dispose() {
     _tabs.dispose();
@@ -93,6 +157,7 @@ List<dynamic> _roomLevels = const [];
     _imgUrlCtrl.dispose();
     _newAdminCtrl.dispose();
 _roomIdCtrl.dispose();
+_newAdminPassCtrl.dispose();
 _roomWelcomeCtrl.dispose();
     super.dispose();
   }
@@ -872,6 +937,14 @@ label: const Text('حفظ وتطبيق إعدادات الغرف'),
                   border: OutlineInputBorder(),
                 ),
               ),
+TextField(
+controller: _newAdminPassCtrl,
+decoration: const InputDecoration(
+labelText: 'كلمة المرور',
+border: OutlineInputBorder(),
+),
+),
+const SizedBox(height: 8),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 value: _newAdminRole,
@@ -891,27 +964,52 @@ label: const Text('حفظ وتطبيق إعدادات الغرف'),
               ),
               const SizedBox(height: 8),
               ElevatedButton(
-                onPressed: () {
-                  final u = _newAdminCtrl.text.trim();
-                  if (u.isEmpty) return;
-                  setState(() {
-                    _cfg = _cfg.copyWith(
-                      adminMembers: [
-                        ..._cfg.adminMembers,
-                        AdminMember(
-                          username: u,
-                          role: _newAdminRole,
-                          country: 'السعودية',
-                        ),
-                      ],
-                    );
-                    _newAdminCtrl.clear();
-                  });
+onPressed: () async {
+final u = _newAdminCtrl.text.trim();
+final p = _newAdminPassCtrl.text.trim();
+if (u.isEmpty || p.isEmpty) return;
+final nextAccounts = List<Map<String, dynamic>>.from(_adminAccounts);
+final idx = nextAccounts.indexWhere((a) => (a['username'] ?? '').toString().trim().toUpperCase() == u.toUpperCase());
+final entry = {'username': u, 'password': p, 'role': _newAdminRole};
+if (idx >= 0) {
+nextAccounts[idx] = entry;
+} else {
+nextAccounts.add(entry);
+}
+await _saveAdminAccounts(nextAccounts);
+setState(() {
+_cfg = _cfg.copyWith(
+adminMembers: [
+..._cfg.adminMembers,
+AdminMember(username: u, role: _newAdminRole, country: 'عام'),
+],
+);
+_newAdminCtrl.clear();
+_newAdminPassCtrl.clear();
+});
+await _saveAll('Added admin account $u');
                 },
                 child: const Text('إضافة مشرف'),
               ),
               const Divider(),
-              ..._cfg.adminMembers.map(
+          
+..._adminAccounts.asMap().entries.map((entry) {
+final idx = entry.key;
+final acc = entry.value;
+final uname = (acc['username'] ?? '').toString();
+final role = (acc['role'] ?? 'admin').toString();
+return ListTile(
+contentPadding: EdgeInsets.zero,
+leading: const Icon(Icons.admin_panel_settings_outlined),
+title: Text(uname),
+subtitle: Text('$role • ${acc['password'] ?? ''}'),
+trailing: IconButton(
+icon: const Icon(Icons.edit),
+onPressed: () => _showEditAdminPasswordDialog(idx),
+),
+);
+}),
+            ..._cfg.adminMembers.map(
                 (m) => ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.verified_user_outlined),
