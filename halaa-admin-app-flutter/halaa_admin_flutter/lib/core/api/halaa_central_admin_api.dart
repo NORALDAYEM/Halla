@@ -134,7 +134,7 @@ class HalaaCentralAdminApi {
       'approvalId': approvalId,
       'idempotencyKey': key,
     });
-
+  }
 Future<Map<String, dynamic>> getRoomsConfig({String? room}) {
 final trimmed = room?.trim();
 final path = (trimmed != null && trimmed.isNotEmpty)
