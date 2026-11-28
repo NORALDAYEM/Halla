@@ -71,14 +71,14 @@ def provision(folder, cli, bucket, env):
     return key
 
 
-def sign(store, expected, source, destination):
+def sign(store, expected, source, destination, apks=None):
     build_tools = Path(os.environ["ANDROID_HOME"]) / "build-tools"
     candidates = sorted((p for p in build_tools.glob("*/apksigner") if
                          all(part.isdigit() for part in p.parent.name.split("."))),
                         key=lambda p: tuple(map(int, p.parent.name.split("."))))
     signer = str(candidates[-1])
     destination.mkdir(exist_ok=True)
-    for name in ("Halaa-App-Android.apk", "Halaa-Rooms-Android.apk"):
+    for name in (apks or ("Halaa-App-Android.apk", "Halaa-Rooms-Android.apk")):
         before, after = source / name, destination / name
         command(signer, "sign", "--ks", str(store), "--ks-key-alias", ALIAS, "--ks-pass",
                 "env:HALAA_STOREPASS", "--key-pass", "env:HALAA_STOREPASS", "--out", str(after), str(before))
@@ -106,6 +106,7 @@ def main():
     parser.add_argument("--fingerprint")
     parser.add_argument("--source", type=Path)
     parser.add_argument("--destination", type=Path)
+    parser.add_argument("--apks", nargs="+")
     args = parser.parse_args()
     if args.mode == "sign" and not (args.fingerprint and args.source and args.destination):
         parser.error("sign requires a pinned certificate and source/destination directories")
@@ -145,7 +146,7 @@ def main():
             raise ValueError("Restored certificate does not match the backup name")
         print("Restored Android signing certificate SHA-256:", cert_hash, flush=True)
         if args.mode == "sign":
-            sign(store, cert_hash, args.source, args.destination)
+            sign(store, cert_hash, args.source, args.destination, args.apks)
 
 
 if __name__ == "__main__":
