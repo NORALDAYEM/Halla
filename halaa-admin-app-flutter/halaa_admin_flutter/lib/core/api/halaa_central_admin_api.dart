@@ -145,7 +145,7 @@ return _get(path);
 
 Future<Map<String, dynamic>> saveRoomsConfig(Map<String, dynamic> config) =>
 _send('POST', '/api/rooms/config', config);
-  }
+  
 
   // Users DB API
   Future<Map<String, dynamic>> getUserLevelsAndPermissions() => _get('/api/users/levels');
