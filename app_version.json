@@ -1,6 +1,6 @@
 {
   "user_app": {
-    "latest_version": "3.1.8,
+    "latest_version": "3.1.8",
     "latest_build": 9,
     "min_required_build":9,
     "force_update": true,
