@@ -60,6 +60,26 @@ jobs:
           flutter build apk --release --build-number=${{ github.run_number }} --dart-define=HALAA_ADMIN_USER="${HALAA_ADMIN_USER}" --dart-define=HALAA_ADMIN_PASS="${HALAA_ADMIN_PASS}"
           cp build/app/outputs/flutter-apk/app-release.apk ../../Halaa-Admin-Android.apk
 
+      - name: Sign Android APKs with fixed production certificate
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.IDRIVE_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.IDRIVE_SECRET_KEY }}
+          IDRIVE_ENDPOINT: ${{ secrets.IDRIVE_ENDPOINT || 'https://s3.us-west-4.idrivee2.com' }}
+          IDRIVE_BUCKET: ${{ secrets.IDRIVE_BUCKET || 'halla' }}
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          HALAA_ANDROID_STORE_PASSWORD: ${{ secrets.HALAA_ANDROID_STORE_PASSWORD }}
+        run: |
+          mkdir -p unsigned_apks signed_apks
+          cp Halaa-App-Android.apk unsigned_apks/Halaa-App-Android.apk
+          [ -f Halaa-Rooms-Android.apk ] || cp Halaa-App-Android.apk Halaa-Rooms-Android.apk
+          cp Halaa-Rooms-Android.apk unsigned_apks/Halaa-Rooms-Android.apk
+          cp Halaa-Admin-Android.apk unsigned_apks/Halaa-Admin-Android.apk
+          python3 .github/scripts/android_signer.py sign --fingerprint "$(cat .github/android-release-cert.sha256)" --source unsigned_apks --destination signed_apks --apks Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk
+          cp signed_apks/Halaa-App-Android.apk Halaa-App-Android.apk
+          cp signed_apks/Halaa-Rooms-Android.apk Halaa-Rooms-Android.apk
+          cp signed_apks/Halaa-Admin-Android.apk Halaa-Admin-Android.apk
+
       - name: Upload Android APK Installers (App & Admin)
         uses: actions/upload-artifact@v4
         with:
