@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:ui';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import '../../models/halaa_models.dart';
 import '../../services/supabase_auth_service.dart';
@@ -24,6 +26,100 @@ class AppLoginScreen extends StatelessWidget {
     required this.onTicketCreated,
     required this.authService,
   });
+
+  static const String _accountsPrefKey = 'halaa_admin_accounts_v1';
+  static const String _defaultAdminUser = 'ADMIN';
+  static const String _defaultAdminPass = '583192';
+
+  Future<bool> _verifyAdminCredentials(String username, String password) async {
+    final normalizedUser = username.trim().toUpperCase();
+    final enteredPass = password.trim();
+    if (normalizedUser.isEmpty || enteredPass.isEmpty) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_accountsPrefKey);
+      if (raw != null && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map) {
+              final u = (item['username'] ?? '').toString().trim().toUpperCase();
+              final p = (item['password'] ?? '').toString().trim();
+              if (u == normalizedUser && p == enteredPass) {
+                return true;
+              }
+            }
+          }
+          final hasAdminEntry = decoded.any(
+            (item) => item is Map && (item['username'] ?? '').toString().trim().toUpperCase() == _defaultAdminUser,
+          );
+          if (hasAdminEntry) return false;
+        }
+      }
+    } catch (_) {}
+    return normalizedUser == _defaultAdminUser && enteredPass == _defaultAdminPass;
+  }
+
+  Future<void> _showAdminLoginDialog(BuildContext context) async {
+    final userCtrl = TextEditingController(text: _defaultAdminUser);
+    final passCtrl = TextEditingController();
+    String? errorText;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              title: const Text('\u062f\u062e\u0648\u0644 \u0627\u0644\u0625\u062f\u0627\u0631\u0629'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: userCtrl,
+                    decoration: const InputDecoration(labelText: '\u0627\u0633\u0645 \u0627\u0644\u0645\u0633\u062a\u062e\u062f\u0645'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: passCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: '\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631'),
+                  ),
+                  if (errorText != null) ...[
+                    const SizedBox(height: 8),
+                    Text(errorText!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                  ],
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                  child: const Text('\u0625\u0644\u063a\u0627\u0621'),
+                ),
+                ElevatedButton(
+                  onPressed: () async {
+                    final u = userCtrl.text.trim();
+                    final p = passCtrl.text.trim();
+                    final ok = await _verifyAdminCredentials(u, p);
+                    if (!ok) {
+                      setDialogState(() {
+                        errorText = '\u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u062f\u062e\u0648\u0644 \u063a\u064a\u0631 \u0635\u062d\u064a\u062d\u0629';
+                      });
+                      return;
+                    }
+                    if (dialogCtx.mounted) {
+                      Navigator.of(dialogCtx).pop();
+                    }
+                    onLoggedIn(u.toUpperCase());
+                  },
+                  child: const Text('\u062f\u062e\u0648\u0644'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
 
   Future<void> _startSocialOAuth(
     BuildContext context,
@@ -476,7 +572,31 @@ class AppLoginScreen extends StatelessWidget {
                           ),
                         ),
                       ),
-                      // Exact raised golden-yellow `وضع الضيف` pill top-left
+                      Positioned(
+                  top: 10,
+                  right: 14,
+                  child: InkWell(
+                    onTap: () => _showAdminLoginDialog(context),
+                    borderRadius: BorderRadius.circular(18),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.45),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Colors.white24),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.admin_panel_settings, size: 16, color: Colors.white),
+                          SizedBox(width: 6),
+                          Text('ADMIN', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                // Exact raised golden-yellow `وضع الضيف` pill top-left
                       Positioned(
                         top: 10,
                         left: 14,
