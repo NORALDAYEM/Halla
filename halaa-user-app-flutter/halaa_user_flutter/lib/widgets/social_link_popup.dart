@@ -38,8 +38,8 @@ _isError = false;
 try {
 final started = await _auth.linkWithGoogle();
 if (!mounted) return;
-if (started) {
-await _auth.syncCurrentUserToServer(force: true);
+if (started == null) {
+await _auth.syncCurrentUserToServer();
 if (!mounted) return;
 setState(() {
 _statusMessage = 'تم فتح اختيار حساب Gmail وبدء المزامنة مع الخادم.';
@@ -73,8 +73,8 @@ _isError = false;
 try {
 final started = await _auth.linkWithFacebook();
 if (!mounted) return;
-if (started) {
-await _auth.syncCurrentUserToServer(force: true);
+if (started == null) {
+await _auth.syncCurrentUserToServer();
 if (!mounted) return;
 setState(() {
 _statusMessage = 'تم فتح صفحة Facebook وبدء المزامنة مع الخادم.';
@@ -106,7 +106,7 @@ _statusMessage = null;
 _isError = false;
 });
 try {
-final result = await _auth.syncCurrentUserToServer(force: true);
+final result = await _auth.syncCurrentUserToServer();
 if (!mounted) return;
 if (result != null) {
 setState(() {
