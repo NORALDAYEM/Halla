@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import '../../widgets/social_link_popup.dart';
 import 'live_room_web.dart' if (dart.library.io) 'live_room_native.dart';
 
 class HalaaLiveRoomScreen extends StatefulWidget {
@@ -15,9 +16,11 @@ class HalaaLiveRoomScreen extends StatefulWidget {
   @override
   State<HalaaLiveRoomScreen> createState() => _HalaaLiveRoomScreenState();
 }
+class _GuestEntryDisabledException implements Exception { const _GuestEntryDisabledException(); }
 
 class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
   late final Future<Map<String, dynamic>> _session = _loadSession();
+    bool _guestEntryBlocked = false;
   Map<String, dynamic>? _lastSession;
   Map<String, dynamic> get _roomConfig => (_lastSession?['roomConfig'] is Map) ? Map<String, dynamic>.from(_lastSession!['roomConfig'] as Map) : const <String, dynamic>{};
   bool _boolConfig(String key, {bool fallback = true}) => _roomConfig[key] is bool ? _roomConfig[key] as bool : fallback;
@@ -43,7 +46,8 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
       ? await http.get(base.resolve(path), headers: headers).timeout(const Duration(seconds: 20))
       : await http.post(base.resolve(path), headers: headers, body: jsonEncode(body)).timeout(const Duration(seconds: 20));
     final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-      if (response.statusCode != 200) throw Exception(data['error'] ?? 'فشل تنفيذ الطلب');
+      if (response.statusCode == 403 || data['code'] == 'GUEST_ENTRY_DISABLED') throw const _GuestEntryDisabledException();
+    if (response.statusCode != 200) throw Exception(data['error'] ?? 'فشل تنفيذ الطلب');
     return data;
   }
   Future<Map<String, dynamic>> _updateSeat(int? index) async {
@@ -110,6 +114,7 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     super.dispose();
   }
   Future<Map<String, dynamic>> _loadSession() async {
+      _guestEntryBlocked = false;
     final auth = widget.accessToken;
     var token = ''; if (auth != null) { try { token = (await auth()).trim(); } catch (_) { /* guest fallback */ } } final isGuest = token.isEmpty;
     final base = Uri.parse(widget.serverEndpoint);
@@ -120,8 +125,10 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
       headers: {'Content-Type': 'application/json', if (!isGuest) 'Authorization': 'Bearer $token' , if (isGuest) 'X-Guest-Id': _guestId }, 
       body: jsonEncode({'room': widget.roomId, if (isGuest) 'guest': true})).timeout(const Duration(seconds: 20));
     final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-      if (response.statusCode != 200) throw Exception(data['error'] ?? 'فشل تحميل بيانات الغرفة');
-      if (data['appID'] != 828861219) throw Exception('بيانات الغرفة غير صالحة');
+      if (response.statusCode == 403 || data['code'] == 'GUEST_ENTRY_DISABLED') { _guestEntryBlocked = true; throw const _GuestEntryDisabledException(); }
+    if (response.statusCode != 200) throw Exception(data['error'] ?? 'فشل تحميل بيانات الغرفة');
+        if (isGuest && (data['allowGuestEntry'] == false || (data['roomConfig'] is Map && data['roomConfig']['allowGuestEntry'] == false))) { _guestEntryBlocked = true; throw const _GuestEntryDisabledException(); }
+    if (data['appID'] != 828861219) throw Exception('بيانات الغرفة غير صالحة');
     _lastSession = data;
     return data;
   }
@@ -131,6 +138,13 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     body: FutureBuilder<Map<String, dynamic>>(
       future: _session,
       builder: (context, snapshot) {
+            if (snapshot.hasError && (_guestEntryBlocked || snapshot.error is _GuestEntryDisabledException)) {
+          return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('دخول الزائر للغرفة متوقف حالياً من الإدارة', textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: () => showSocialLinkPopup(context), child: const Text('تسجيل الدخول / الربط')),
+          ])));
+            }
         if (snapshot.hasError && widget.onSignIn != null) {
           return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Text('انتهت الجلسة أو يلزم تسجيل الدخول'),
