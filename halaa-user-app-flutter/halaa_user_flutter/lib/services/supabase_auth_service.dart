@@ -9,7 +9,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class SupabaseAuthService {
   static const String endpoint =String.fromEnvironment('SUPABASE_URL', defaultValue:  'https://uwjrboviicypyhregpoo.supabase.co');
   static const String publicKey = String.fromEnvironment('SUPABASE_ANON_KEY', defaultValue: 'sb_publishable_QbUKNVMYDRK63NjB26tCtw_jzOaEXdR');
-
+  static final SupabaseAuthService instance = SupabaseAuthService();
+  
 
   GoTrueClient get auth => Supabase.instance.client.auth;
   String get redirect => kIsWeb
@@ -142,7 +143,7 @@ class SupabaseAuthService {
         facebookIdentity?.identityData?['sub']?.toString() ??
         facebookIdentity?.identityData?['provider_id']?.toString();
 
-    final config = await HalaaStorage.loadConfig();
+    final config = await HalaaStorage().loadConfig();
     final rawBase = config.serverEndpoint.trim().isNotEmpty
         ? config.serverEndpoint.trim()
         : HalaaConfig.defaults().serverEndpoint;
