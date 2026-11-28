@@ -23,9 +23,9 @@
         "update_type": "minor",
         "title": "تحديث هلا للغرف الصوتية",
         "message": "تحديث جديد: الغرف الصوتية بالعربية، التحكم الكامل بالمايكات والمستويات من لوحة الإدارة، قاعدة بيانات المستخدمين المترابطة، وربط Gmail وFacebook",
-        "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.1.7-8/Halaa-Rooms-Android.apk",
-        "fresh_install_url": "https://github.com/NORALDAYEM/Halla/releases/download/latest/Halaa-App-Android.apk",
-        "rooms_download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.1.7-8/Halaa-Rooms-Android.apk"
+        "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.1.8-9/Halaa-Rooms-Android.apk",
+        "fresh_install_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.1.8-9/Halaa-App-Android.apk",
+        "rooms_download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.1.8-9/Halaa-Rooms-Android.apk"
       }
     }
   },
@@ -43,6 +43,6 @@
     },
     "title": "تحديث جديد متوفر للوحة إدارة هلا",
     "message": "تحديث جديد للوحة الإدارة: تحسينات في التحكم الكامل بالمايكات والغرف الصوتية وقاعدة بيانات المستخدمين.",
-    "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/latest/Halaa-Admin-Android.apk"
+    "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.1.8-9/Halaa-Admin-Android.apk"
   }
 }
