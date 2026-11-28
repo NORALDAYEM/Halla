@@ -1,4 +1,6 @@
 import 'dart:ui';
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import '../../models/halaa_models.dart';
 import '../../widgets/halaa_popups.dart';
@@ -33,8 +35,35 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   bool _obscure = true;
   String? _error;
 
-static const _validUser = String.fromEnvironment('HALAA_ADMIN_USER');
-  static const _validPass = String.fromEnvironment('HALAA_ADMIN_PASS');
+static const _accountsPrefKey = 'halaa_admin_accounts_v1';
+static const _defaultAdminUser = 'ADMIN';
+static const _defaultAdminPass = '583192';
+  @override
+void initState() {
+super.initState();
+_loadOrInitAdminAccounts();
+}
+
+Future<List<Map<String, dynamic>>> _loadOrInitAdminAccounts() async {
+final prefs = await SharedPreferences.getInstance();
+final raw = prefs.getString(_accountsPrefKey);
+List<Map<String, dynamic>> accounts = [];
+if (raw != null && raw.trim().isNotEmpty) {
+try {
+final decoded = jsonDecode(raw);
+if (decoded is List) {
+accounts = decoded.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+}
+} catch (_) {}
+}
+final hasMain = accounts.any((a) => (a['username'] ?? '').toString().trim().toUpperCase() == _defaultAdminUser);
+if (!hasMain) {
+accounts.insert(0, {'username': _defaultAdminUser, 'password': _defaultAdminPass, 'role': 'super_admin'});
+await prefs.setString(_accountsPrefKey, jsonEncode(accounts));
+}
+return accounts;
+}
+  
   @override
   void dispose() {
     _userCtrl.dispose();
@@ -42,21 +71,28 @@ static const _validUser = String.fromEnvironment('HALAA_ADMIN_USER');
     super.dispose();
   }
 
-  void _submit() {
-        if (_validUser.isEmpty || _validPass.isEmpty) { setState(() => _error = 'لم يتم ضبط بيانات دخول الإدارة أثناء البناء'); return; }
-        final user = _userCtrl.text.trim();
-    final pass = _passCtrl.text.trim();
-        if (user.isEmpty || user.toUpperCase() != _validUser.toUpperCase()) {
-          setState(() => _error = 'اسم المستخدم غير صحيح');
-      return;
-    }
-    if (pass != _validPass) {
-      setState(() => _error = 'كلمة المرور غير صحيحة');
-      return;
-    }
-    setState(() => _error = null);
-    widget.onAuthenticated(_validUser);
-  }
+Future<void> _submit() async {
+final user = _userCtrl.text.trim();
+final pass = _passCtrl.text.trim();
+if (user.isEmpty || pass.isEmpty) {
+setState(() => _error = 'يرجى إدخال اسم المستخدم وكلمة المرور');
+return;
+}
+final accounts = await _loadOrInitAdminAccounts();
+final matched = accounts.where((acc) {
+final u = (acc['username'] ?? '').toString().trim();
+final p = (acc['password'] ?? '').toString();
+return u.toUpperCase() == user.toUpperCase() && p == pass;
+}).toList();
+if (matched.isEmpty) {
+if (!mounted) return;
+setState(() => _error = 'اسم المستخدم أو كلمة المرور غير صحيحة');
+return;
+}
+if (!mounted) return;
+setState(() => _error = null);
+widget.onAuthenticated((matched.first['username'] ?? user).toString());
+}
 
   Widget _cardCircleOption({
     required String label,
