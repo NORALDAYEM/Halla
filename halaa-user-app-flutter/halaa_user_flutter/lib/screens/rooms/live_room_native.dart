@@ -302,7 +302,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   }
 
   Future<void> _chooseRecipient() async {
-    final me = (widget.session['userId'] ?? '').toString();
+    final me = (widget.session['userID'] ?? widget.session['userId'] ?? '').toString();
     final members = ZegoUIKit().getAllUsers().where((u) => u.id != me).toList();
     final target = await showModalBottomSheet<String>(
       context: context,
@@ -326,12 +326,12 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     final primary = _roomTheme?.primary ?? colors.primary;
     return Stack(children: [
       ZegoUIKitPrebuiltLiveAudioRoom(
-        appID: (s['appId'] as num).toInt(),
+        appID: ((s['appID'] ?? s['appId'] ?? 828861219) as num).toInt(),
         appSign: (s['appSign'] ?? '').toString(),
         token: (s['token'] ?? '').toString(),
-        userID: (s['userId'] ?? '').toString(),
+        userID: (s['userID'] ?? s['userId'] ?? '').toString(),
         userName: (s['userName'] ?? 'عضو').toString(),
-        roomID: (s['roomId'] ?? '').toString(),
+        roomID: (s['roomID'] ?? s['roomId'] ?? '').toString(),
         config: _config,
         events: ZegoUIKitPrebuiltLiveAudioRoomEvents(
           onLeaveConfirmation: (event, defaultAction) async {
@@ -343,7 +343,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
           },
           seat: ZegoLiveAudioRoomSeatEvents(
             onChanged: (takenSeats, untakenSeats) {
-              final me = (s['userId'] ?? '').toString();
+              final me = (s['userID'] ?? s['userId'] ?? '').toString();
               final seat = takenSeats.entries.where((e) => e.value.id == me).map((e) => e.key).firstOrNull;
               if (seat != _seatIndex) {
                 _seatIndex = seat;
