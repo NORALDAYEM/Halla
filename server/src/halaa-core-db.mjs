@@ -23,20 +23,25 @@ function tableExists(db, tableName) {
   return Boolean(row);
 }
 
+const txDepthMap = new WeakMap();
 function runInTransaction(db, fn) {
-  db.exec('BEGIN IMMEDIATE;');
-  try {
-    const result = fn();
-    db.exec('COMMIT;');
-    return result;
-  } catch (err) {
-    try {
-      db.exec('ROLLBACK;');
-    } catch {
-      // ignore rollback errors
-    }
-    throw err;
-  }
+const depth = txDepthMap.get(db) || 0;
+const isNested = depth > 0 || db.isTransaction === true;
+const sp = `sp_halaa_${depth}`;
+db.exec(isNested ? `SAVEPOINT ${sp};` : 'BEGIN IMMEDIATE;');
+txDepthMap.set(db, depth + 1);
+try {
+const result = fn();
+db.exec(isNested ? `RELEASE SAVEPOINT ${sp};` : 'COMMIT;');
+return result;
+} catch (err) {
+try {
+db.exec(isNested ? `ROLLBACK TO SAVEPOINT ${sp}; RELEASE SAVEPOINT ${sp};` : 'ROLLBACK;');
+} catch {}
+throw err;
+} finally {
+txDepthMap.set(db, depth);
+}
 }
 
 function getNextHalaaNumber(db) {
