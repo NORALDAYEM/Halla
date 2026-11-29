@@ -12,6 +12,7 @@ import '../../features/security_center/central_control_panel_widget.dart';
 import '../../widgets/admin_update_message_studio.dart';
 import '../../widgets/admin_live_rooms_monitor.dart';
 import '../../widgets/admin_media_vault_tab.dart';
+import '../../widgets/admin_room_theme_studio_tab.dart';
 /// Exact 9-tab Admin Dashboard matching `admin/index.html`:
 /// 1. 🎨 الثيمات والتصميم
 /// 2. 📱 ضبط التطبيق
@@ -81,7 +82,7 @@ List<dynamic> _roomLevels = const [];
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 12, vsync: this);
+    _tabs = TabController(length: 13, vsync: this);
     _cfg = widget.initialConfig;
     _serverCtrl = TextEditingController(text: _cfg.serverEndpoint);
     _tokenCtrl = TextEditingController();
@@ -363,6 +364,7 @@ icon: const Icon(Icons.security_rounded, color: Colors.white),
                     Tab(text: '🔔 رسائل التحديث'),
                     Tab(text: '🎙️ الغرف الحية والمستويات'),
                   Tab(text: '☁️ مستودع الملفات والرفع'),
+                    Tab(text: '✨ استوديو الغرف'),
                   ],
                 ),
               ),
@@ -382,6 +384,7 @@ icon: const Icon(Icons.security_rounded, color: Colors.white),
                     const AdminUpdateMessageStudio(),
                     AdminLiveRoomsMonitor(serverEndpoint: _cfg.serverEndpoint),
                   const AdminMediaVaultTab(),
+                    AdminRoomThemeStudioTab(serverEndpoint: _cfg.serverEndpoint),
                   ],
                 ),
               ),
