@@ -79,7 +79,7 @@ test('Automatic level progression, badges purchase/grant/revoke, private rooms, 
   assert.ok(getUserBadges(db, u2.user.id).some((b) => b.badge_code === 'vip_gold'));
   adminRevokeBadge(db, { user_id: u2.user.id, badge_code: 'vip_gold', revoked_by: 'admin-1' });
   assert.equal(getUserBadges(db, u2.user.id).some((b) => b.badge_code === 'vip_gold'), false);
-  const room = createOrUpdatePrivateRoom(db, { owner_user_id: u1.user.id, title: 'VIP Room', room_type: 'private' });
+  const room = createOrUpdatePrivateRoom(db, { owner_user_id: u1.user.id, title_ar: 'VIP Room', room_type: 'private' });
   manageRoomMember(db, { room_id: room.id, user_id: u2.user.id, role: 'moderator', can_speak: 1, can_chat: 1, assigned_by: u1.user.id });
   assert.ok(getUserRooms(db, u1.user.id).length >= 1);
   assert.ok(getAuditLogs(db, { limit: 50 }).length >= 1);
