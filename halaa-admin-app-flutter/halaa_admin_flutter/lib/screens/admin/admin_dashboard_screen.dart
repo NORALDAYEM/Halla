@@ -8,7 +8,7 @@ import '../../theme/halaa_themes.dart';
 import '../../widgets/welcome_gallery_bg.dart';
 import '../../core/api/halaa_central_admin_api.dart';
 import '../../features/security_center/central_control_panel_widget.dart';
-
+import 'admin_rbac_control_screen.dart';
 import '../../widgets/admin_update_message_studio.dart';
 import '../../widgets/admin_live_rooms_monitor.dart';
 import '../../widgets/admin_media_vault_tab.dart';
@@ -331,6 +331,23 @@ tooltip: 'مركز التحكم المركزي والأمان',
 onPressed: _openCentralControlPanel,
 icon: const Icon(Icons.security_rounded, color: Colors.white),
 ),
+                      const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => AdminRbacControlScreen(api: _centralApi),
+                            ),
+                          );
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white54),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        ),
+                        icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
+                        label: const Text('مركز الصلاحيات والتحكم السريع'),
+                      ),
                     IconButton(
                       tooltip: 'خروج',
                       onPressed: widget.onLogout,
