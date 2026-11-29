@@ -121,7 +121,7 @@ class _HalaaUserAppState extends State<HalaaUserApp> {
       home: AppUpdateGate(
         appKey: 'user_app',
         currentVersion: '3.1.7',
-        currentBuild: 8,
+        currentBuild: const int.fromEnvironment('HALAA_BUILD_NUMBER', defaultValue: 6),
         child: !_ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _recovering ? _PasswordRecovery(auth: _auth, onDone: () => setState(() => _recovering = false))
