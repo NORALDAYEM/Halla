@@ -6,6 +6,7 @@ import { AccessToken, RoomServiceClient, TrackSource } from 'livekit-server-sdk'
 import { createCentralAdminSystem } from './src/central-admin-router.mjs';
 import { initUsersDb, upsertUser, getUserFullProfile, listUsers, updateUser, setUserPermission, recordUserIp, registerUserRoom, getLevelsAndPermissions } from './src/users-db.mjs';
 import { isIdriveConfigured, getIdriveConfig, uploadToIdrive, getFromIdrive, deleteFromIdrive, listFromIdrive } from './idrive-storage.mjs';
+import { initHalaaCoreDb, loginWithIdentity, linkExternalAccount, unlinkExternalAccount, getMeProfile, getWalletBalance, getWalletTransactions, transferGold, adminAdjustGold, getLevelProgress, addUserXp, upsertLevelRule, listBadges, getUserBadges, purchaseBadge, adminGrantBadge, adminRevokeBadge, upsertBadge, createOrUpdatePrivateRoom, getUserRooms, manageRoomMember, getAdminDashboardSummary, getAuditLogs } from './src/halaa-core-db.mjs';
 const env = process.env;
 const zegoAppId = Number(env.ZEGO_APP_ID || 828861219);
 const zegoServerSecret = (env.ZEGO_SERVER_SECRET || '').trim();
@@ -43,6 +44,7 @@ export function generateZegoToken04(appId, userId, secret, effectiveTimeInSecond
 const db = new DatabaseSync(env.HALAA_DB || 'halaa.sqlite');
 db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
 initUsersDb(db);
+initHalaaCoreDb(db);
 function clientIp(req) { const xff = req.headers['x-forwarded-for']; if (xff) return String(Array.isArray(xff) ? xff[0] : xff).split(',')[0].trim(); const real = req.headers['x-real-ip'] || req.headers['cf-connecting-ip']; if (real) return String(real).trim(); return req.socket?.remoteAddress || ''; }
 const read = key => JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value ?? 'null');
 const write = (key, value) => db.prepare('INSERT OR REPLACE INTO settings VALUES (?,?)').run(key, JSON.stringify(value));
@@ -219,6 +221,33 @@ const roomCfg=getRoomConfig(room); if(user.isGuest && roomCfg.allowGuestEntry===
   const userMatch = path.match(/^\/api\/users\/([^/]+)$/);
   if(req.method==='GET' && userMatch) { const profile = getUserFullProfile(db, decodeURIComponent(userMatch[1])); if(!profile) fail(404, 'User not found'); return json(res, 200, profile); }
   if(req.method==='PATCH' && userMatch) { const id = decodeURIComponent(userMatch[1]); const updated = updateUser(db, id, await body(req)); if(!updated) fail(404, 'User not found'); return json(res, 200, getUserFullProfile(db, id) || updated); }
+ const resolveCoreUserId = async (data = {}, q = null) => { if ((req.headers.authorization || '').startsWith('Bearer ') && authReady) return (await identity(req)).id; const hid = req.headers['x-user-id']; if (typeof hid === 'string' && hid.trim()) return hid.trim(); const qid = q?.get('user_id'); if (typeof qid === 'string' && qid.trim()) return qid.trim(); if (typeof data?.user_id === 'string' && data.user_id.trim()) return data.user_id.trim(); fail(401, 'Unauthorized'); };
+const requireCoreAdmin = async () => { if ((req.headers.authorization || '').startsWith('Bearer ') && authReady) { const u = await identity(req); if (u.app_metadata?.halaa_admin !== true) fail(403, 'Forbidden'); return u.id; } const sec = env.HALAA_ADMIN_SECRET; if (sec && req.headers['x-admin-secret'] === sec) return String(req.headers['x-admin-id'] || 'admin'); if (!authReady && !sec && req.headers['x-admin-id']) return String(req.headers['x-admin-id']); fail(403, 'Forbidden'); };
+try {
+  if (req.method === 'POST' && path === '/auth/login') { const data = await body(req); return json(res, 200, loginWithIdentity(db, { ...data, ip_address: clientIp(req) })); }
+  if (req.method === 'POST' && path === '/auth/link-account') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, linkExternalAccount(db, { ...data, user_id: userId })); }
+  if (req.method === 'POST' && path === '/auth/unlink-account') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, unlinkExternalAccount(db, { ...data, user_id: userId })); }
+  if (req.method === 'GET' && path === '/users/me') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); const p = getMeProfile(db, userId); if (!p) fail(404, 'User not found'); return json(res, 200, p); }
+  if (req.method === 'GET' && path === '/wallet/balance') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, getWalletBalance(db, userId)); }
+  if (req.method === 'GET' && path === '/wallet/transactions') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, { transactions: getWalletTransactions(db, userId, Number(q.get('limit') || 50)) }); }
+  if (req.method === 'POST' && path === '/wallet/transfer') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, transferGold(db, { ...data, from_user_id: data.from_user_id || userId })); }
+  if (req.method === 'POST' && path === '/wallet/admin-adjustment') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminAdjustGold(db, { ...data, admin_actor_id: data.admin_actor_id || adminId, ip_address: clientIp(req) })); }
+  if (req.method === 'GET' && path === '/levels/progress') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, getLevelProgress(db, userId)); }
+  if (req.method === 'POST' && path === '/levels/xp') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, addUserXp(db, userId, Number(data.xp_delta ?? data.xp ?? 0), data.reason || 'activity')); }
+  if (req.method === 'POST' && path === '/admin/levels') { await requireCoreAdmin(); const data = await body(req); return json(res, 200, upsertLevelRule(db, data)); }
+  if (req.method === 'GET' && path === '/badges') return json(res, 200, { badges: listBadges(db) });
+  if (req.method === 'GET' && path === '/badges/my') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, { badges: getUserBadges(db, userId) }); }
+  if (req.method === 'POST' && path === '/badges/purchase') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, purchaseBadge(db, { ...data, user_id: userId })); }
+  if (req.method === 'POST' && path === '/admin/badges') { await requireCoreAdmin(); const data = await body(req); return json(res, 200, upsertBadge(db, data)); }
+  if (req.method === 'POST' && path === '/admin/badges/grant') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminGrantBadge(db, { ...data, granted_by: data.granted_by || adminId })); }
+  if (req.method === 'POST' && path === '/admin/badges/revoke') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminRevokeBadge(db, { ...data, revoked_by: data.revoked_by || adminId })); }
+  if (req.method === 'GET' && path === '/rooms/my') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, { rooms: getUserRooms(db, userId) }); }
+  if (req.method === 'POST' && path === '/rooms/private') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, createOrUpdatePrivateRoom(db, { ...data, owner_user_id: data.owner_user_id || userId })); }
+  if (req.method === 'POST' && path === '/rooms/members') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, manageRoomMember(db, { ...data, assigned_by: data.assigned_by || userId })); }
+  if (req.method === 'GET' && path === '/admin/users') { await requireCoreAdmin(); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, listUsers(db, { search: q.get('search') || '', role: q.get('role') || '', status: q.get('status') || '', limit: Number(q.get('limit') || 50), offset: Number(q.get('offset') || 0) })); }
+  if (req.method === 'GET' && path === '/admin/dashboard-summary') { await requireCoreAdmin(); return json(res, 200, getAdminDashboardSummary(db)); }
+  if (req.method === 'GET' && path === '/admin/audit-logs') { await requireCoreAdmin(); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, { logs: getAuditLogs(db, { limit: Number(q.get('limit') || 100), action: q.get('action') || null, target_id: q.get('target_id') || null }) }); }
+} catch (e) { if (!e.status && !e.statusCode) e.status = 400; throw e; }
     if(req.method!=='POST' || !['/api/ad','/api/voice','/api/moderate','/api/rooms'].includes(path)) return json(res,404,{});
     const user=await identity(req), data=await body(req);
     if(path==='/api/rooms'){
