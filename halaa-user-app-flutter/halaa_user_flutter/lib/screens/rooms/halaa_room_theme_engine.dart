@@ -1,0 +1,411 @@
+import 'dart:convert';
+import 'dart:ui';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Color halaaHexColor(String? hex, Color fallback) {
+  if (hex == null || hex.isEmpty) return fallback;
+  final clean = hex.replaceAll('#', '').trim();
+  if (clean.length == 6) {
+    final v = int.tryParse('FF$clean', radix: 16);
+    if (v != null) return Color(v);
+  } else if (clean.length == 8) {
+    final v = int.tryParse(clean, radix: 16);
+    if (v != null) return Color(v);
+  }
+  return fallback;
+}
+
+class HalaaRoomThemeConfig {
+  final String id;
+  final String name;
+  final String category;
+  final int version;
+  final int price;
+  final int durationDays;
+  final String previewUrl;
+  final String backgroundUrl;
+  final Color bgDark;
+  final Color purpleDark;
+  final Color purplePrimary;
+  final Color purpleGlow;
+  final Color pinkGlow;
+  final Color gold;
+  final Color textPrimary;
+  final Color textSecondary;
+  final Color speaking;
+  final Color muted;
+  final double glassOpacity;
+  final double sheetOpacity;
+  final double blurSigma;
+  final double borderRadius;
+  final double borderOpacity;
+
+  const HalaaRoomThemeConfig({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.version,
+    required this.price,
+    required this.durationDays,
+    required this.previewUrl,
+    required this.backgroundUrl,
+    required this.bgDark,
+    required this.purpleDark,
+    required this.purplePrimary,
+    required this.purpleGlow,
+    required this.pinkGlow,
+    required this.gold,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.speaking,
+    required this.muted,
+    required this.glassOpacity,
+    required this.sheetOpacity,
+    required this.blurSigma,
+    required this.borderRadius,
+    required this.borderOpacity,
+  });
+
+  static const HalaaRoomThemeConfig defaultPurple = HalaaRoomThemeConfig(
+    id: 'halaa_default_purple',
+    name: 'البنفسجي الزجاجي الافتراضي',
+    category: 'free',
+    version: 1,
+    price: 0,
+    durationDays: 0,
+    previewUrl: '',
+    backgroundUrl: '',
+    bgDark: Color(0xFF100820),
+    purpleDark: Color(0xFF240B46),
+    purplePrimary: Color(0xFF711AC5),
+    purpleGlow: Color(0xFFAC45FF),
+    pinkGlow: Color(0xFFE44CFF),
+    gold: Color(0xFFFFD166),
+    textPrimary: Color(0xFFFFFFFF),
+    textSecondary: Color(0xFFC9B9DE),
+    speaking: Color(0xFF28E89C),
+    muted: Color(0xFFFF496C),
+    glassOpacity: 0.22,
+    sheetOpacity: 0.80,
+    blurSigma: 16.0,
+    borderRadius: 20.0,
+    borderOpacity: 0.30,
+  );
+
+  factory HalaaRoomThemeConfig.fromJson(Map<String, dynamic> json) {
+    final c = (json['colors'] is Map) ? Map<String, dynamic>.from(json['colors'] as Map) : const <String, dynamic>{};
+    final g = (json['glass'] is Map) ? Map<String, dynamic>.from(json['glass'] as Map) : const <String, dynamic>{};
+    const d = HalaaRoomThemeConfig.defaultPurple;
+    return HalaaRoomThemeConfig(
+      id: (json['id'] ?? d.id).toString(),
+      name: (json['name'] ?? d.name).toString(),
+      category: (json['category'] ?? d.category).toString(),
+      version: int.tryParse('${json['version'] ?? 1}') ?? 1,
+      price: int.tryParse('${json['price'] ?? 0}') ?? 0,
+      durationDays: int.tryParse('${json['durationDays'] ?? 0}') ?? 0,
+      previewUrl: (json['previewUrl'] ?? '').toString(),
+      backgroundUrl: (json['backgroundUrl'] ?? '').toString(),
+      bgDark: halaaHexColor(c['bgDark']?.toString(), d.bgDark),
+      purpleDark: halaaHexColor(c['purpleDark']?.toString(), d.purpleDark),
+      purplePrimary: halaaHexColor(c['purplePrimary']?.toString(), d.purplePrimary),
+      purpleGlow: halaaHexColor(c['purpleGlow']?.toString(), d.purpleGlow),
+      pinkGlow: halaaHexColor(c['pinkGlow']?.toString(), d.pinkGlow),
+      gold: halaaHexColor(c['gold']?.toString(), d.gold),
+      textPrimary: halaaHexColor(c['textPrimary']?.toString(), d.textPrimary),
+      textSecondary: halaaHexColor(c['textSecondary']?.toString(), d.textSecondary),
+      speaking: halaaHexColor(c['speaking']?.toString(), d.speaking),
+      muted: halaaHexColor(c['muted']?.toString(), d.muted),
+      glassOpacity: (double.tryParse('${g['opacity'] ?? d.glassOpacity}') ?? d.glassOpacity).clamp(0.10, 0.65),
+      sheetOpacity: (double.tryParse('${g['sheetOpacity'] ?? d.sheetOpacity}') ?? d.sheetOpacity).clamp(0.55, 0.94),
+      blurSigma: (double.tryParse('${g['blurSigma'] ?? d.blurSigma}') ?? d.blurSigma).clamp(4.0, 26.0),
+      borderRadius: (double.tryParse('${g['borderRadius'] ?? d.borderRadius}') ?? d.borderRadius).clamp(16.0, 24.0),
+      borderOpacity: (double.tryParse('${g['borderOpacity'] ?? d.borderOpacity}') ?? d.borderOpacity).clamp(0.12, 0.60),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'category': category,
+    'version': version,
+    'price': price,
+    'durationDays': durationDays,
+    'previewUrl': previewUrl,
+    'backgroundUrl': backgroundUrl,
+    'colors': {
+      'bgDark': '#${bgDark.value.toRadixString(16).substring(2)}',
+      'purpleDark': '#${purpleDark.value.toRadixString(16).substring(2)}',
+      'purplePrimary': '#${purplePrimary.value.toRadixString(16).substring(2)}',
+      'purpleGlow': '#${purpleGlow.value.toRadixString(16).substring(2)}',
+      'pinkGlow': '#${pinkGlow.value.toRadixString(16).substring(2)}',
+      'gold': '#${gold.value.toRadixString(16).substring(2)}',
+      'textPrimary': '#${textPrimary.value.toRadixString(16).substring(2)}',
+      'textSecondary': '#${textSecondary.value.toRadixString(16).substring(2)}',
+      'speaking': '#${speaking.value.toRadixString(16).substring(2)}',
+      'muted': '#${muted.value.toRadixString(16).substring(2)}',
+    },
+    'glass': {
+      'opacity': glassOpacity,
+      'sheetOpacity': sheetOpacity,
+      'blurSigma': blurSigma,
+      'borderRadius': borderRadius,
+      'borderOpacity': borderOpacity,
+    },
+  };
+
+  LinearGradient get backgroundGradient => LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [bgDark, purpleDark, bgDark],
+  );
+
+  LinearGradient get accentGradient => LinearGradient(
+    begin: Alignment.centerRight,
+    end: Alignment.centerLeft,
+    colors: [purplePrimary, purpleGlow, pinkGlow],
+  );
+}
+
+class HalaaDynamicButtonConfig {
+  final String id;
+  final String label;
+  final String icon;
+  final String actionKey;
+  final String position;
+  final int order;
+  final Color color;
+  final bool visible;
+  final String requiredRole;
+  final String sheetTitle;
+
+  const HalaaDynamicButtonConfig({
+    required this.id,
+    required this.label,
+    required this.icon,
+    required this.actionKey,
+    required this.position,
+    required this.order,
+    required this.color,
+    required this.visible,
+    required this.requiredRole,
+    required this.sheetTitle,
+  });
+
+  factory HalaaDynamicButtonConfig.fromJson(Map<String, dynamic> json) {
+    return HalaaDynamicButtonConfig(
+      id: (json['id'] ?? '').toString(),
+      label: (json['label'] ?? '').toString(),
+      icon: (json['icon'] ?? 'widgets').toString(),
+      actionKey: (json['actionKey'] ?? '').toString(),
+      position: (json['position'] ?? 'more_grid').toString(),
+      order: int.tryParse('${json['order'] ?? 0}') ?? 0,
+      color: halaaHexColor(json['color']?.toString(), const Color(0xFFAC45FF)),
+      visible: json['visible'] != false,
+      requiredRole: (json['requiredRole'] ?? 'all').toString(),
+      sheetTitle: (json['sheetTitle'] ?? json['label'] ?? '').toString(),
+    );
+  }
+
+  IconData get iconData {
+    switch (icon) {
+      case 'sports_esports': return Icons.sports_esports_rounded;
+      case 'music_note': return Icons.music_note_rounded;
+      case 'bolt': return Icons.bolt_rounded;
+      case 'task_alt': return Icons.task_alt_rounded;
+      case 'storefront': return Icons.storefront_rounded;
+      case 'backpack': return Icons.backpack_rounded;
+      case 'palette': return Icons.palette_rounded;
+      case 'filter_frames': return Icons.filter_frames_rounded;
+      case 'directions_car': return Icons.directions_car_rounded;
+      case 'poll': return Icons.poll_rounded;
+      case 'celebration': return Icons.celebration_rounded;
+      case 'people': return Icons.people_rounded;
+      case 'workspace_premium': return Icons.workspace_premium_rounded;
+      case 'settings': return Icons.settings_rounded;
+      default: return Icons.auto_awesome_rounded;
+    }
+  }
+}
+
+class HalaaRoomThemeCache {
+  static const _themePrefix = 'halaa_room_theme_v1_';
+
+  static Future<void> saveTheme(String roomId, HalaaRoomThemeConfig theme) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString('$_themePrefix$roomId', jsonEncode(theme.toJson()));
+    } catch (_) {}
+  }
+
+  static Future<HalaaRoomThemeConfig> loadTheme(String roomId) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString('$_themePrefix$roomId');
+      if (raw != null && raw.isNotEmpty) {
+        return HalaaRoomThemeConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      }
+    } catch (_) {}
+    return HalaaRoomThemeConfig.defaultPurple;
+  }
+}
+
+class HalaaGlassBox extends StatelessWidget {
+  final HalaaRoomThemeConfig theme;
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final double? borderRadius;
+  final double? opacity;
+  final bool enableBlur;
+  final Color? borderColor;
+
+  const HalaaGlassBox({
+    super.key,
+    required this.theme,
+    required this.child,
+    this.padding,
+    this.borderRadius,
+    this.opacity,
+    this.enableBlur = true,
+    this.borderColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = borderRadius ?? theme.borderRadius;
+    final op = opacity ?? theme.glassOpacity;
+    final box = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: theme.purpleDark.withAlpha((op * 255).round()),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(
+          color: (borderColor ?? theme.purpleGlow).withAlpha((theme.borderOpacity * 255).round()),
+          width: 1.0,
+        ),
+      ),
+      child: child,
+    );
+    if (!enableBlur) return ClipRRect(borderRadius: BorderRadius.circular(radius), child: box);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: theme.blurSigma * 0.55, sigmaY: theme.blurSigma * 0.55),
+        child: box,
+      ),
+    );
+  }
+}
+
+class HalaaGlassSheetGuard {
+  static bool _isOpen = false;
+
+  static Future<T?> show<T>({
+    required BuildContext context,
+    required HalaaRoomThemeConfig theme,
+    required String title,
+    required WidgetBuilder builder,
+    double? maxHeightFactor,
+    bool lowQualityMode = false,
+  }) async {
+    if (_isOpen) return null;
+    _isOpen = true;
+    try {
+      return await showModalBottomSheet<T>(
+        context: context,
+        isScrollControlled: true,
+        isDismissible: true,
+        enableDrag: true,
+        backgroundColor: Colors.transparent,
+        barrierColor: Colors.black.withAlpha(110),
+        builder: (ctx) {
+          final maxH = MediaQuery.of(ctx).size.height * (maxHeightFactor ?? 0.68);
+          final radius = theme.borderRadius;
+          final inner = Container(
+            constraints: BoxConstraints(maxHeight: maxH),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  theme.purpleDark.withAlpha((theme.sheetOpacity * 255).round()),
+                  theme.bgDark.withAlpha(((theme.sheetOpacity + 0.10).clamp(0.0, 0.96) * 255).round()),
+                ],
+              ),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
+              border: Border(
+                top: BorderSide(color: theme.purpleGlow.withAlpha((theme.borderOpacity * 255).round()), width: 1.2),
+                left: BorderSide(color: theme.purpleGlow.withAlpha(45), width: 0.8),
+                right: BorderSide(color: theme.purpleGlow.withAlpha(45), width: 0.8),
+              ),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Directionality(
+                textDirection: TextDirection.rtl,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(height: 8),
+                    Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: theme.textSecondary.withAlpha(110),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              title,
+                              style: TextStyle(color: theme.textPrimary, fontSize: 16, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () => Navigator.of(ctx).pop(),
+                            borderRadius: BorderRadius.circular(20),
+                            child: Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: theme.textPrimary.withAlpha(24),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(Icons.close_rounded, color: theme.textPrimary, size: 19),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Divider(height: 1, color: theme.purpleGlow.withAlpha(45)),
+                    Flexible(child: builder(ctx)),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+          final padBottom = MediaQuery.of(ctx).viewInsets.bottom;
+          return Padding(
+            padding: EdgeInsets.only(bottom: padBottom),
+            child: ClipRRect(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
+              child: lowQualityMode
+                  ? inner
+                  : BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: theme.blurSigma, sigmaY: theme.blurSigma),
+                      child: inner,
+                    ),
+            ),
+          );
+        },
+      );
+    } finally {
+      _isOpen = false;
+    }
+  }
+}
