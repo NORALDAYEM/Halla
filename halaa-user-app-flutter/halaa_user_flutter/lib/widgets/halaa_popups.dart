@@ -14,27 +14,15 @@ Future<T?> showHalaaGlassDialog<T>({
   bool darkMode = false,
 }) {
   final scheme = Theme.of(context).colorScheme;
-  final tint = Color.lerp(
-    darkMode ? const Color(0xFF071B21) : const Color(0xFF0B2E38),
-    scheme.primary,
-    0.22,
-  )!;
-  final glassFill = Color.fromRGBO(
-    (tint.r * 255).round(),
-    (tint.g * 255).round(),
-    (tint.b * 255).round(),
-    0.56,
-  );
-  final borderCol = Color.fromRGBO(
-    (scheme.primary.r * 255).round(),
-    (scheme.primary.g * 255).round(),
-    (scheme.primary.b * 255).round(),
-    0.52,
-  );
+ final glassStart = Color.lerp(scheme.surface, scheme.primary, 0.32)!.withValues(alpha: 0.36);
+  final glassMid = Color.lerp(scheme.surface, scheme.secondary, 0.24)!.withValues(alpha: 0.28);
+  final glassEnd = scheme.surface.withValues(alpha: 0.26);
+  final barrierCol = Color.lerp(scheme.surface, scheme.primary, 0.18)!.withValues(alpha: 0.30);
+  final borderCol = scheme.primary.withValues(alpha: 0.62);
 
   return showDialog<T>(
     context: context,
-    barrierColor: const Color.fromRGBO(4, 15, 22, 0.45),
+    barrierColor: barrierCol,
     builder: (ctx) => Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
@@ -44,11 +32,11 @@ Future<T?> showHalaaGlassDialog<T>({
         child: ClipRRect(
           borderRadius: BorderRadius.circular(24),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18,
             child: Container(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
               decoration: BoxDecoration(
-                color: glassFill,
+                gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [glassStart, glassMid, glassEnd]),
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(color: borderCol, width: 1.2),
                 boxShadow: const [
@@ -61,8 +49,8 @@ Future<T?> showHalaaGlassDialog<T>({
               ),
               child: Stack(
                 children: [
-                  SingleChildScrollView(
-                    physics: const ClampingScrollPhysics(),
+                 _HalaaRightScrollBody(
+                   primary: scheme.primary,  ,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -549,17 +537,17 @@ Future<void> showSupportPopup({
                     ],
                   ),
                 ),
-              ] else ...[
+              ] else ...[ _SupportGuideBox(primary: primary, title: 'شروحات وإرشادات توضيحية', body: '1) اختر نوع المشكلة المناسب. 2) أدخل بريداً إلكترونياً أو رقم هاتف صحيحاً للرد. 3) وضّح تفاصيل المشكلة ووقتها أو رقم الغرفة/المعاملة. 4) احتفظ برقم التذكرة HLA- لمتابعتها لاحقاً.'), const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   value: reason.isEmpty ? null : reason,
-                  dropdownColor: const Color(0xFF0A242E),
+                  dropdownColor: Color.lerp(Theme.of(context).colorScheme.surface, primary, 0.25)!.withValues(alpha: 0.94),
                   style: const TextStyle(color: Colors.white),
                   decoration: _glassFieldDeco('اختر سبب المشكلة...', primary),
                   items: reasons
                       .map((r) => DropdownMenuItem(value: r, child: Text(r)))
                       .toList(),
                   onChanged: (v) => setState(() => reason = v ?? ''),
-                ),
+                ), const SizedBox(height: 8), _SupportGuideBox(primary: primary, title: 'ملاحظة حسب نوع المشكلة', body: _supportReasonHint(reason, reasons)),
                 const SizedBox(height: 8),
                 TextField(
                   controller: contactCtrl,
@@ -614,7 +602,7 @@ Future<void> showSupportPopup({
                   child: const Text('إرسال التذكرة'),
                 ),
               ],
-            ] else ...[
+            ] else .. _SupportGuideBox(primary: primary, title: 'إرشادات متابعة التذكرة', body: 'أدخل رقم التذكرة الذي يبدأ بـ HLA- (تظهر بعد الإرسال أو في سجل التذاكر). الحالات: قيد المراجعة (قيد الفحص) • تم الرد (وصل رد الفريق) • مغلقة (تم الحل وإغلاق الطلب).'), const SizedBox(height: 10),.[
               Row(
                 children: [
                   Expanded(
@@ -697,4 +685,4 @@ Future<void> showSupportPopup({
       },
     ),
   );
-}
+}class _HalaaRightScrollBody extends StatefulWidget { const _HalaaRightScrollBody({required this.primary, required this.child}); final Color primary; final Widget child; @override State<_HalaaRightScrollBody> createState() => _HalaaRightScrollBodyState(); } class _HalaaRightScrollBodyState extends State<_HalaaRightScrollBody> { late final ScrollController _ctrl; @override void initState() { super.initState(); _ctrl = ScrollController(); } @override void dispose() { _ctrl.dispose(); super.dispose(); } @override Widget build(BuildContext context) { final parentDir = Directionality.of(context); return Directionality(textDirection: TextDirection.ltr, child: RawScrollbar(controller: _ctrl, thumbVisibility: true, trackVisibility: true, interactive: true, thickness: 5, radius: const Radius.circular(8), thumbColor: widget.primary.withValues(alpha: 0.80), trackColor: widget.primary.withValues(alpha: 0.16), child: Directionality(textDirection: parentDir, child: SingleChildScrollView(controller: _ctrl, physics: const ClampingScrollPhysics(), padding: const EdgeInsets.only(right: 12), child: widget.child)))); } } class _SupportGuideBox extends StatelessWidget { const _SupportGuideBox({required this.primary, required this.title, required this.body}); final Color primary; final String title; final String body; @override Widget build(BuildContext context) { return Container(width: double.infinity, padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: primary.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12), border: Border.all(color: primary.withValues(alpha: 0.45))), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: TextStyle(color: primary, fontWeight: FontWeight.w800, fontSize: 12.5)), const SizedBox(height: 4), Text(body, style: const TextStyle(color: Colors.white, fontSize: 11.5, height: 1.45))])); } } String _supportReasonHint(String reason, List<String> reasons) { final idx = reasons.indexOf(reason); switch (idx) { case 0: return 'اذكر عنوان IP أو الرسالة الظاهرة عند الدخول والوقت التقريبي للمشكلة.'; case 1: return 'أدخل البريد الإلكتروني أو اسم المستخدم المرتبط بالحساب ووصفاً دقيقاً للمشكلة.'; case 2: return 'اذكر رقم المعاملة أو المبلغ وطريقة الدفع وتوقيت العملية.'; case 3: return 'اذكر رقم الغرفة أو اسمها وتوقيت الحادثة وأي تفاصيل إضافية.'; case 4: return 'شاركنا فكرتك أو الميزة التي تود إضافتها مع توضيح سبب أهميتها.'; case 5: return 'اشرح المشكلة أو الاستفسار بوضوح مع ذكر أي أرقام أو توقيتات ذات صلة.'; default: return 'اختر نوع المشكلة أولاً لعرض الإرشاد المناسب لما يُفضّل كتابته.'; } }
