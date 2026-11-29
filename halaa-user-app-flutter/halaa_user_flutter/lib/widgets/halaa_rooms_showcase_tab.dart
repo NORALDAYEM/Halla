@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'halaa_adaptive_image.dart';
 class HalaaRoomsShowcaseTab extends StatefulWidget {
   const HalaaRoomsShowcaseTab({super.key, required this.serverEndpoint, required this.openRoom});
   final String serverEndpoint;
@@ -778,10 +779,12 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
               child: SizedBox(
                 width: 72,
                 height: 72,
-                child: Image.asset(
-                  room.imageAsset,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
+               child: HalaaAdaptiveImage(
+                    source: room.imageAsset,
+                    slot: HalaaImageSlot.roomCard,
+                    width: 72,
+                    height: 72,
+                    fallback: Container(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topRight,
