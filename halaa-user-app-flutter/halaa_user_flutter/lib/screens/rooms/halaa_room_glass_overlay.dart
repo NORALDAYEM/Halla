@@ -559,7 +559,7 @@ child: chatMessages.isEmpty
 child: HalaaGlassBox(
 theme: t,
 enableBlur: false,
-borderRadius: BorderRadius.circular(14),
+borderRadius: 14,
 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
 child: Text(
 'لا توجد رسائل بعد — ابدأ المحادثة!',
@@ -1023,7 +1023,7 @@ padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
 child: HalaaGlassBox(
 theme: t,
 enableBlur: !lowQualityMode,
-borderRadius: BorderRadius.circular(22),
+borderRadius: 22,
 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
 child: Row(
 children: [
