@@ -4,6 +4,7 @@ import { AdminAuthService } from './modules/admin-authentication/admin-auth.serv
 import { ApprovalService } from './modules/approvals/approval.service.mjs';
 import { FinancialLedgerService } from './modules/finance/ledger.service.mjs';
 import { CentralControlSyncService } from './modules/remote-config/config-theme-sync.service.mjs';
+import { createVoiceRoomsRouter } from './modules/voice-rooms/voice-rooms-router.mjs';
 
 function sendJson(res, statusCode, body) {
   res.writeHead(statusCode, {
@@ -89,12 +90,15 @@ export function createCentralAdminSystem(options = {}) {
     return adminAuth.validateAccessToken(token);
   }
 
+  const voiceRoomsRouter = createVoiceRoomsRouter({ sendJson, readJsonBody, authenticateAdminRequest });
+
   /**
    * Drop-in HTTP handler: returns true if the route was handled, false otherwise
    * so existing routes in server/app.mjs continue working untouched.
    */
   async function handleRequest(req, res) {
     const url = new URL(req.url || '/', 'http://localhost');
+    if (await voiceRoomsRouter.handleRequest(req, res, url)) return true;
     const pathname = url.pathname;
     const method = (req.method || 'GET').toUpperCase();
 
