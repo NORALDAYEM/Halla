@@ -165,6 +165,15 @@ if (ip != null && ip.trim().isNotEmpty) p.add('ip=${Uri.encodeQueryComponent(ip.
 return _get(p.isEmpty ? '/api/users' : '/api/users?${p.join('&')}');
   }
   
+  // Unified Admin API (Phase 7A)
+  Future<Map<String, dynamic>> getAdminDashboardSummary() => _get('/admin/dashboard-summary');
+  Future<Map<String, dynamic>> getUnifiedUsers({String? search}) => _get((search != null && search.trim().isNotEmpty) ? '/admin/users?search=${Uri.encodeQueryComponent(search.trim())}' : '/admin/users');
+  Future<Map<String, dynamic>> adjustUserGold({required String userId, required int amount, required String reason, required String idempotencyKey, String? adminActorId}) => _send('POST', '/wallet/admin-adjustment', {'user_id': userId, 'amount': amount, 'reason': reason, 'idempotency_key': idempotencyKey, if (adminActorId != null) 'admin_actor_id': adminActorId});
+  Future<Map<String, dynamic>> getBadgesCatalog() => _get('/badges');
+  Future<Map<String, dynamic>> grantBadgeToUser({required String userId, required String badgeCode, String? grantedBy}) => _send('POST', '/admin/badges/grant', {'user_id': userId, 'badge_code': badgeCode, if (grantedBy != null) 'granted_by': grantedBy});
+  Future<Map<String, dynamic>> revokeBadgeFromUser({required String userId, required String badgeCode, String? revokedBy}) => _send('POST', '/admin/badges/revoke', {'user_id': userId, 'badge_code': badgeCode, if (revokedBy != null) 'revoked_by': revokedBy});
+  Future<Map<String, dynamic>> upsertLevelRule(Map<String, dynamic> rule) => _send('POST', '/admin/levels', rule);
+  Future<Map<String, dynamic>> getUnifiedAuditLogs({int limit = 50}) => _get('/admin/audit-logs?limit=$limit');
   Future<Map<String, dynamic>> _get(String path) async {
     final res = await http.get(_secureUri(path), headers: _headers());
     final body = jsonDecode(res.body) as Map<String, dynamic>;
