@@ -158,7 +158,7 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
           child: Text(snapshot.error.toString(), textAlign: TextAlign.center)));
         if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
         return Stack(children: [
-          HalaaRoomKit(session: snapshot.data!, renew: _loadSession, updateSeat: _updateSeat, sendGift: _sendGift),
+          HalaaRoomKit(session: snapshot.data!, renew: _loadSession, updateSeat: _updateSeat, sendGift: _sendGift, serverEndpoint: widget.serverEndpoint, accessToken: widget.accessToken, roomTitle: widget.title),
           IgnorePointer(child: Center(child: AnimatedSwitcher(duration: const Duration(milliseconds: 500),
             transitionBuilder: (child, animation) => ScaleTransition(scale: animation, child: FadeTransition(opacity: animation, child: child)),
             child: _effect == null ? const SizedBox.shrink() : Text(_effect!, key: ValueKey(_effect), style: const TextStyle(fontSize: 110))))),
