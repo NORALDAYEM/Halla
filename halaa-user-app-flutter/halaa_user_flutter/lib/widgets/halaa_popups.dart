@@ -50,7 +50,7 @@ Future<T?> showHalaaGlassDialog<T>({
               child: Stack(
                 children: [
                  _HalaaRightScrollBody(
-                   primary: scheme.primary,  ,
+                   primary: scheme.primary,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -602,7 +602,7 @@ Future<void> showSupportPopup({
                   child: const Text('إرسال التذكرة'),
                 ),
               ],
-            ] else .. _SupportGuideBox(primary: primary, title: 'إرشادات متابعة التذكرة', body: 'أدخل رقم التذكرة الذي يبدأ بـ HLA- (تظهر بعد الإرسال أو في سجل التذاكر). الحالات: قيد المراجعة (قيد الفحص) • تم الرد (وصل رد الفريق) • مغلقة (تم الحل وإغلاق الطلب).'), const SizedBox(height: 10),.[
+            ] else ...[ _SupportGuideBox(primary: primary, title: 'إرشادات متابعة التذكرة', body: 'أدخل رقم التذكرة الذي يبدأ بـ HLA- (تظهر بعد الإرسال أو في سجل التذاكر). الحالات: قيد المراجعة (قيد الفحص) • تم الرد (وصل رد الفريق) • مغلقة (تم الحل وإغلاق الطلب).'), const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
