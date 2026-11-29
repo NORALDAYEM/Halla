@@ -98,21 +98,28 @@ jobs:
           gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --title "Halaa ${RELEASE_TAG}" --notes "Automatic build release"
           # Keep alre
           gh release upload "$RELEASE_TAG" Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk --clobber
-          if gh release view latest >/dev/null 2>&1; then
-            mkdir -p "$RUNNER_TEMP/previous"
-            signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-            for apk in Halaa-App-Android.apk Halaa-Admin-Android.apk; do
-              gh release download latest --pattern "$apk" --dir "$RUNNER_TEMP/previous"
-              old=$("$signer" verify --print-certs "$RUNNER_TEMP/previous/$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
-              new=$("$signer" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
-              if [[ -z "$old" || "$old" != "$new" ]]; then
-                echo "::warning::Keeping current public APKs: $apk signing certificate differs."
-                exit 0
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)
+          has_latest=0; gh release view latest >/dev/null 2>&1 && has_latest=1 && mkdir -p "$RUNNER_TEMP/previous"
+          for apk in Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk; do
+            if ! new_certs=$("$signer" verify --print-certs "$apk"); then echo "::warning::Aborting latest release update: $apk failed apksigner verification."; exit 0; fi
+            new_sha=$(echo "$new_certs" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
+            if [ -z "$new_sha" ]; then echo "::warning::Aborting latest release update: missing SHA-256 certificate for $apk."; exit 0; fi
+            if [ "$has_latest" -eq 1 ] && gh release download latest --pattern "$apk" --dir "$RUNNER_TEMP/previous" >/dev/null 2>&1 && [ -f "$RUNNER_TEMP/previous/$apk" ]; then
+              old_sha=$("$signer" verify --print-certs "$RUNNER_TEMP/previous/$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
+              if [ -z "$old_sha" ] || [ "$old_sha" != "$new_sha" ]; then echo "::warning::Aborting latest release update: $apk SHA-256 certificate mismatch (old='$old_sha', new='$new_sha')."; exit 0; fi
+              old_badging=$("$aapt2" dump badging "$RUNNER_TEMP/previous/$apk")
+              new_badging=$("$aapt2" dump badging "$apk")
+              old_pkg=$(echo "$old_badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
+              new_pkg=$(echo "$new_badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
+              if [ -z "$old_pkg" ] || [ -z "$new_pkg" ] || [ "$old_pkg" != "$new_pkg" ]; then echo "::warning::Aborting latest release update: $apk package name mismatch (old='$old_pkg', new='$new_pkg')."; exit 0; fi
+              old_vc=$(echo "$old_badging" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
+              new_vc=$(echo "$new_badging" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
+              if [ -z "$old_vc" ] || [ -z "$new_vc" ] || ! [ "$new_vc" -gt "$old_vc" ]; then echo "::warning::Aborting latest release update: $apk versionCode ($new_vc) is not greater than previous ($old_vc)."; exit 0; fi
               fi
-            done
-          fi
-          gh release view latest || gh release create latest --title "Halaa Latest APKs" --notes "Automatic build release"
-          gh release upload latest Halaa-App-Android.apk Halaa-Admin-Android.apk --clobber
+              done
+              gh release view latest >/dev/null 2>&1 || gh release create latest --title "Halaa Latest APKs" --notes "Automatic build release"
+              gh release upload latest Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk --clobber
       - name: Deploy Separate Web Builds to halaa-web/ and admin/
         run: |
           rm -rf /tmp/halla-web-build /tmp/admin-web-build
