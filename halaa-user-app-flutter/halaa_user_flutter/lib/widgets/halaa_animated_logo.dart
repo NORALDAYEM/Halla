@@ -68,7 +68,9 @@ class _HalaaAnimatedLogoState extends State<HalaaAnimatedLogo>
               height: h,
               fit: BoxFit.contain,
             ),
-          ),
+          ), 
+          Positioned(top: h * 0.015, left: h * 0.5 - (h * 0.14), child: IgnorePointer(child: AnimatedBuilder(animation: _crownCtrl, builder: (context, _) { final pulse = 0.7 + 0.3 * math.sin(_crownCtrl.value * 2 * math.pi); return SizedBox(width: h * 0.28, height: h * 0.14, child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [Opacity(opacity: pulse.clamp(0.0, 1.0), child: Container(width: h * 0.22, height: h * 0.11, decoration: BoxDecoration(shape: BoxShape.circle, gradient: const RadialGradient(colors: [Color(0x99FFD700), Color(0x00FFD700)]), boxShadow: [BoxShadow(color: const Color(0x99FFD700), blurRadius: h * 0.08, spreadRadius: h * 0.015)]))), Positioned(top: 0, left: h * 0.02, child: Opacity(opacity: (0.45 + 0.55 * pulse).clamp(0.0, 1.0), child: Text('✦', style: TextStyle(fontSize: h * 0.042, color: const Color(0xFFFFD700), shadows: const [Shadow(color: Color(0x99FFD700), blurRadius: 6)])))), Positioned(top: h * 0.01, right: h * 0.02, child: Opacity(opacity: (1.0 - 0.45 * pulse).clamp(0.0, 1.0), child: Text('✦', style: TextStyle(fontSize: h * 0.036, color: const Color(0xFFFFE57F), shadows: const [Shadow(color: Color(0x99FFD700), blurRadius: 6)]))))])); })),),
+          
           AnimatedBuilder(
             animation: _crownCtrl,
             builder: (context, child) {
