@@ -12,6 +12,8 @@ import 'widgets/app_update_gate.dart';
 import 'core/dynamic_theme/halaa_dynamic_theme_controller.dart';
 import 'core/realtime_sync/halaa_realtime_sync_client.dart';
 import 'core/remote_config/halaa_remote_config_controller.dart';
+import 'screens/rooms/room_mini_overlay_host.dart';
+final GlobalKey<NavigatorState> halaaNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -100,6 +102,8 @@ class _HalaaUserAppState extends State<HalaaUserApp> {
     final preset = findThemePreset(_cfg.activeTheme);
     final remoteTheme = _dynamicThemeController.current;
     return MaterialApp(
+      navigatorKey: halaaNavigatorKey,
+      builder: (context, child) => Stack(children: [if (child != null) child, buildHalaaRoomMiniOverlay(halaaNavigatorKey)]),
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _SilentScrollBehavior(),
       title: 'هلاا | ألعاب ودردشة',
