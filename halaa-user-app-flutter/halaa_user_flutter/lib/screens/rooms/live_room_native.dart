@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../theme/halaa_themes.dart';
 import 'package:zego_uikit/zego_uikit.dart';
 import 'package:zego_uikit_prebuilt_live_audio_room/zego_uikit_prebuilt_live_audio_room.dart';
+import '../../widgets/halaa_adaptive_image.dart';
 
 class HalaaRoomKit extends StatefulWidget {
   const HalaaRoomKit({super.key, required this.session, required this.renew, required this.updateSeat, required this.sendGift});
@@ -277,7 +278,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
         )));
       }),
       if (_backdrop.isNotEmpty)
-        Opacity(opacity: 0.24, child: Image.asset('assets/images/$_backdrop.png', fit: BoxFit.cover)),
+        Opacity(opacity: 0.24, child: HalaaAdaptiveImage(source: 'assets/images/$_backdrop.png', slot: HalaaImageSlot.roomBackground)),
     ]);
     _config.turnOnMicrophoneWhenJoining = widget.session['role'] == 'owner';
     _heartbeat = Timer.periodic(const Duration(seconds: 20), (_) => _renew());
