@@ -76,5 +76,9 @@ jobs:
 
           aws s3 cp "/tmp/${ARCHIVE_NAME}" "s3://${IDRIVE_BUCKET}/github-backup/snapshots/${ARCHIVE_NAME}" \
             --endpoint-url "$ENDPOINT"
-
+          if [ -d "halaa-user-app-flutter/halaa_user_flutter/assets" ]; then aws s3 sync "halaa-user-app-flutter/halaa_user_flutter/assets/" "s3://${IDRIVE_BUCKET}/app-media/files/user-assets/" --endpoint-url "$ENDPOINT"; fi
+          # 3) Sync app assets and backgrounds to app-media/
+          if [ -d "halaa-user-app-flutter/halaa_user_flutter/assets/backgrounds" ]; then aws s3 sync "halaa-user-app-flutter/halaa_user_flutter/assets/backgrounds/" "s3://${IDRIVE_BUCKET}/app-media/backgrounds/" --endpoint-url "$ENDPOINT"; fi
+          if [ -d "halaa-admin-app-flutter/halaa_admin_flutter/assets" ]; then aws s3 sync "halaa-admin-app-flutter/halaa_admin_flutter/assets/" "s3://${IDRIVE_BUCKET}/app-media/files/admin-assets/" --endpoint-url "$ENDPOINT"; fi
+          
           echo "Backup completed to bucket '${IDRIVE_BUCKET}' on ${ENDPOINT}"
