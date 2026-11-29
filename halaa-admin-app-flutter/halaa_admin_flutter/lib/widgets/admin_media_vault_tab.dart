@@ -11,12 +11,12 @@ class _MediaCategoryMeta {
   final String title;
   final IconData icon;
   final Color color;
-
+final String fitHint;
   const _MediaCategoryMeta({
     required this.id,
     required this.title,
     required this.icon,
-    required this.color,
+    required this.color, this.fitHint = '',
   });
 }
 
@@ -25,37 +25,38 @@ const List<_MediaCategoryMeta> _kMediaCategories = [
     id: 'badges',
     title: 'رفع الشارات والأوسمة',
     icon: Icons.verified_rounded,
-    color: Color(0xFFF59E0B),
+    color: Color(0xFFF59E0B), fitHint: 'تكيّف تلقائي HD بدون قص',
   ),
   _MediaCategoryMeta(
     id: 'gifts',
     title: 'رفع الهدايا (PNG/GIF/JSON/SVGA)',
     icon: Icons.card_giftcard_rounded,
-    color: Color(0xFFEC4899),
-  ),
+    color: Color(0xFFEC4899), fitHint: 'تكيّف تلقائي HD بدون قص',
+  ), _MediaCategoryMeta(id: 'mic-shapes', title: 'أشكال المايك', icon: Icons.mic_rounded, color: Color(0xFF7C3AED), fitHint: 'تكيّف تلقائي HD بدون قص'), _MediaCategoryMeta(id: 'mic-backgrounds', title: 'خلفيات المايك', icon: Icons.radio_button_checked_rounded, color: Color(0xFF4F46E5), fitHint: 'تكيّف دائري HD'),
+  
   _MediaCategoryMeta(
     id: 'rooms',
     title: 'رفع خلفيات الغرف الصوتية',
     icon: Icons.graphic_eq_rounded,
-    color: Color(0xFF8B5CF6),
+    color: Color(0xFF8B5CF6), fitHint: 'تكيّف طولي HD',
   ),
   _MediaCategoryMeta(
     id: 'backgrounds',
     title: 'رفع خلفيات التطبيق',
     icon: Icons.wallpaper_rounded,
-    color: Color(0xFF3B82F6),
+    color: Color(0xFF3B82F6), fitHint: 'تكيّف طولي HD',
   ),
   _MediaCategoryMeta(
     id: 'avatars',
     title: 'رفع صور الملفات الشخصية والإطارات',
     icon: Icons.account_circle_rounded,
-    color: Color(0xFF10B981),
+    color: Color(0xFF10B981), fitHint: 'تكيّف دائري HD',
   ),
   _MediaCategoryMeta(
     id: 'moments',
     title: 'رفع وسائط اللحظات',
     icon: Icons.auto_awesome_rounded,
-    color: Color(0xFFF97316),
+    color: Color(0xFFF97316), fitHint: 'تكيّف تلقائي HD',
   ),
   _MediaCategoryMeta(
     id: 'files',
@@ -665,7 +666,7 @@ class _AdminMediaVaultTabState extends State<AdminMediaVaultTab> {
                     ),
                     child: ListTile(
                       contentPadding: const EdgeInsets.all(10),
-                      leading: ClipRRect(
+                      leading: _buildAdaptiveMediaPreview(url, catId, catMeta, name), /* ClipRRect(
                         borderRadius: BorderRadius.circular(8),
                         child: _isImageName(name)
                             ? Image.network(
@@ -686,7 +687,7 @@ class _AdminMediaVaultTabState extends State<AdminMediaVaultTab> {
                                 color: catMeta.color.withOpacity(0.12),
                                 child: Icon(catMeta.icon, color: catMeta.color),
                               ),
-                      ),
+                      ), */
                       title: Text(
                         name,
                         maxLines: 1,
@@ -707,7 +708,7 @@ class _AdminMediaVaultTabState extends State<AdminMediaVaultTab> {
                           ),
                           const SizedBox(height: 4),
                           Row(
-                            children: [
+                            children: [ if (catMeta.fitHint.isNotEmpty) ...[Text(catMeta.fitHint, style: TextStyle(fontSize: 11, color: catMeta.color, fontWeight: FontWeight.w500)), const SizedBox(width: 6)],
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 8,
@@ -774,7 +775,8 @@ class _AdminMediaVaultTabState extends State<AdminMediaVaultTab> {
       ),
     );
   }
-
+  Widget _buildAdaptiveMediaPreview(String url, String catId, _MediaCategoryMeta catMeta, String name) { final isCircular = catId == 'mic-backgrounds' || catId == 'avatars'; final isContain = catId == 'mic-shapes' || catId == 'badges' || catId == 'gifts'; final isPortrait = catId == 'backgrounds' || catId == 'rooms'; final double w = isPortrait ? 44 : 52; final double h = isPortrait ? 60 : 52; final fallback = Container(width: w, height: h, decoration: BoxDecoration(color: catMeta.color.withOpacity(0.12), borderRadius: BorderRadius.circular(10)), child: Icon(catMeta.icon, color: catMeta.color)); if (!_isImageName(name) || url.isEmpty) return fallback; final img = Image.network(url, width: w, height: h, fit: isContain ? BoxFit.contain : BoxFit.cover, alignment: catId == 'avatars' ? Alignment.topCenter : Alignment.center, filterQuality: FilterQuality.high, isAntiAlias: true, gaplessPlayback: true, errorBuilder: (_, __, ___) => fallback); if (isCircular) return ClipOval(child: img); if (isContain) return Container(width: w, height: h, color: Colors.transparent, child: img); return ClipRRect(borderRadius: BorderRadius.circular(8), child: img); }
+  
   @override
   Widget build(BuildContext context) {
     return Directionality(
