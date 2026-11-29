@@ -1,453 +1,319 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../../theme/halaa_themes.dart';
 import 'package:zego_uikit/zego_uikit.dart';
 import 'package:zego_uikit_prebuilt_live_audio_room/zego_uikit_prebuilt_live_audio_room.dart';
-import '../../widgets/halaa_adaptive_image.dart';
+import 'halaa_room_admin_panel.dart';
+import 'halaa_room_api_service.dart';
+import 'halaa_room_glass_overlay.dart';
+import 'halaa_room_popups_extras.dart';
+import 'halaa_room_popups_media.dart';
+import 'halaa_room_popups_primary.dart';
+import 'halaa_room_theme_engine.dart';
 
 class HalaaRoomKit extends StatefulWidget {
-  const HalaaRoomKit({super.key, required this.session, required this.renew, required this.updateSeat, required this.sendGift});
   final Map<String, dynamic> session;
-  final Future<Map<String, dynamic>> Function() renew;
-  final Future<Map<String, dynamic>> Function(int?) updateSeat;
-  final Future<void> Function(String) sendGift;
+  final Future<String?> Function() renew;
+  final Future<void> Function(String action, int? index) updateSeat;
+  final Future<void> Function(String recipientId) sendGift;
+  final String serverEndpoint;
+  final Future<String> Function()? accessToken;
+  final String roomTitle;
+
+  const HalaaRoomKit({
+    super.key,
+    required this.session,
+    required this.renew,
+    required this.updateSeat,
+    required this.sendGift,
+    this.serverEndpoint = '',
+    this.accessToken,
+    this.roomTitle = '',
+  });
+
   @override
   State<HalaaRoomKit> createState() => _HalaaRoomKitState();
 }
 
 class _HalaaRoomKitState extends State<HalaaRoomKit> {
-  HalaaThemePreset? _roomTheme;
-  String _backdrop = '';
-  static const _gallery = {
-    '': 'بدون خلفية',
-    'headphones': 'سماعات',
-    'chessboard': 'رقعة شطرنج',
-    'chess-pieces': 'قطع شطرنج',
-    'game-table': 'طاولة ألعاب',
-    'ludo-friends': 'أصدقاء لودو',
-    'pool-friends': 'أصدقاء البلياردو',
-    'pool-table': 'طاولة بلياردو',
-  };
+  late final HalaaRoomApiService _api;
+  HalaaRoomThemeConfig _theme = HalaaRoomThemeConfig.defaultPurple;
+  Map<String, dynamic> _roomState = {};
+  List<HalaaDynamicButtonConfig> _tools = const [];
+  List<Map<String, dynamic>> _chat = [];
+  List<Map<String, dynamic>> _announcements = [];
+  Map<String, dynamic>? _replyTo;
 
-  Map<String, dynamic> get _roomConfig {
-    final raw = widget.session['roomConfig'];
-    if (raw is Map) {
-      return Map<String, dynamic>.from(raw);
-    }
-    return const {};
-  }
+  Timer? _tokenTimer;
+  Timer? _syncTimer;
+  final _chatCtrl = TextEditingController();
+  final _chatScroll = ScrollController();
 
-  int get _micCount {
-    final value = _roomConfig['micCount'];
-    final parsed = value is num ? value.toInt() : int.tryParse(value?.toString() ?? '');
-    if (parsed == null || parsed < 1) return 9;
-    return parsed;
-  }
+  int _micCount = 5;
+  int _pendingReqs = 0;
+  int? _selfSeat;
+  bool _selfMuted = false;
+  bool _roomMuted = false;
+  bool _speakerOn = true;
+  double _roomVol = 0.85;
+  double _musicVol = 0.5;
+  double _giftVol = 0.7;
 
-  int get _roomLevel {
-    final value = _roomConfig['roomLevel'];
-    final parsed = value is num ? value.toInt() : int.tryParse(value?.toString() ?? '');
-    if (parsed == null || parsed < 1) return 1;
-    return parsed;
-  }
+  bool _hideChat = false;
+  bool _disableGifts = false;
+  bool _disableEntry = false;
+  bool _hideAnns = false;
+  bool _muteMinor = false;
+  bool _annCollapsed = false;
+  bool _jumpLatest = false;
+  String _quality = 'high';
 
-  List<Map<String, dynamic>> get _levels {
-    final raw = _roomConfig['levels'];
-    if (raw is List) {
-      return raw
-          .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
-          .toList();
-    }
-    return const [
-      {'level': 1, 'name': 'برونزي'},
-      {'level': 2, 'name': 'فضي'},
-      {'level': 3, 'name': 'ذهبي'},
-    ];
-  }
-
-  String get _roomLevelName {
-    final currentLevel = _roomLevel;
-    for (final item in _levels) {
-      final lvl = item['level'] is num
-          ? (item['level'] as num).toInt()
-          : int.tryParse(item['level']?.toString() ?? '');
-      if (lvl == currentLevel) {
-        final name = (item['name'] ?? item['title'] ?? item['label'])?.toString().trim();
-        if (name != null && name.isNotEmpty) return name;
-      }
-    }
-    return 'المستوى $currentLevel';
-  }
-
-  bool get _allowGifts {
-    final value = _roomConfig['allowGifts'];
-    if (value is bool) return value;
-    if (value is String) return value.toLowerCase() != 'false';
-    return true;
-  }
-
-  bool get _allowChat {
-    final value = _roomConfig['allowChat'];
-    if (value is bool) return value;
-    if (value is String) return value.toLowerCase() != 'false';
-    return true;
-  }
-
-  String get _welcomeMessage {
-    final value = _roomConfig['welcomeMessage']?.toString().trim();
-    if (value != null && value.isNotEmpty) return value;
-    return 'أهلاً بكم في غرفة هلاا الصوتية';
-  }
-
-  List<ZegoLiveAudioRoomLayoutRowConfig> _buildSeatRowConfigs(int micCount) {
-    final total = micCount < 1 ? 1 : micCount;
-    final rows = <ZegoLiveAudioRoomLayoutRowConfig>[
-      ZegoLiveAudioRoomLayoutRowConfig(
-        count: 1,
-        alignment: ZegoLiveAudioRoomLayoutAlignment.center,
-      ),
-    ];
-    var remaining = total - 1;
-    while (remaining > 0) {
-      final rowCount = remaining > 4 ? 4 : remaining;
-      rows.add(
-        ZegoLiveAudioRoomLayoutRowConfig(
-          count: rowCount,
-          alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly,
-        ),
-      );
-      remaining -= rowCount;
-    }
-    return rows;
-  }
-
-  void _configureInnerText(ZegoUIKitPrebuiltLiveAudioRoomInnerText innerText) {
-    innerText
-      ..takeSeatMenuButton = 'أخذ المقعد'
-      ..switchSeatMenuButton = 'تبديل المقعد'
-      ..removeSpeakerMenuDialogButton = 'إزالة %0 من المقعد'
-      ..muteSpeakerMenuDialogButton = 'كتم صوت %0'
-      ..cancelMenuDialogButton = 'إلغاء'
-      ..removeUserMenuDialogButton = 'إزالة %0 من الغرفة'
-      ..memberListTitle = 'المستمعون'
-      ..memberListRoleYou = 'أنت'
-      ..memberListRoleHost = 'المضيف'
-      ..memberListRoleSpeaker = 'متحدث'
-      ..removeSpeakerFailedToast = 'تعذّر إزالة %0 من المقعد'
-      ..messageEmptyToast = 'اكتب رسالة الدردشة...'
-      ..cameraPermissionSettingDialogInfo = ZegoLiveAudioRoomDialogInfo(
-        title: 'إذن الكاميرا',
-        message: 'يرجى السماح بالوصول إلى الكاميرا من إعدادات الجهاز.',
-        cancelButtonName: 'إلغاء',
-        confirmButtonName: 'الإعدادات',
-      )
-      ..microphonePermissionSettingDialogInfo = ZegoLiveAudioRoomDialogInfo(
-        title: 'إذن الميكروفون',
-        message: 'يرجى السماح بالوصول إلى الميكروفون من إعدادات الجهاز.',
-        cancelButtonName: 'إلغاء',
-        confirmButtonName: 'الإعدادات',
-      )
-      ..removeFromSeatDialogInfo = ZegoLiveAudioRoomDialogInfo(
-        title: 'إزالة من المقعد',
-        message: 'هل تريد إزالة %0 من المقعد؟',
-        cancelButtonName: 'إلغاء',
-        confirmButtonName: 'إزالة',
-      )
-      ..leaveSeatDialogInfo = ZegoLiveAudioRoomDialogInfo(
-        title: 'مغادرة المقعد',
-        message: 'هل تريد مغادرة المقعد الصوتي؟',
-        cancelButtonName: 'إلغاء',
-        confirmButtonName: 'مغادرة',
-      )
-      ..applyToTakeSeatButton = 'طلب المايك'
-      ..cancelTheTakeSeatApplicationButton = 'إلغاء طلب المايك'
-      ..memberListAgreeButton = 'موافق'
-      ..memberListDisagreeButton = 'رفض'
-      ..inviteToTakeSeatMenuDialogButton = 'دعوة %0 للصعود للمايك'
-      ..hostInviteTakeSeatDialog = ZegoLiveAudioRoomDialogInfo(
-        title: 'دعوة للمايك',
-        message: 'يدعوك المضيف للصعود إلى المقعد الصوتي.',
-        cancelButtonName: 'رفض',
-        confirmButtonName: 'موافق',
-      )
-      ..assignAsCoHostMenuDialogButton = 'تعيين %0 كمضيف مشارك'
-      ..revokeCoHostPrivilegesMenuDialogButton = 'إلغاء صلاحية المضيف المشارك من %0'
-      ..audioEffectTitle = 'المؤثرات الصوتية'
-      ..audioEffectReverbTitle = 'الصدى'
-      ..audioEffectVoiceChangingTitle = 'تغيير الصوت'
-      ..voiceChangerNoneTitle = 'بدون'
-      ..voiceChangerLittleBoyTitle = 'طفل'
-      ..voiceChangerLittleGirlTitle = 'طفلة'
-      ..voiceChangerDeepTitle = 'عميق'
-      ..voiceChangerCrystalClearTitle = 'نقي'
-      ..voiceChangerRobotTitle = 'روبوت'
-      ..voiceChangerEtherealTitle = 'أثيري'
-      ..voiceChangerFemaleTitle = 'أنثوي'
-      ..voiceChangerMaleTitle = 'ذكوري'
-      ..voiceChangerOptimusPrimeTitle = 'آلي عملاق'
-      ..voiceChangerCMajorTitle = 'سلم دو الكبير'
-      ..voiceChangerAMajorTitle = 'سلم لا الكبير'
-      ..voiceChangerHarmonicMinorTitle = 'سلم هارمونيك الصغير'
-      ..reverbTypeNoneTitle = 'بدون'
-      ..reverbTypeKTVTitle = 'كاريوكي'
-      ..reverbTypeHallTitle = 'قاعة'
-      ..reverbTypeConcertTitle = 'حفلة'
-      ..reverbTypeRockTitle = 'روك'
-      ..reverbTypeSmallRoomTitle = 'غرفة صغيرة'
-      ..reverbTypeLargeRoomTitle = 'غرفة كبيرة'
-      ..reverbTypeValleyTitle = 'وادي'
-      ..reverbTypeRecordingStudioTitle = 'استوديو تسجيل'
-      ..reverbTypeBasementTitle = 'قبو'
-      ..reverbTypePopularTitle = 'شائع'
-      ..reverbTypeGramophoneTitle = 'فونوغراف'
-      ..screenSharingTipText = 'أنت تشارك شاشتك الآن'
-      ..stopScreenSharingButtonText = 'إيقاف المشاركة';
-  }
-
-  Future<void> _chooseAppearance() async {
-    var theme = _roomTheme;
-    var backdrop = _backdrop;
-    final applied = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheet) => StatefulBuilder(builder: (sheet, update) => SafeArea(
-        child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('مظهر الغرفة وتخصيصها', style: Theme.of(sheet).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            Wrap(spacing: 8, children: [
-              ChoiceChip(label: const Text('الافتراضي فقط'), selected: theme == null,
-                onSelected: (_) => update(() => theme = null)),
-              for (final preset in kHalaaThemes)
-                ChoiceChip(label: Text(preset.name), selected: theme == preset,
-                  avatar: CircleAvatar(backgroundColor: preset.primary),
-                  onSelected: (_) => update(() => theme = preset)),
-            ]),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: backdrop,
-              decoration: const InputDecoration(labelText: 'خلفية الغرفة'),
-              items: [for (final entry in _gallery.entries)
-                DropdownMenuItem(value: entry.key, child: Text(entry.value))],
-              onChanged: (value) => update(() => backdrop = value ?? ''),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(onPressed: () => Navigator.pop(sheet, true), child: const Text('تطبيق')),
-          ],
-        )),
-      )),
-    );
-    if (applied == true && mounted) setState(() {
-      _roomTheme = theme;
-      _backdrop = backdrop;
-    });
-  }
-
-  Timer? _heartbeat;
-  bool _renewing = false;
-  int? _seatIndex;
-  late final ZegoUIKitPrebuiltLiveAudioRoomConfig _config;
-  //
+  String get _roomId => '${widget.session['roomID'] ?? widget.session['room'] ?? 'halaa_main_room'}';
+  String get _userId => '${widget.session['userID'] ?? 'user'}';
+  String get _userName => '${widget.session['userName'] ?? 'عضو هلا'}';
+  String get _role => '${widget.session['role'] ?? 'member'}';
+  bool get _isOwner => _role == 'owner' || _role == 'admin';
+  bool get _canManage => _isOwner || _role == 'moderator';
+  bool get _lowQ => _quality == 'low';
 
   @override
   void initState() {
     super.initState();
-    _config = widget.session['role'] == 'owner'
-        ? ZegoUIKitPrebuiltLiveAudioRoomConfig.host()
-        : ZegoUIKitPrebuiltLiveAudioRoomConfig.audience();
-    _config.seat.layout.rowConfigs = _buildSeatRowConfigs(_micCount);
-    _config.confirmDialogInfo = ZegoLiveAudioRoomDialogInfo(
-      title: 'تأكيد المغادرة',
-      message: 'هل تريد مغادرة الغرفة الصوتية؟',
-      cancelButtonName: 'البقاء',
-      confirmButtonName: 'مغادرة',
-    );
-    _configureInnerText(_config.innerText);
-    _config.background = Stack(fit: StackFit.expand, children: [
-      Builder(builder: (context) {
-        final colors = Theme.of(context).colorScheme;
-        final base = _roomTheme?.bgDark ?? colors.surface;
-        final top = _roomTheme?.primary ?? colors.primary;
-        return Container(decoration: BoxDecoration(gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [base, top.withOpacity(0.18), base],
-        )));
-      }),
-      if (_backdrop.isNotEmpty)
-        Opacity(opacity: 0.24, child: HalaaAdaptiveImage(source: 'assets/images/$_backdrop.png', slot: HalaaImageSlot.roomBackground)),
-    ]);
-    _config.turnOnMicrophoneWhenJoining = widget.session['role'] == 'owner';
-    _heartbeat = Timer.periodic(const Duration(seconds: 20), (_) => _renew());
-  }
-
-  Future<void> _renew() async {
-    if (_renewing || !mounted) return;
-    _renewing = true;
-    try {
-      final res = await widget.renew();
-      final token = (res['token'] ?? '').toString();
-      if (token.isNotEmpty) await ZegoUIKit().renewRoomToken(token);
-    } finally {
-      _renewing = false;
-    }
+    final rc = widget.session['roomConfig'] is Map ? Map<String, dynamic>.from(widget.session['roomConfig'] as Map) : const <String, dynamic>{};
+    final c = int.tryParse('${rc['micCount'] ?? 5}') ?? 5;
+    _micCount = [5, 8, 10, 15, 20].contains(c) ? c : 5;
+    _api = HalaaRoomApiService(serverEndpoint: widget.serverEndpoint, roomId: _roomId, userId: _userId, userName: _userName, role: _role, tokenProvider: widget.accessToken);
+    _chatScroll.addListener(() {
+      if (!_chatScroll.hasClients) return;
+      final atBottom = _chatScroll.offset >= _chatScroll.position.maxScrollExtent - 40;
+      if (_jumpLatest == atBottom && mounted) setState(() => _jumpLatest = !atBottom);
+    });
+    _bootstrap();
+    _tokenTimer = Timer.periodic(const Duration(seconds: 20), (_) => _renewToken());
+    _syncTimer = Timer.periodic(const Duration(seconds: 5), (_) => _syncState());
   }
 
   @override
   void dispose() {
-    _heartbeat?.cancel();
+    _tokenTimer?.cancel();
+    _syncTimer?.cancel();
+    _chatCtrl.dispose();
+    _chatScroll.dispose();
     super.dispose();
   }
 
-  Future<void> _chooseRecipient() async {
-    final me = (widget.session['userID'] ?? widget.session['userId'] ?? '').toString();
-    final members = ZegoUIKit().getAllUsers().where((u) => u.id != me).toList();
-    final target = await showModalBottomSheet<String>(
-      context: context,
-      builder: (sheet) => SafeArea(
-        child: ListView(shrinkWrap: true, children: [
-          const ListTile(title: Text('اختر مستلم الهدية')),
-          if (members.isEmpty) const ListTile(title: Text('لا يوجد أعضاء متاحون لإرسال هدية')),
-          for (final u in members)
-            ListTile(title: Text(u.name.isEmpty ? u.id : u.name), onTap: () => Navigator.pop(sheet, u.id)),
-        ]),
-      ),
-    );
-    if (target != null && target.isNotEmpty) await widget.sendGift(target);
+  Future<void> _bootstrap() async {
+    final cached = await HalaaRoomThemeCache.loadTheme(_roomId);
+    if (mounted) setState(() => _theme = cached);
+    await _syncState();
+    final tools = await _api.fetchDynamicMenus();
+    if (mounted) setState(() => _tools = tools);
+  }
+
+  Future<void> _syncState() async {
+    final res = await _api.fetchRoomState();
+    if (!mounted || res['ok'] != true) return;
+    final room = res['room'] is Map ? Map<String, dynamic>.from(res['room'] as Map) : <String, dynamic>{};
+    final th = res['activeTheme'] is Map ? Map<String, dynamic>.from(res['activeTheme'] as Map) : null;
+    final msgs = room['chatMessages'] is List ? (room['chatMessages'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : _chat;
+    final anns = room['announcements'] is List ? (room['announcements'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : _announcements;
+    final reqs = room['requests'] is List ? (room['requests'] as List).where((e) => e is Map && e['status'] == 'pending').length : 0;
+    final srvMics = int.tryParse('${room['micCount'] ?? _micCount}') ?? _micCount;
+    setState(() {
+      _roomState = room;
+      _chat = msgs;
+      _announcements = anns;
+      _pendingReqs = reqs;
+      if ([5, 8, 10, 15, 20].contains(srvMics)) _micCount = srvMics;
+      if (th != null) {
+        _theme = HalaaRoomThemeConfig.fromJson(th);
+        HalaaRoomThemeCache.saveTheme(_roomId, _theme);
+      }
+    });
+  }
+
+  Future<void> _renewToken() async {
+    try {
+      final token = await widget.renew();
+      if (token != null && token.isNotEmpty) ZegoUIKit().renewRoomToken(token);
+    } catch (_) {}
+  }
+
+  List<ZegoLiveAudioRoomLayoutRowConfig> _seatRows(int count) {
+    if (count == 5) return [ZegoLiveAudioRoomLayoutRowConfig(count: 5, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly)];
+    if (count == 8) {
+      return [
+        ZegoLiveAudioRoomLayoutRowConfig(count: 4, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly),
+        ZegoLiveAudioRoomLayoutRowConfig(count: 4, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly),
+      ];
+    }
+    final rows = <ZegoLiveAudioRoomLayoutRowConfig>[];
+    var rem = count;
+    while (rem > 0) {
+      final take = rem >= 5 ? 5 : rem;
+      rows.add(ZegoLiveAudioRoomLayoutRowConfig(count: take, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly));
+      rem -= take;
+    }
+    return rows;
+  }
+
+  List<HalaaRoomMemberInfo> _members() {
+    final users = ZegoUIKit().getAllUsers();
+    if (users.isEmpty) {
+      return [HalaaRoomMemberInfo(id: _userId, name: _userName, role: _role, onMic: _selfSeat != null, seatIndex: _selfSeat)];
+    }
+    return users.map((u) => HalaaRoomMemberInfo(id: u.id, name: u.name.isNotEmpty ? u.name : u.id, role: u.id == _userId ? _role : 'member', onMic: u.id == _userId && _selfSeat != null)).toList();
+  }
+
+  Future<void> _sendChat(String text, {String type = 'text'}) async {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+    _chatCtrl.clear();
+    final reply = _replyTo;
+    setState(() => _replyTo = null);
+    final res = await _api.sendChat(text: clean, type: type, replyTo: reply);
+    if (res['ok'] == true && res['message'] is Map && mounted) {
+      setState(() => _chat = [..._chat, Map<String, dynamic>.from(res['message'] as Map)]);
+      Future.delayed(const Duration(milliseconds: 80), _scrollLatest);
+    } else if (mounted && res['error'] != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${res['error']}')));
+    }
+  }
+
+  void _scrollLatest() {
+    if (_chatScroll.hasClients) {
+      _chatScroll.animateTo(_chatScroll.position.maxScrollExtent, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+    }
+  }
+
+  void _openThemes() => showHalaaThemeSelectorSheet(
+    context: context, currentTheme: _theme, api: _api, canPersistRoomTheme: _canManage, lowQualityMode: _lowQ,
+    onApplyTheme: (next) { setState(() => _theme = next); HalaaRoomThemeCache.saveTheme(_roomId, next); },
+  );
+
+  void _openAdmin() => showHalaaRoomAdminPanel(context: context, theme: _theme, api: _api, roomState: _roomState, onSettingsSaved: _syncState, lowQualityMode: _lowQ);
+
+  void _openGifts({String? preselectedId}) => showHalaaGiftsSheet(
+    context: context, theme: _theme, api: _api, recipients: _members(), preselectedRecipientId: preselectedId, lowQualityMode: _lowQ,
+    onSendGift: (ids, gift, qty) async {
+      for (final rid in ids) { await widget.sendGift(rid); }
+      if (!_disableGifts && mounted) _sendChat('أرسل ${gift['emoji'] ?? '🎁'} ${gift['name'] ?? 'هدية'} x$qty', type: 'gift');
+    },
+  );
+
+  void _openMembers() => showHalaaMembersSheet(
+    context: context, theme: _theme, api: _api, members: _members(), roomState: _roomState, isAdmin: _canManage, lowQualityMode: _lowQ,
+    onSendGift: (m) => _openGifts(preselectedId: m.id),
+    onPrivateMessage: (m) => showHalaaPrivateMessagesSheet(context: context, theme: _theme, api: _api, initialPeerId: m.id, initialPeerName: m.name, lowQualityMode: _lowQ),
+    onInviteToMic: (m) => _api.createRequest(type: 'invite', note: m.id),
+    onRemoveFromMic: (m) => _api.memberAction(action: 'remove_mic', targetUserId: m.id),
+  );
+
+  void _onTool(HalaaDynamicButtonConfig tool) {
+    if (tool.actionKey == 'open_themes') _openThemes();
+    else if (tool.actionKey == 'open_room_admin') _openAdmin();
+    else if (tool.actionKey == 'open_friends') _openMembers();
+    else if (tool.actionKey == 'open_events') showHalaaChampionSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ);
+    else if (tool.actionKey == 'open_tasks') showHalaaLuckyTreasureSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ);
+    else ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تم فتح ${tool.sheetTitle} داخل الغرفة')));
+  }
+
+  void _minimize() {
+    try { ZegoUIKitPrebuiltLiveAudioRoomController().minimize.minimize(context); } catch (_) { Navigator.of(context).maybePop(); }
+  }
+
+  Future<void> _leave() async {
+    await widget.updateSeat('release', null);
+    if (mounted) Navigator.of(context).maybePop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.session;
-    final colors = Theme.of(context).colorScheme;
-    final base = _roomTheme?.bgDark ?? colors.surface;
-    final primary = _roomTheme?.primary ?? colors.primary;
-    return Stack(children: [
-      ZegoUIKitPrebuiltLiveAudioRoom(
-        appID: ((s['appID'] ?? s['appId'] ?? 828861219) as num).toInt(),
-        appSign: (s['appSign'] ?? '').toString(),
-        token: (s['token'] ?? '').toString(),
-        userID: (s['userID'] ?? s['userId'] ?? '').toString(),
-        userName: (s['userName'] ?? 'عضو').toString(),
-        roomID: (s['roomID'] ?? s['roomId'] ?? '').toString(),
-        config: _config,
+    final appID = int.tryParse('${widget.session['appID'] ?? 828861219}') ?? 828861219;
+    final token = '${widget.session['token'] ?? ''}';
+    final roomName = '${_roomState['name'] ?? (widget.roomTitle.isNotEmpty ? widget.roomTitle : _roomId)}';
+    final annText = _announcements.isNotEmpty ? '${_announcements.first['text']}' : '${_roomState['welcomeMessage'] ?? 'مرحباً بك في غرف هلا الصوتية'}';
+
+    final config = _isOwner ? ZegoUIKitPrebuiltLiveAudioRoomConfig.host() : ZegoUIKitPrebuiltLiveAudioRoomConfig.audience();
+    config.turnOnMicrophoneWhenJoining = _isOwner;
+    config.seat.layout.rowConfigs = _seatRows(_micCount);
+    config.topMenuBar.buttons = const [];
+    config.bottomMenuBar.showInRoomMessageButton = false;
+    config.bottomMenuBar.hostButtons = const [];
+    config.bottomMenuBar.speakerButtons = const [];
+    config.bottomMenuBar.audienceButtons = const [];
+    config.inRoomMessage.visible = false;
+    config.background = Container(
+      decoration: BoxDecoration(gradient: _theme.backgroundGradient),
+      child: _theme.backgroundUrl.isNotEmpty ? Image.network(_theme.backgroundUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()) : const SizedBox.shrink(),
+    );
+    config.foreground = HalaaRoomGlassOverlay(
+      theme: _theme, roomId: _roomId, roomName: roomName, roomLevel: int.tryParse('${_roomState['level'] ?? 1}') ?? 1,
+      micCount: _micCount, memberCount: _members().length, pendingRequests: _pendingReqs, unreadPrivate: 0,
+      canManageRoom: _canManage, roomAudioMuted: _roomMuted, hideChat: _hideChat, hideAnnouncements: _hideAnns,
+      announcementCollapsed: _annCollapsed, showJumpToLatest: _jumpLatest, lowQualityMode: _lowQ,
+      announcementText: annText, chatMessages: _chat, replyTo: _replyTo, chatCtrl: _chatCtrl, chatScroll: _chatScroll,
+      onTapRoomInfo: () => showHalaaRoomInfoSheet(context: context, theme: _theme, api: _api, roomState: _roomState, canEdit: _canManage, onShare: () => showHalaaShareRoomSheet(context: context, theme: _theme, roomName: roomName, roomId: _roomId, lowQualityMode: _lowQ), onOpenAdminPanel: _openAdmin, lowQualityMode: _lowQ),
+      onTapRequests: () => showHalaaRequestsCenterSheet(context: context, theme: _theme, api: _api, canManage: _canManage, lowQualityMode: _lowQ),
+      onTapShare: () => showHalaaShareRoomSheet(context: context, theme: _theme, roomName: roomName, roomId: _roomId, lowQualityMode: _lowQ),
+      onTapExit: () => showHalaaExitRoomSheet(context: context, theme: _theme, roomName: roomName, roomId: _roomId, onLeave: _leave, onMinimize: _minimize, lowQualityMode: _lowQ),
+      onTapLeaderboard: () => showHalaaLeaderboardSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ),
+      onTapMembers: _openMembers,
+      onTapAnnouncements: () => showHalaaAnnouncementsSheet(context: context, theme: _theme, api: _api, canManage: _canManage, onUpdated: _syncState, lowQualityMode: _lowQ),
+      onToggleAnnouncementCollapse: () => setState(() => _annCollapsed = !_annCollapsed),
+      onJumpToLatest: _scrollLatest,
+      onClearReply: () => setState(() => _replyTo = null),
+      onReplyMessage: (m) => setState(() => _replyTo = m),
+      onReportMessage: (m) => _api.submitReport(targetType: 'chat', targetId: '${m['id'] ?? ''}', reason: '${m['text'] ?? ''}'),
+      onDeleteMessage: (m) async { await _api.moderateChat(action: 'delete', messageId: '${m['id'] ?? ''}'); _syncState(); },
+      onTapAudio: () => showHalaaAudioControlSheet(
+        context: context, theme: _theme, roomAudioMuted: _roomMuted, roomVolume: _roomVol, isOnMic: _selfSeat != null, selfMicMuted: _selfMuted, speakerOn: _speakerOn, musicVolume: _musicVol, giftSfxVolume: _giftVol, lowQualityMode: _lowQ,
+        onToggleRoomAudio: (m) { setState(() => _roomMuted = m); if (m) ZegoUIKit().stopPlayAllAudioVideo(); },
+        onRoomVolumeChanged: (v) => setState(() => _roomVol = v),
+        onToggleSelfMic: () { setState(() => _selfMuted = !_selfMuted); ZegoUIKit().turnMicrophoneOn(!_selfMuted); },
+        onSpeakerChanged: (s) { setState(() => _speakerOn = s); ZegoUIKit().setAudioOutputToSpeaker(s); },
+        onMusicVolumeChanged: (v) => setState(() => _musicVol = v),
+        onGiftSfxVolumeChanged: (v) => setState(() => _giftVol = v),
+      ),
+      onTapEmoji: () => showHalaaEmojiStickersSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ, onPicked: (val, type) => _sendChat(val, type: type)),
+      onSendChat: (v) => _sendChat(v),
+      onTapQuickSettings: () => showHalaaQuickSettingsSheet(
+        context: context, theme: _theme, hideChat: _hideChat, disableGiftEffects: _disableGifts, disableEntryEffects: _disableEntry, hideAnnouncements: _hideAnns, muteMinorAlerts: _muteMinor, visualQuality: _quality, canManageRoom: _canManage,
+        onUpdatePersonal: ({hideChat, disableGiftEffects, disableEntryEffects, hideAnnouncements, muteMinorAlerts, visualQuality}) {
+          setState(() {
+            if (hideChat != null) _hideChat = hideChat;
+            if (disableGiftEffects != null) _disableGifts = disableGiftEffects;
+            if (disableEntryEffects != null) _disableEntry = disableEntryEffects;
+            if (hideAnnouncements != null) _hideAnns = hideAnnouncements;
+            if (muteMinorAlerts != null) _muteMinor = muteMinorAlerts;
+            if (visualQuality != null) _quality = visualQuality;
+          });
+        },
+        onOpenThemes: _openThemes, onMinimize: _minimize, onReportIssue: () => _api.submitReport(targetType: 'room', targetId: _roomId, reason: 'بلاغ تقني'), onOpenRoomAdmin: _openAdmin,
+      ),
+      onTapGifts: () => _openGifts(),
+      onTapMoreTools: () => showHalaaMoreToolsSheet(context: context, theme: _theme, tools: _tools, onToolSelected: _onTool, lowQualityMode: _lowQ),
+      onTapChampion: () => showHalaaChampionSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ),
+      onTapTreasure: () => showHalaaLuckyTreasureSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ),
+      onTapPrivateMessages: () => showHalaaPrivateMessagesSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ),
+    );
+
+    return Scaffold(
+      backgroundColor: _theme.bgDark,
+      resizeToAvoidBottomInset: true,
+      body: ZegoUIKitPrebuiltLiveAudioRoom(
+        appID: appID, userID: _userId, userName: _userName, roomID: _roomId, token: token, config: config,
         events: ZegoUIKitPrebuiltLiveAudioRoomEvents(
-          onLeaveConfirmation: (event, defaultAction) async {
-            if (_seatIndex != null) {
-              _seatIndex = null;
-              await widget.updateSeat(null);
-            }
-            return defaultAction();
-          },
+          onLeaveConfirmation: (_, __) async { await widget.updateSeat('release', null); return true; },
           seat: ZegoLiveAudioRoomSeatEvents(
-            onChanged: (takenSeats, untakenSeats) {
-              final me = (s['userID'] ?? s['userId'] ?? '').toString();
-              final seat = takenSeats.entries.where((e) => e.value.id == me).map((e) => e.key).firstOrNull;
-              if (seat != _seatIndex) {
-                _seatIndex = seat;
-                widget.updateSeat(seat);
-              }
+            onChanged: (taken, _) {
+              int? mine;
+              taken.forEach((idx, u) { if (u.id == _userId) mine = idx; });
+              if (mounted) setState(() => _selfSeat = mine);
+              widget.updateSeat(mine != null ? 'take' : 'release', mine);
             },
           ),
         ),
-        //
       ),
-      Positioned(
-        top: 52,
-        left: 16,
-        right: 16,
-        child: SafeArea(
-          bottom: false,
-          child: Directionality(
-            textDirection: TextDirection.rtl,
-            child: IgnorePointer(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: base.withOpacity(0.78),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: primary.withOpacity(0.35)),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: primary.withOpacity(0.22),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.workspace_premium_rounded, size: 15, color: primary),
-                              const SizedBox(width: 4),
-                              Text(
-                                'المستوى $_roomLevel • $_roomLevelName',
-                                style: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: colors.secondaryContainer.withOpacity(0.55),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.mic_rounded, size: 15, color: colors.onSecondaryContainer),
-                              const SizedBox(width: 4),
-                              Text(
-                                '$_micCount مايك',
-                                style: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _welcomeMessage,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colors.onSurface.withOpacity(0.92),
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-      Positioned(right: 16, bottom: 146, child: FloatingActionButton.small(
-        heroTag: 'room-theme',
-        onPressed: _chooseAppearance,
-        tooltip: 'مظهر الغرفة',
-        child: const Icon(Icons.palette_outlined),
-      )),
-      if (_allowGifts)
-        Positioned(right: 16, bottom: 90, child: FloatingActionButton.small(
-          heroTag: 'room-gift',
-          onPressed: _chooseRecipient,
-          tooltip: 'إرسال هدية',
-          child: const Icon(Icons.card_giftcard),
-        )),
-    ]);
+    );
   }
 }
