@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -67,6 +68,32 @@ class HalaaRoomThemeConfig {
     required this.borderOpacity,
   });
 
+  static const HalaaRoomThemeConfig royalCosmicPurple = HalaaRoomThemeConfig(
+    id: 'halaa_royal_cosmic_purple',
+    name: 'Royal Cosmic Purple',
+    category: 'royal',
+    version: 1,
+    price: 0,
+    durationDays: 0,
+    previewUrl: '',
+    backgroundUrl: '',
+    bgDark: Color(0xFF0B061E),
+    purpleDark: Color(0xFF2A0A5E),
+    purplePrimary: Color(0xFF4C118C),
+    purpleGlow: Color(0xFFAC45FF),
+    pinkGlow: Color(0xFFE44CFF),
+    gold: Color(0xFFFFD166),
+    textPrimary: Color(0xFFFFFFFF),
+    textSecondary: Color(0xFFC9B9DE),
+    speaking: Color(0xFF28E89C),
+    muted: Color(0xFFFF496C),
+    glassOpacity: 0.14,
+    sheetOpacity: 0.88,
+    blurSigma: 18.0,
+    borderRadius: 20.0,
+    borderOpacity: 0.22,
+  );
+  
   static const HalaaRoomThemeConfig defaultPurple = HalaaRoomThemeConfig(
     id: 'halaa_default_purple',
     name: 'البنفسجي الزجاجي الافتراضي',
@@ -407,5 +434,225 @@ class HalaaGlassSheetGuard {
     } finally {
       _isOpen = false;
     }
+  }
+}
+
+class HalaaCosmicSpaceBackground extends StatefulWidget {
+  final Widget? child;
+  final int starCount;
+  final int shootingStarCount;
+  final bool animate;
+  final List<Color> gradientColors;
+
+  const HalaaCosmicSpaceBackground({
+    super.key,
+    this.child,
+    this.starCount = 48,
+    this.shootingStarCount = 2,
+    this.animate = true,
+    this.gradientColors = const [
+      Color(0xFF0B061E),
+      Color(0xFF2A0A5E),
+      Color(0xFF4C118C),
+    ],
+  });
+
+  @override
+  State<HalaaCosmicSpaceBackground> createState() =>
+      _HalaaCosmicSpaceBackgroundState();
+}
+
+class _HalaaCosmicSpaceBackgroundState extends State<HalaaCosmicSpaceBackground>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final List<_CosmicStar> _stars;
+  late final List<_CosmicMeteor> _meteors;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 14),
+    );
+    if (widget.animate) {
+      _controller.repeat();
+    }
+    final rnd = math.Random(42);
+    _stars = List.generate(widget.starCount, (i) {
+      return _CosmicStar(
+        x: rnd.nextDouble(),
+        y: rnd.nextDouble(),
+        radius: 0.7 + rnd.nextDouble() * 1.5,
+        phase: rnd.nextDouble() * math.pi * 2,
+        speed: 1.0 + rnd.nextDouble() * 2.0,
+      );
+    });
+    _meteors = List.generate(widget.shootingStarCount, (i) {
+      return _CosmicMeteor(
+        startX: 0.25 + rnd.nextDouble() * 0.65,
+        startY: 0.05 + rnd.nextDouble() * 0.35,
+        delay: i / math.max(1, widget.shootingStarCount),
+        length: 65.0 + rnd.nextDouble() * 45.0,
+      );
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant HalaaCosmicSpaceBackground oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.animate != oldWidget.animate) {
+      if (widget.animate) {
+        _controller.repeat();
+      } else {
+        _controller.stop();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) {
+              return CustomPaint(
+                painter: _HalaaCosmicPainter(
+                  progress: _controller.value,
+                  stars: _stars,
+                  meteors: _meteors,
+                  gradientColors: widget.gradientColors,
+                ),
+                size: Size.infinite,
+              );
+            },
+          ),
+        ),
+        if (widget.child != null) widget.child!,
+      ],
+    );
+  }
+}
+
+class _CosmicStar {
+  final double x;
+  final double y;
+  final double radius;
+  final double phase;
+  final double speed;
+
+  const _CosmicStar({
+    required this.x,
+    required this.y,
+    required this.radius,
+    required this.phase,
+    required this.speed,
+  });
+}
+
+class _CosmicMeteor {
+  final double startX;
+  final double startY;
+  final double delay;
+  final double length;
+
+  const _CosmicMeteor({
+    required this.startX,
+    required this.startY,
+    required this.delay,
+    required this.length,
+  });
+}
+
+class _HalaaCosmicPainter extends CustomPainter {
+  final double progress;
+  final List<_CosmicStar> stars;
+  final List<_CosmicMeteor> meteors;
+  final List<Color> gradientColors;
+
+  const _HalaaCosmicPainter({
+    required this.progress,
+    required this.stars,
+    required this.meteors,
+    required this.gradientColors,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final bgPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: gradientColors,
+      ).createShader(rect);
+    canvas.drawRect(rect, bgPaint);
+
+    final nebulaPaint = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(0.0, -0.35),
+        radius: 0.85,
+        colors: [
+          const Color(0xFFAC45FF).withAlpha(42),
+          const Color(0xFF4C118C).withAlpha(16),
+          Colors.transparent,
+        ],
+      ).createShader(rect);
+    canvas.drawRect(rect, nebulaPaint);
+
+    final starPaint = Paint()..style = PaintingStyle.fill;
+    for (final s in stars) {
+      final twinkle = 0.45 +
+          0.55 *
+              ((math.sin(progress * math.pi * 2 * s.speed + s.phase) + 1.0) *
+                  0.5);
+      starPaint.color = Colors.white.withAlpha((twinkle * 210).round());
+      canvas.drawCircle(
+        Offset(s.x * size.width, s.y * size.height),
+        s.radius,
+        starPaint,
+      );
+    }
+
+    for (final m in meteors) {
+      final localT = (progress + m.delay) % 1.0;
+      if (localT < 0.22) {
+        final t = localT / 0.22;
+        final opacity = math.sin(t * math.pi).clamp(0.0, 1.0);
+        final headX = m.startX * size.width - t * 180.0;
+        final headY = m.startY * size.height + t * 130.0;
+        final tailX = headX + m.length * 0.8;
+        final tailY = headY - m.length * 0.58;
+        final meteorPaint = Paint()
+          ..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round
+          ..shader = LinearGradient(
+            colors: [
+              Colors.white.withAlpha((opacity * 230).round()),
+              const Color(0xFFE44CFF).withAlpha((opacity * 90).round()),
+              Colors.transparent,
+            ],
+          ).createShader(Rect.fromPoints(
+            Offset(headX, headY),
+            Offset(tailX, tailY),
+          ));
+        canvas.drawLine(Offset(headX, headY), Offset(tailX, tailY), meteorPaint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HalaaCosmicPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.gradientColors != gradientColors;
   }
 }
