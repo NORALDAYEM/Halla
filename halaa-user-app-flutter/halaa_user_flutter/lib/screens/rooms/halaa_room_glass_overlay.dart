@@ -152,7 +152,7 @@ padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
 child: HalaaGlassBox(
 theme: t,
 enableBlur: !lowQualityMode,
-borderRadius: BorderRadius.circular(18),
+borderRadius: 18,
 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
 child: Column(
 mainAxisSize: MainAxisSize.min,
