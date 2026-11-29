@@ -132,11 +132,11 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     return data;
   }
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title)),
-    body: FutureBuilder<Map<String, dynamic>>(
-      future: _session,
-      builder: (context, snapshot) {
+  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
+    future: _session,
+    builder: (context, snapshot) => Scaffold(
+      appBar: (snapshot.hasError || !snapshot.hasData) ? AppBar(title: Text(widget.title)) : null,
+      body: Builder(builder: (context) { 
             if (snapshot.hasError && (_guestEntryBlocked || snapshot.error is _GuestEntryDisabledException)) {
           return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Text('دخول الزائر للغرفة متوقف حالياً من الإدارة', textAlign: TextAlign.center),
@@ -163,7 +163,7 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
             transitionBuilder: (child, animation) => ScaleTransition(scale: animation, child: FadeTransition(opacity: animation, child: child)),
             child: _effect == null ? const SizedBox.shrink() : Text(_effect!, key: ValueKey(_effect), style: const TextStyle(fontSize: 110))))),
         ]);
-      },
+      }),
     ),
   );
 }
