@@ -41,7 +41,7 @@ test('HALAA ID generation, Facebook/Google linking, duplicate prevention, and un
   assert.ok(u1.profile?.halaa_id || u1.user?.halaa_id);
   linkExternalAccount(db, { user_id: u1.user.id, provider: 'facebook', provider_account_id: 'fb-100', provider_email: 'fb@example.com' });
   linkExternalAccount(db, { user_id: u1.user.id, provider: 'google', provider_account_id: 'gg-200', provider_email: 'gg@example.com' });
-  assert.throws(() => linkExternalAccount(db, { user_id: u2.user.id, provider: 'facebook', provider_account_id: 'fb-100' }));
+ const conflictRes = linkExternalAccount(db, { user_id: u2.user.id, provider: 'facebook', provider_account_id: 'fb-100' }); assert.equal(conflictRes.linked, false); assert.equal(conflictRes.conflict, true);
   unlinkExternalAccount(db, { user_id: u1.user.id, provider: 'facebook', provider_account_id: 'fb-100' });
   const me = getMeProfile(db, u1.user.id);
   assert.equal(me.linked_accounts.some((a) => a.provider === 'facebook'), false);
@@ -71,14 +71,14 @@ test('Automatic level progression, badges purchase/grant/revoke, private rooms, 
   addUserXp(db, u1.user.id, 1000, 'quest');
   assert.ok(getLevelProgress(db, u1.user.id).level > 1);
   adminAdjustGold(db, { user_id: u1.user.id, amount_delta: 300, reason: 'grant', admin_actor_id: 'admin-1' });
-  upsertBadge(db, { code: 'vip_gold', name: 'VIP Gold', price_gold: 100, is_purchasable: 1 });
+  upsertBadge(db, { badge_code: 'vip_gold', name_ar: 'VIP Gold', price_gold: 100, is_purchasable: 1 });
   purchaseBadge(db, { user_id: u1.user.id, badge_code: 'vip_gold', idempotency_key: 'buy-1' });
   assert.equal(getWalletBalance(db, u1.user.id).gold_balance, 200);
-  assert.ok(getUserBadges(db, u1.user.id).some((b) => b.code === 'vip_gold'));
+  assert.ok(getUserBadges(db, u1.user.id).some((b) => b.badge_code === 'vip_gold'));
   adminGrantBadge(db, { user_id: u2.user.id, badge_code: 'vip_gold', granted_by: 'admin-1' });
-  assert.ok(getUserBadges(db, u2.user.id).some((b) => b.code === 'vip_gold'));
+  assert.ok(getUserBadges(db, u2.user.id).some((b) => b.badge_code === 'vip_gold'));
   adminRevokeBadge(db, { user_id: u2.user.id, badge_code: 'vip_gold', revoked_by: 'admin-1' });
-  assert.equal(getUserBadges(db, u2.user.id).some((b) => b.code === 'vip_gold'), false);
+  assert.equal(getUserBadges(db, u2.user.id).some((b) => b.badge_code === 'vip_gold'), false);
   const room = createOrUpdatePrivateRoom(db, { owner_user_id: u1.user.id, title: 'VIP Room', room_type: 'private' });
   manageRoomMember(db, { room_id: room.id, user_id: u2.user.id, role: 'moderator', can_speak: 1, can_chat: 1, assigned_by: u1.user.id });
   assert.ok(getUserRooms(db, u1.user.id).length >= 1);
