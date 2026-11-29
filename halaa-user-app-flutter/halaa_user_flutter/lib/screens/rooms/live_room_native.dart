@@ -139,18 +139,18 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   }
 
   List<ZegoLiveAudioRoomLayoutRowConfig> _seatRows(int count) {
-    if (count == 5) return [ZegoLiveAudioRoomLayoutRowConfig(count: 5, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly)];
+    if (count == 5) return [ZegoLiveAudioRoomLayoutRowConfig(count: 5, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly, seatSpacing: 0)];
     if (count == 8) {
       return [
-        ZegoLiveAudioRoomLayoutRowConfig(count: 4, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly),
-        ZegoLiveAudioRoomLayoutRowConfig(count: 4, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly),
+        ZegoLiveAudioRoomLayoutRowConfig(count: 4, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly, seatSpacing: 0),
+        ZegoLiveAudioRoomLayoutRowConfig(count: 4, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly, seatSpacing: 0),
       ];
     }
     final rows = <ZegoLiveAudioRoomLayoutRowConfig>[];
     var rem = count;
     while (rem > 0) {
       final take = rem >= 5 ? 5 : rem;
-      rows.add(ZegoLiveAudioRoomLayoutRowConfig(count: take, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly));
+      rows.add(ZegoLiveAudioRoomLayoutRowConfig(count: take, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly, seatSpacing: 0));
       rem -= take;
     }
     return rows;
@@ -236,6 +236,74 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     final config = _isOwner ? ZegoUIKitPrebuiltLiveAudioRoomConfig.host() : ZegoUIKitPrebuiltLiveAudioRoomConfig.audience();
     config.turnOnMicrophoneWhenJoining = _isOwner;
     config.seat.layout.rowConfigs = _seatRows(_micCount);
+config.seat.layout.rowSpacing = 6;
+config.seat.showSoundWaveInAudioMode = true;
+config.seat.backgroundBuilder = (ctx, size, user, extraInfo) => const SizedBox.shrink();
+    config.seat.foregroundBuilder = (ctx, size, user, extraInfo) {
+      final screenW = MediaQuery.of(ctx).size.width;
+      final cols = _micCount <= 5 ? 5 : 4;
+      final maxAllowed = ((screenW - 24) / cols) - 6;
+      final diam = (size.width * 0.78).clamp(40.0, maxAllowed.clamp(40.0, 56.0));
+      final idx = int.tryParse('${extraInfo['index'] ?? 0}') ?? 0;
+      final isLocked = (_roomState['lockedSeats'] is List) && (_roomState['lockedSeats'] as List).contains(idx);
+      final t = _theme;
+      if (user == null) {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: diam,
+              height: diam,
+              decoration: BoxDecoration(
+                color: t.purpleDark.withAlpha(115),
+                shape: BoxShape.circle,
+                border: Border.all(color: (isLocked ? t.muted : t.purpleGlow).withAlpha(135), width: 1.2),
+              ),
+              child: Icon(
+                isLocked ? Icons.lock_rounded : Icons.mic_none_rounded,
+                color: isLocked ? t.muted : t.textPrimary.withAlpha(220),
+                size: diam * 0.46,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text('${idx + 1}', style: TextStyle(color: t.textSecondary, fontSize: 11, fontWeight: FontWeight.w600)),
+          ],
+        );
+      }
+      final isHostSeat = idx == 0;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: diam,
+            height: diam,
+            decoration: BoxDecoration(
+              color: t.purplePrimary.withAlpha(165),
+              shape: BoxShape.circle,
+              border: Border.all(color: isHostSeat ? t.gold : t.speaking, width: 2.0),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              user.name.isNotEmpty ? user.name.characters.first : '؟',
+              style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.w800, fontSize: diam * 0.38),
+            ),
+          ),
+          const SizedBox(height: 3),
+          SizedBox(
+            width: diam + 8,
+            child: Text(
+              user.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: t.textPrimary, fontSize: 10, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      );
+    };
     config.topMenuBar.buttons = const [];
     config.bottomMenuBar.showInRoomMessageButton = false;
     config.bottomMenuBar.hostButtons = const [];
