@@ -1,0 +1,6 @@
+# Voice Rooms Integration - Protected Paths (Owner Approval Required)
+/server/app.mjs @NORALDAYEM
+/zego-room.html @NORALDAYEM
+/halaa-user-app-flutter/halaa_user_flutter/lib/widgets/halaa_rooms_showcase_tab.dart @NORALDAYEM
+/.github/workflows/protect-voice-rooms-lock.yml @NORALDAYEM
+/.github/CODEOWNERS @NORALDAYEM
