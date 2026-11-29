@@ -10,6 +10,7 @@ import '../../core/api/halaa_central_admin_api.dart';
 import '../../features/security_center/central_control_panel_widget.dart';
 
 import '../../widgets/admin_update_message_studio.dart';
+import '../../widgets/admin_live_rooms_monitor.dart';
 /// Exact 9-tab Admin Dashboard matching `admin/index.html`:
 /// 1. 🎨 الثيمات والتصميم
 /// 2. 📱 ضبط التطبيق
@@ -79,7 +80,7 @@ List<dynamic> _roomLevels = const [];
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 10, vsync: this);
+    _tabs = TabController(length: 11, vsync: this);
     _cfg = widget.initialConfig;
     _serverCtrl = TextEditingController(text: _cfg.serverEndpoint);
     _tokenCtrl = TextEditingController();
@@ -359,6 +360,7 @@ icon: const Icon(Icons.security_rounded, color: Colors.white),
                     Tab(text: '💻 التعديلات البرمجية'),
                     Tab(text: '🛡️ الأمان وكلمة المرور'),
                     Tab(text: '🔔 رسائل التحديث'),
+                    Tab(text: '🎙️ الغرف الحية والمستويات'),
                   ],
                 ),
               ),
@@ -376,6 +378,7 @@ icon: const Icon(Icons.security_rounded, color: Colors.white),
                     _tabNoCode(),
                     _tabSecurity(),
                     const AdminUpdateMessageStudio(),
+                    AdminLiveRoomsMonitor(serverEndpoint: _cfg.serverEndpoint),
                   ],
                 ),
               ),
