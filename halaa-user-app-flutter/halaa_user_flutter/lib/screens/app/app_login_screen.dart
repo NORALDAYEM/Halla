@@ -454,7 +454,22 @@ class AppLoginScreen extends StatelessWidget {
                                       'Google',
                                     ),
                                     ),
-                                    
+                                    // 4. Facebook (Frosted aqua-sky pill + exact #0866FF Facebook logo)
+                                    _pillButton(
+label: 'المتابعة باستخدام Facebook',
+                                      height: btnHeight,
+                                      gradientColors: const [
+                                          Color(0xBAEDFFFA),
+                                        Color(0xA6B9E9F3),
+                                        ],
+                                      textColor: const Color(0xFF111111),
+                                      icon: const FacebookLogoIcon(size: 32),
+                                      onTap: () => _startSocialOAuth(
+                                        context,
+                                        'facebook',
+                                        'Facebook',
+                                        ),
+                                      ),
                                     TextButton(
                                       onPressed: () =>
                                           showResetPasswordPopup(context, authService: authService),
