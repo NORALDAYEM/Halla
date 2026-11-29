@@ -1207,6 +1207,8 @@ onPressed: () => _showEditAdminPasswordDialog(idx),
                 .toList(),
           ),
         ),
+        const SizedBox(height: 14),
+        _UnifiedSystemCard(api: _centralApi),
       ],
     );
   }
@@ -1918,5 +1920,366 @@ TextButton(onPressed: () => Navigator.pop(context, _dirty), child: const Text('�
 ),
 );
 }
+}
+
+class _UnifiedSystemCard extends StatefulWidget {
+  final HalaaCentralAdminApi api;
+
+  const _UnifiedSystemCard({required this.api});
+
+  @override
+  State<_UnifiedSystemCard> createState() => _UnifiedSystemCardState();
+}
+
+class _UnifiedSystemCardState extends State<_UnifiedSystemCard> {
+  final TextEditingController _goldUserIdCtrl = TextEditingController();
+  final TextEditingController _goldAmountCtrl = TextEditingController();
+  final TextEditingController _goldReasonCtrl = TextEditingController();
+  final TextEditingController _badgeUserIdCtrl = TextEditingController();
+  final TextEditingController _badgeCodeCtrl = TextEditingController();
+
+  bool _loading = false;
+  String? _statusMessage;
+  Map<String, dynamic>? _summary;
+  List<Map<String, dynamic>> _auditLogs = const <Map<String, dynamic>>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUnifiedData();
+  }
+
+  @override
+  void dispose() {
+    _goldUserIdCtrl.dispose();
+    _goldAmountCtrl.dispose();
+    _goldReasonCtrl.dispose();
+    _badgeUserIdCtrl.dispose();
+    _badgeCodeCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadUnifiedData() async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _statusMessage = null;
+    });
+    try {
+      final summaryRes = await widget.api.getAdminDashboardSummary();
+      final logsRes = await widget.api.getUnifiedAuditLogs(limit: 25);
+      final rawLogs = logsRes['logs'] ?? logsRes['data'] ?? logsRes['items'];
+      final parsedLogs = rawLogs is List
+          ? rawLogs
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+          : <Map<String, dynamic>>[];
+      if (!mounted) return;
+      setState(() {
+        _summary = summaryRes;
+        _auditLogs = parsedLogs;
+        _loading = false;
+        _statusMessage = 'تم تحديث ملخص النظام الموحد وسجل التدقيق بنجاح';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _statusMessage = 'تعذر جلب البيانات الموحدة: $e';
+      });
+    }
+  }
+
+  Future<void> _submitGoldAdjustment() async {
+    final userId = _goldUserIdCtrl.text.trim();
+    final amount = int.tryParse(_goldAmountCtrl.text.trim());
+    final reason = _goldReasonCtrl.text.trim();
+
+    if (userId.isEmpty || amount == null || amount == 0 || reason.isEmpty) {
+      setState(() {
+        _statusMessage =
+            'يرجى إدخال معرف المستخدم ومبلغ صحيح غير صفري وسبب التعديل.';
+      });
+      return;
+    }
+
+    final idempotencyKey =
+        'admin-gold-${DateTime.now().microsecondsSinceEpoch}';
+
+    setState(() {
+      _loading = true;
+      _statusMessage = null;
+    });
+
+    try {
+      await widget.api.adjustUserGold(
+        userId: userId,
+        amount: amount,
+        reason: reason,
+        idempotencyKey: idempotencyKey,
+      );
+      if (!mounted) return;
+      _goldAmountCtrl.clear();
+      _goldReasonCtrl.clear();
+      setState(() {
+        _loading = false;
+        _statusMessage =
+            'تم تنفيذ تعديل رصيد الذهب الموثّق بنجاح (مفتاح التكرار: $idempotencyKey)';
+      });
+      await _loadUnifiedData();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _statusMessage = 'فشل تعديل رصيد الذهب: $e';
+      });
+    }
+  }
+
+  Future<void> _submitBadgeAction({required bool grant}) async {
+    final userId = _badgeUserIdCtrl.text.trim();
+    final badgeCode = _badgeCodeCtrl.text.trim();
+
+    if (userId.isEmpty || badgeCode.isEmpty) {
+      setState(() {
+        _statusMessage = 'يرجى إدخال معرف المستخدم ورمز الشعار.';
+      });
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _statusMessage = null;
+    });
+
+    try {
+      if (grant) {
+        await widget.api.grantBadgeToUser(
+          userId: userId,
+          badgeCode: badgeCode,
+        );
+      } else {
+        await widget.api.revokeBadgeFromUser(
+          userId: userId,
+          badgeCode: badgeCode,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _statusMessage = grant
+            ? 'تم منح الشعار ($badgeCode) للمستخدم $userId بنجاح'
+            : 'تم سحب الشعار ($badgeCode) من المستخدم $userId بنجاح';
+      });
+      await _loadUnifiedData();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _statusMessage = grant ? 'فشل منح الشعار: $e' : 'فشل سحب الشعار: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final summaryData = _summary?['summary'] is Map
+        ? Map<String, dynamic>.from(_summary!['summary'] as Map)
+        : (_summary ?? const <String, dynamic>{});
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'ملخص نظام HALAA الموحد والمحفظة الذهبية وسجل التدقيق',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: _loading ? null : _loadUnifiedData,
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('جلب وتحديث'),
+                  ),
+                ],
+              ),
+              if (_loading) ...[
+                const SizedBox(height: 10),
+                const LinearProgressIndicator(),
+              ],
+              if (_statusMessage != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _statusMessage!,
+                  style: const TextStyle(fontSize: 12, color: Colors.black87),
+                ),
+              ],
+              const Divider(height: 22),
+              const Text(
+                'ملخص النظام الموحد',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              if (summaryData.isEmpty)
+                const Text(
+                  'لا توجد بيانات ملخص محمّلة بعد. اضغط على جلب وتحديث.',
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                )
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: summaryData.entries
+                      .map(
+                        (entry) => Chip(
+                          label: Text('${entry.key}: ${entry.value}'),
+                        ),
+                      )
+                      .toList(),
+                ),
+              const Divider(height: 22),
+              const Text(
+                'تعديل رصيد الذهب الموثّق (Idempotent)',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _goldUserIdCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'معرف المستخدم (User ID)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _goldAmountCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'المبلغ (+ أو -)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _goldReasonCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'سبب التعديل',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ElevatedButton.icon(
+                onPressed: _loading ? null : _submitGoldAdjustment,
+                icon: const Icon(Icons.monetization_on_outlined, size: 18),
+                label: const Text('تنفيذ تعديل الذهب الموثّق'),
+              ),
+              const Divider(height: 22),
+              const Text(
+                'إدارة الشعارات (منح / سحب)',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _badgeUserIdCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'معرف المستخدم (User ID)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _badgeCodeCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'رمز الشعار (Badge Code)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ElevatedButton.icon(
+                    onPressed: _loading
+                        ? null
+                        : () => _submitBadgeAction(grant: true),
+                    icon: const Icon(Icons.verified_outlined, size: 18),
+                    label: const Text('منح شعار'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _loading
+                        ? null
+                        : () => _submitBadgeAction(grant: false),
+                    icon: const Icon(Icons.remove_circle_outline, size: 18),
+                    label: const Text('سحب شعار'),
+                  ),
+                ],
+              ),
+              const Divider(height: 22),
+              Text(
+                'سجل التدقيق الموحد (${_auditLogs.length})',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              if (_auditLogs.isEmpty)
+                const Text(
+                  'لا توجد سجلات تدقيق موحدة حالياً.',
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                )
+              else
+                ..._auditLogs.take(15).map(
+                      (log) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.receipt_long, size: 18),
+                        title: Text(
+                          '${log['action'] ?? log['event'] ?? 'حدث'} • ${log['targetUserId'] ?? log['userId'] ?? '-'}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        subtitle: Text(
+                          '${log['reason'] ?? log['details'] ?? ''} • ${log['createdAt'] ?? log['created_at'] ?? ''}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ),
+                    ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
