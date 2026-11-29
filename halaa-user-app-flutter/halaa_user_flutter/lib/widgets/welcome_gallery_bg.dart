@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/halaa_models.dart';
+import 'halaa_adaptive_image.dart';
 
 /// Exact replica of `.welcome-gallery` & `.bg-stage` + `.hala-petals`
 /// floating animated musical notes on pull-down refresh (without default spinner).
@@ -163,22 +164,15 @@ class _WelcomeGalleryBackgroundState extends State<WelcomeGalleryBackground>
           if (item != null)
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 1200),
-              child: item.isAsset
-                  ? Image.asset(
-                      item.path,
-                      key: ValueKey(item.path),
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: double.infinity,
-                    )
-                  : Image.network(
-                      item.path,
-                      key: ValueKey(item.path),
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: double.infinity,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                    ),
+              child: HalaaAdaptiveImage(
+                  key: ValueKey(item.path),
+                  source: item.path,
+                  isAsset: item.isAsset,
+                  slot: HalaaImageSlot.screenBackground,
+                  width: double.infinity,
+                  height: double.infinity,
+                  fallback: const SizedBox.shrink(),
+                ),
             ),
           DecoratedBox(
             decoration: BoxDecoration(
