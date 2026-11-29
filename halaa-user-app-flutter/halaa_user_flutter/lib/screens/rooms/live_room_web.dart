@@ -6,7 +6,7 @@ class HalaaRoomKit extends StatelessWidget {
   const HalaaRoomKit({super.key, required this.session, required this.renew, required this.updateSeat, required this.sendGift, this.serverEndpoint = '', this.accessToken, this.roomTitle = ''});
   final Map<String, dynamic> session;
   final Future<Map<String, dynamic>> Function() renew;
-  final Future<Map<String, dynamic>> Function(int?) updateSeat;
+  final Future<Map<String, dynamic>> Function(int? index) updateSeat;
   final Future<void> Function(String) sendGift;
     final String serverEndpoint;
     final Future<String> Function()? accessToken;
