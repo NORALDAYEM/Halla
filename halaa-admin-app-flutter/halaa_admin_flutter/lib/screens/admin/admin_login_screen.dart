@@ -152,7 +152,7 @@ widget.onAuthenticated((matched.first['username'] ?? user).toString());
               final w = constraints.maxWidth;
               final h = constraints.maxHeight;
               final cardMaxW = w >= 1024 ? 410.0 : (w >= 600 ? 380.0 : 346.0);
-              final logoH = (h * 0.21).clamp(115.0, 155.0);
+              final logoH = (MediaQuery.of(context).size.width * 0.64).clamp(210.0, 285.0);
 
               return Center(
                 child: SingleChildScrollView(
