@@ -373,7 +373,7 @@ class AppLoginScreen extends StatelessWidget {
               final isDesktop = w >= 1024;
               final shellMaxW = isDesktop ? 480.0 : (isTablet ? 440.0 : 540.0);
               final btnMaxW = isDesktop ? 380.0 : (isTablet ? 370.0 : 350.0);
-              final logoHeight = (h * 0.27).clamp(155.0, 245.0);
+              final logoHeight = (MediaQuery.of(context).size.width * 0.64).clamp(210.0, 285.0);
               final btnHeight = h < 700 ? 46.0 : 51.0;
               final circleSize = h < 700 ? 50.0 : 54.0;
 
