@@ -32,7 +32,7 @@ Future<T?> showHalaaGlassDialog<T>({
         child: ClipRRect(
           borderRadius: BorderRadius.circular(24),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18,
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18,),
             child: Container(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
               decoration: BoxDecoration(
