@@ -142,13 +142,13 @@ class _AppUpdateGateState extends State<AppUpdateGate>
       final downloadUrl = packageUrl?.trim() ?? '';
 
       if (!_validDownload(downloadUrl, platform)) return;
-      final needsUpdate = latestBuild > installedBuild ||
-          minRequiredBuild > installedBuild;
+      final needsUpdate = latestBuild > widget.currentBuild;
+           
       if (!needsUpdate) return;
 
       final isMandatory =
           isMajor || forceUpdate || (minRequiredBuild > installedBuild);
-      if (!isMandatory && _dismissedBuild == latestBuild) return;
+       
 
       _showUpdateDialog(
         title: isMandatory ? 'تحديث كبير مطلوب للتطبيق' : title,
@@ -191,10 +191,10 @@ class _AppUpdateGateState extends State<AppUpdateGate>
     _dialogOpen = true;
     showDialog<void>(
       context: context,
-      barrierDismissible: !isMandatory,
+      barrierDismissible: true,
       builder: (ctx) {
         return PopScope(
-          canPop: !isMandatory,
+          canPop: true,
           child: AlertDialog(
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
@@ -208,7 +208,7 @@ class _AppUpdateGateState extends State<AppUpdateGate>
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    title,
+                    'يوجد تحديث',
                     style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
@@ -221,21 +221,15 @@ class _AppUpdateGateState extends State<AppUpdateGate>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(message, style: const TextStyle(fontSize: 14, height: 1.5)),
-                if (latestVersion.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    'الإصدار الحالي: ${installedVersion}  •  الإصدار الجديد: $latestVersion',
-                    style: const TextStyle(fontSize: 12, color: Colors.white70),
-                  ),
-                ],
+                const Text('يتوفر إصدار جديد من التطبيق.', style: TextStyle(fontSize: 14, height: 1.5)),
+                 
               ],
             ),
             actions: [
-              if (!isMandatory)
+               
                 TextButton(
                   onPressed: () {
-                    _dismissedBuild = build;
+                     
                     Navigator.of(ctx).pop();
                   },
                   child: const Text('لاحقاً'),
