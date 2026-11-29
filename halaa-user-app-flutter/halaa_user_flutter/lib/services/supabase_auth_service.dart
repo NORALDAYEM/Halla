@@ -13,9 +13,12 @@ class SupabaseAuthService {
   
 
   GoTrueClient get auth => Supabase.instance.client.auth;
-  String get redirect => kIsWeb
-      ? Uri.base.replace(query: '', fragment: '').toString().split('?').first.split('#').first
-      : 'com.halla.voiceclubs://auth/callback';
+    String get redirect {
+      if (!kIsWeb) return 'com.halla.voiceclubs://auth/callback';
+      var url = Uri.base.replace(query: '', fragment: '').toString().split('?').first.split('#').first;
+      if (url.endsWith('/halaa-web')) url = '$url/';
+      return url;
+    }
 
   String? get displayName {
     final user = auth.currentSession?.user;
@@ -41,7 +44,13 @@ class SupabaseAuthService {
         queryParams: provider == 'google' ? {'prompt':'select_account'} : null,
       );
       return opened ? null : 'تعذّر فتح صفحة تسجيل الدخول.';
-    } catch (_) { return 'تعذّر الاتصال بخدمة تسجيل الدخول. حاول مجدداً.'; }
+  } on AuthException catch (e) {
+      final msg = e.message.trim();
+      return msg.isEmpty ? 'تعذر بدء تسجيل الدخول عبر الخدمة الخارجية.' : 'تعذر بدء تسجيل الدخول: $msg';
+      } catch (e) {
+      final msg = e.toString().trim();
+      return msg.isEmpty ? 'تعذر بدء تسجيل الدخول عبر الخدمة الخارجية.' : 'تعذر بدء تسجيل الدخول: $msg';
+    }
   }
 
   static StreamSubscription<AuthState>? _authStateSub;
@@ -55,9 +64,10 @@ class SupabaseAuthService {
     _authStateSub = auth.onAuthStateChange.listen((data) {
       if (data.session != null &&
           (data.event == AuthChangeEvent.signedIn ||
-              data.event == AuthChangeEvent.tokenRefreshed ||
+              data.event == AuthChangeEvent.initialSession ||
+           data.event == AuthChangeEvent.tokenRefreshed ||
               data.event == AuthChangeEvent.userUpdated)) {
-        unawaited(syncCurrentUserToServer(action: 'auth_state_sync'));
+        unawaited(syncCurrentUserToServer(action: 'auth_state_sync').catchError((_) {}));
       }
     });
   }
@@ -179,10 +189,14 @@ class SupabaseAuthService {
       'action': action,
       'last_login_at': DateTime.now().toUtc().toIso8601String(),
     };
-
+    final token = auth.currentSession?.accessToken;
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      };
     final response = await http.post(
       Uri.parse('$baseUrl/api/users'),
-      headers: const {'Content-Type': 'application/json'},
+      headers: headers,
       body: jsonEncode(payload),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
