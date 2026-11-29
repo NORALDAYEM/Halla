@@ -12,8 +12,8 @@ import 'halaa_room_theme_engine.dart';
 
 class HalaaRoomKit extends StatefulWidget {
   final Map<String, dynamic> session;
-  final Future<String?> Function() renew;
-  final Future<void> Function(String action, int? index) updateSeat;
+  final Future<Map<String, dynamic>> Function() renew;
+  final Future<Map<String, dynamic>> Function(int? index) updateSeat;
   final Future<void> Function(String recipientId) sendGift;
   final String serverEndpoint;
   final Future<String> Function()? accessToken;
@@ -133,8 +133,8 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
 
   Future<void> _renewToken() async {
     try {
-      final token = await widget.renew();
-      if (token != null && token.isNotEmpty) ZegoUIKit().renewRoomToken(token);
+      final data = await widget.renew(); final token = '${data['token'] ?? ''}';
+      if (token.isNotEmpty) ZegoUIKit().renewRoomToken(token);
     } catch (_) {}
   }
 
@@ -222,7 +222,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   }
 
   Future<void> _leave() async {
-    await widget.updateSeat('release', null);
+    await widget.updateSeat(null);
     if (mounted) Navigator.of(context).maybePop();
   }
 
@@ -303,13 +303,13 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
       body: ZegoUIKitPrebuiltLiveAudioRoom(
         appID: appID, userID: _userId, userName: _userName, roomID: _roomId, token: token, config: config,
         events: ZegoUIKitPrebuiltLiveAudioRoomEvents(
-          onLeaveConfirmation: (_, __) async { await widget.updateSeat('release', null); return true; },
+          onLeaveConfirmation: (_, __) async { await widget.updateSeat(null); return true; },
           seat: ZegoLiveAudioRoomSeatEvents(
             onChanged: (taken, _) {
               int? mine;
               taken.forEach((idx, u) { if (u.id == _userId) mine = idx; });
               if (mounted) setState(() => _selfSeat = mine);
-              widget.updateSeat(mine != null ? 'take' : 'release', mine);
+              widget.updateSeat(mine);
             },
           ),
         ),
