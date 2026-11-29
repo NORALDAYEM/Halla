@@ -1,0 +1,85 @@
+name: Protect Voice Rooms Lock & Backup
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'server/app.mjs'
+      - 'zego-room.html'
+      - 'halaa-user-app-flutter/halaa_user_flutter/lib/widgets/halaa_rooms_showcase_tab.dart'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'server/app.mjs'
+      - 'zego-room.html'
+      - 'halaa-user-app-flutter/halaa_user_flutter/lib/widgets/halaa_rooms_showcase_tab.dart'
+  workflow_dispatch:
+    inputs:
+      unlock_voice_rooms:
+        description: 'Unlock voice rooms integration paths (true to allow changes)'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  protect-and-backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Verify protected voice rooms files exist
+        run: |
+          for file in \
+            "server/app.mjs" \
+            "zego-room.html" \
+            "halaa-user-app-flutter/halaa_user_flutter/lib/widgets/halaa_rooms_showcase_tab.dart"
+          do
+            if [ ! -s "$file" ]; then
+              echo "::error::[VOICE ROOMS LOCK] Protected file missing or empty: $file"
+              exit 1
+            fi
+          done
+          echo "All protected voice rooms integration files are present and non-empty."
+
+      - name: Create compressed backup and SHA256 checksums
+        run: |
+          mkdir -p backup_out
+          tar -czf backup_out/voice-rooms-protected-backup.tar.gz \
+            server/app.mjs \
+            zego-room.html \
+            halaa-user-app-flutter/halaa_user_flutter/lib/widgets/halaa_rooms_showcase_tab.dart
+          (cd backup_out && sha256sum voice-rooms-protected-backup.tar.gz > SHA256SUMS.txt)
+          sha256sum \
+            server/app.mjs \
+            zego-room.html \
+            halaa-user-app-flutter/halaa_user_flutter/lib/widgets/halaa_rooms_showcase_tab.dart >> backup_out/SHA256SUMS.txt
+          cat backup_out/SHA256SUMS.txt
+
+      - name: Upload protected backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-rooms-protected-backup
+          path: |
+            backup_out/voice-rooms-protected-backup.tar.gz
+            backup_out/SHA256SUMS.txt
+          retention-days: 90
+
+      - name: Enforce voice rooms integration lock
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: |
+          echo "::error::[VOICE ROOMS LOCK] Protected voice rooms integration path was modified on ${GITHUB_EVENT_NAME} without manual unlock (unlock_voice_rooms: true in workflow_dispatch)."
+          exit 1
+
+      - name: Report manual run status
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ "${{ inputs.unlock_voice_rooms }}" = "true" ]; then
+            echo "::warning::[VOICE ROOMS LOCK] Manual unlock is enabled (unlock_voice_rooms: true)."
+          else
+            echo "[VOICE ROOMS LOCK] Protected voice rooms integration files verified and backup saved."
+          fi
