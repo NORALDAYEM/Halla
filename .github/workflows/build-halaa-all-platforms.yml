@@ -98,18 +98,18 @@ jobs:
           gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --title "Halaa ${RELEASE_TAG}" --notes "Automatic build release"
           # Keep alre
           gh release upload "$RELEASE_TAG" Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk --clobber
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1)
           aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)
           has_latest=0; gh release view latest >/dev/null 2>&1 && has_latest=1 && mkdir -p "$RUNNER_TEMP/previous"
           for apk in Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk; do
-            if ! new_certs=$("$signer" verify --print-certs "$apk"); then echo "::warning::Aborting latest release update: $apk failed apksigner verification."; exit 0; fi
-            new_sha=$(echo "$new_certs" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
+            if ! new_certs=$("$signer" verify --print-certs "signed_apks/$apk"); then echo "::warning::Aborting latest release update: $apk failed apksigner verification."; exit 0; fi
+            new_sha=$(echo "$new_certs" | grep -m1 "SHA-256 digest:" | awk '{print $NF}')
             if [ -z "$new_sha" ]; then echo "::warning::Aborting latest release update: missing SHA-256 certificate for $apk."; exit 0; fi
             if [ "$has_latest" -eq 1 ] && gh release download latest --pattern "$apk" --dir "$RUNNER_TEMP/previous" >/dev/null 2>&1 && [ -f "$RUNNER_TEMP/previous/$apk" ]; then
-              old_sha=$("$signer" verify --print-certs "$RUNNER_TEMP/previous/$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
+              old_sha=$("$signer" verify --print-certs "$RUNNER_TEMP/previous/$apk" | grep -m1 "SHA-256 digest:" | awk '{print $NF}')
               if [ -z "$old_sha" ] || [ "$old_sha" != "$new_sha" ]; then echo "::warning::Aborting latest release update: $apk SHA-256 certificate mismatch (old='$old_sha', new='$new_sha')."; exit 0; fi
               old_badging=$("$aapt2" dump badging "$RUNNER_TEMP/previous/$apk")
-              new_badging=$("$aapt2" dump badging "$apk")
+              new_badging=$("$aapt2" dump badging "signed_apks/$apk")
               old_pkg=$(echo "$old_badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
               new_pkg=$(echo "$new_badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
               if [ -z "$old_pkg" ] || [ -z "$new_pkg" ] || [ "$old_pkg" != "$new_pkg" ]; then echo "::warning::Aborting latest release update: $apk package name mismatch (old='$old_pkg', new='$new_pkg')."; exit 0; fi
