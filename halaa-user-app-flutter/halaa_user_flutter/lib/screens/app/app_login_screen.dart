@@ -454,22 +454,6 @@ class AppLoginScreen extends StatelessWidget {
                                       'Google',
                                     ),
                                     ),
-                                    // 4. Facebook (Frosted aqua-sky pill + exact #0866FF Facebook logo)
-                                    _pillButton(
-                                      label: 'المتابعة باستخدام Facebook',
-                                      height: btnHeight,
-                                      gradientColors: const [
-                                        Color(0xBAEDFFFA),
-                                        Color(0xA6B9E9F3),
-                                      ],
-                                      textColor: const Color(0xFF111111),
-                                      icon: const FacebookLogoIcon(size: 32),
-                                      onTap: () => _startSocialOAuth(
-                                        context,
-                                        'facebook',
-                                        'Facebook',
-                                      ),
-                                    ),
                                     
                                     TextButton(
                                       onPressed: () =>
@@ -571,30 +555,6 @@ class AppLoginScreen extends StatelessWidget {
                           ),
                         ),
                       ),
-                      Positioned(
-                  top: 10,
-                  right: 14,
-                  child: InkWell(
-                    onTap: () => _showAdminLoginDialog(context),
-                    borderRadius: BorderRadius.circular(18),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.45),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: Colors.white24),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.admin_panel_settings, size: 16, color: Colors.white),
-                          SizedBox(width: 6),
-                          Text('ADMIN', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
                 // Exact raised golden-yellow `وضع الضيف` pill top-left
                       Positioned(
                         top: 10,
