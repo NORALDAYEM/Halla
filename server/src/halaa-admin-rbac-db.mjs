@@ -506,7 +506,7 @@ export function checkAdminPermission(dbOrInput, maybeInput) {
     }
     const perm = conn
       .prepare('SELECT allowed FROM rbac_role_permissions WHERE role_key = ? AND section = ? AND operation = ?')
-      .get(s.role_key, section, operation);
+      .get(s.role_key ?? null, section ?? null, operation ?? null);
     if (perm?.allowed === 1) {
       return { allowed: true, role_key: s.role_key, reason: 'role_permission' };
     }
