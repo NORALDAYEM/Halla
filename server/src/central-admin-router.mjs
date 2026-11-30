@@ -5,6 +5,7 @@ import { ApprovalService } from './modules/approvals/approval.service.mjs';
 import { FinancialLedgerService } from './modules/finance/ledger.service.mjs';
 import { CentralControlSyncService } from './modules/remote-config/config-theme-sync.service.mjs';
 import { createVoiceRoomsRouter } from './modules/voice-rooms/voice-rooms-router.mjs';
+import { createHallaModularPlatform } from './platform/module-control-router.mjs';
 
 function sendJson(res, statusCode, body) {
   res.writeHead(statusCode, {
@@ -91,7 +92,8 @@ export function createCentralAdminSystem(options = {}) {
   }
 
   const voiceRoomsRouter = createVoiceRoomsRouter({ sendJson, readJsonBody, authenticateAdminRequest });
-
+  const modularPlatform = createHallaModularPlatform({ sendJson, readJsonBody, authenticateAdminRequest, auditService });
+  
   /**
    * Drop-in HTTP handler: returns true if the route was handled, false otherwise
    * so existing routes in server/app.mjs continue working untouched.
@@ -99,6 +101,7 @@ export function createCentralAdminSystem(options = {}) {
   async function handleRequest(req, res) {
     const url = new URL(req.url || '/', 'http://localhost');
     if (await voiceRoomsRouter.handleRequest(req, res, url)) return true;
+      if (await modularPlatform.handleRequest(req, res, url)) return true;
     const pathname = url.pathname;
     const method = (req.method || 'GET').toUpperCase();
 
