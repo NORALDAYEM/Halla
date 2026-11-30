@@ -591,6 +591,7 @@ export function loginUnified(
   logLoginAttempt(db, { userId, identifierMasked: masked, provider: resolvedProvider, outcome: 'success', ipAddress, deviceId });
 
   return { userId, provider: resolvedProvider, session };
+}
 
 function normalizeTargetByChannel(channel, target) {
   const ch = String(channel || '').trim().toLowerCase();
