@@ -65,10 +65,19 @@ class _HalaaAdminStandaloneAppState extends State<HalaaAdminStandaloneApp> {
       theme: ThemeData(
         brightness: Brightness.dark,
         useMaterial3: true,
+        visualDensity: VisualDensity.adaptivePlatformDensity,
         colorScheme: ColorScheme.fromSeed(
           seedColor: preset.primary,
           brightness: Brightness.dark,
         ),
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        final clampedScale = mq.textScaler.scale(1.0).clamp(0.85, 1.10);
+        return MediaQuery(
+         data: mq.copyWith(textScaler: TextScaler.linear(clampedScale)),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       ),
       home: AppUpdateGate(
         appKey: 'admin_app',
