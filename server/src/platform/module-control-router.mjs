@@ -9,6 +9,9 @@ import { HallaThemeEngineService } from '../modules/themes/theme-engine.service.
 import { HallaBackupRecoveryService } from '../modules/backup-recovery/backup-recovery.service.mjs';
 import { HallaFeatureFlagEngine } from '../modules/feature-flags/feature-flag-engine.service.mjs';
 import { HallaSocialDomainService } from '../modules/social/social-domain.service.mjs';
+import { HallaWalletCommerceService } from '../modules/wallet-commerce/wallet-commerce.service.mjs';
+import { HallaGiftsStoreService } from '../modules/gifts-store/gifts-store.service.mjs';
+import { HallaLevelsVipService } from '../modules/levels-vip/levels-vip.service.mjs';
 
 export function createHallaModularPlatform({ sendJson, readJsonBody, authenticateAdminRequest, auditService = null, storageDriver = null } = {}) {
   const moduleRegistry = new HallaModuleRegistry();
@@ -22,6 +25,23 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
   const backupRecovery = new HallaBackupRecoveryService({ moduleRegistry });
   const featureFlagEngine = new HallaFeatureFlagEngine();
   const socialDomain = new HallaSocialDomainService({ eventBus });
+    const walletService = new HallaWalletCommerceService({ eventBus });
+  const giftsStore = new HallaGiftsStoreService({ communicationEngine, eventBus });
+  const levelsVip = new HallaLevelsVipService({ eventBus });
+
+  communicationEngine.registerContract({
+    moduleId: 'wallet',
+    contractName: 'debit',
+    version: '1.8.0',
+    isFinancialOrSecurityCritical: true,
+    handler: (payload, ctx) => walletService.debit({ ...payload, idempotencyKey: ctx?.idempotencyKey }),
+  });
+  communicationEngine.registerContract({
+    moduleId: 'reward',
+    contractName: 'grantGameReward',
+    version: '1.0.0',
+    handler: (payload, ctx) => walletService.credit({ ...payload, idempotencyKey: ctx?.idempotencyKey }),
+  });
   
   faultIsolation.registerHealthCheck('voice', () => voiceAdapter.getHealth());
   faultIsolation.registerHealthCheck('core', () => ({ healthy: true, appVersion: moduleRegistry.appVersion }));
@@ -37,6 +57,10 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
       sendJson(res, 200, { ok: true, games: gameEngine.listCatalog({ includeDisabled: false }) });
       return true;
     }
+      if (method === 'GET' && pathname === '/api/v1/gifts/catalog') {
+      sendJson(res, 200, { ok: true, gifts: giftsStore.listGifts() });
+      return true;
+      }
     
     if (method === 'GET' && pathname === '/api/v1/themes/catalog') {
       sendJson(res, 200, { ok: true, themes: themeEngine.listThemes() });
@@ -140,5 +164,5 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
     return false;
   }
 
-  return { moduleRegistry, faultIsolation, eventBus, communicationEngine, storageNamespaces, voiceAdapter, gameEngine, themeEngine, backupRecovery, featureFlagEngine, socialDomain, handleRequest };
+  return { moduleRegistry, faultIsolation, eventBus, communicationEngine, storageNamespaces, voiceAdapter, gameEngine, themeEngine, backupRecovery, featureFlagEngine, socialDomain, handleRequest, walletService, giftsStore, levelsVip };
 }
