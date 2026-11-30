@@ -10,6 +10,7 @@ import '../../core/api/halaa_central_admin_api.dart';
 import '../../features/security_center/central_control_panel_widget.dart';
 import 'admin_rbac_control_screen.dart';
 import 'admin_operations_center_screen.dart';
+import 'admin_module_control_center_screen.dart';
 import '../../widgets/admin_update_message_studio.dart';
 import '../../widgets/admin_live_rooms_monitor.dart';
 import '../../widgets/admin_media_vault_tab.dart';
@@ -83,7 +84,7 @@ List<dynamic> _roomLevels = const [];
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 13, vsync: this);
+    _tabs = TabController(length: 14, vsync: this);
     _cfg = widget.initialConfig;
     _serverCtrl = TextEditingController(text: _cfg.serverEndpoint);
     _tokenCtrl = TextEditingController();
@@ -400,6 +401,7 @@ icon: const Icon(Icons.security_rounded, color: Colors.white),
                     Tab(text: '🎙️ الغرف الحية والمستويات'),
                   Tab(text: '☁️ مستودع الملفات والرفع'),
                     Tab(text: '✨ استوديو الغرف'),
+                  const Tab(text: '🧩 الوحدات'),
                   ],
                 ),
               ),
@@ -420,6 +422,7 @@ icon: const Icon(Icons.security_rounded, color: Colors.white),
                     AdminLiveRoomsMonitor(serverEndpoint: _cfg.serverEndpoint),
                   const AdminMediaVaultTab(),
                     AdminRoomThemeStudioTab(serverEndpoint: _cfg.serverEndpoint),
+                  AdminModuleControlCenterScreen(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _tokenCtrl.text),
                   ],
                 ),
               ),
