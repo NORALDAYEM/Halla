@@ -198,7 +198,7 @@ class SupabaseAuthService {
       Uri.parse('$baseUrl/api/users'),
       headers: headers,
       body: jsonEncode(payload),
-   .timeout(const Duration(seconds: 8));
+   ).timeout(const Duration(seconds: 8));
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw StateError('فشلت مزامنة البيانات مع الخادم (${response.statusCode})');
     }
