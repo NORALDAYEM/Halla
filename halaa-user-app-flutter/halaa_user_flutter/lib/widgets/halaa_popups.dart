@@ -1,7 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import '../services/auth_i18n.dart';
+import '../services/halaa_storage.dart';
 import '../models/halaa_models.dart';
 import '../services/supabase_auth_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
@@ -144,7 +150,7 @@ Future<void> showEmailAccessPopup({
   String gender = '';
   String country = 'السعودية';
   String? errorMsg;
-  bool busy = false; bool obscurePass = true; bool obscureConfirm = true;
+  bool busy = false; bool obscurePass = true; bool obscureConfirm = true; bool rememberMe = false;
 
   const countries = [
     'السعودية',
@@ -185,7 +191,7 @@ Future<void> showEmailAccessPopup({
             ],
             TextField(
               controller: emailCtrl,
-              keyboardType: TextInputType.emailAddress,
+              keyboardType: isSignup ? TextInputType.emailAddress : TextInputType.text,
               textDirection: TextDirection.ltr,
               style: const TextStyle(color: Colors.white),
               decoration: _glassFieldDeco('البريد الإلكتروني', primary),
@@ -237,6 +243,31 @@ Future<void> showEmailAccessPopup({
                 decoration: _glassFieldDeco('تأكيد كلمة المرور', primary).copyWith(suffixIcon: IconButton(icon: Icon(obscureConfirm ? Icons.visibility_off : Icons.visibility, color: Colors.white70, size: 20), onPressed: () => setState(() => obscureConfirm = !obscureConfirm))),
               ),
             ],
+          if (!isSignup) ...[
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                InkWell(
+                  onTap: busy ? null : () => setState(() => rememberMe = !rememberMe),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Checkbox(
+                        value: rememberMe,
+                        onChanged: busy ? null : (v) => setState(() => rememberMe = v ?? false),
+                      ),
+                      const Text('تذكر تسجيل الدخول', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: busy ? null : () => _showAccountRecoveryDialog(ctx, primary),
+                  child: const Text('نسيت كلمة المرور؟', style: TextStyle(fontSize: 13)),
+                ),
+              ],
+            ),
+          ],
             if (errorMsg != null) ...[
               const SizedBox(height: 10),
               Container(
@@ -267,7 +298,7 @@ Future<void> showEmailAccessPopup({
                   setState(() => errorMsg = 'اسم المستخدم غير صحيح');
                   return;
                 }
-                if (email.isEmpty || !email.contains('@')) {
+                if (email.isEmpty || (isSignup && !email.contains('@'))) {
                   setState(
                     () => errorMsg = 'البريد الإلكتروني أو اسم المستخدم غير صحيح',
                   );
@@ -291,14 +322,14 @@ Future<void> showEmailAccessPopup({
                       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تحقّق من بريدك لتأكيد الحساب ثم سجّل الدخول.')));
                     }
                   } else {
-                    await authService.auth.signInWithPassword(email: email, password: pass); await authService.syncCurrentUserToServer(); final u = authService.displayName ?? email; if (ctx.mounted) Navigator.of(ctx).pop(); onLoggedIn?.call(u); return;
+                    final idType = AuthI18n.detectIdentifierType(email); if (idType == 'email') { await authService.auth.signInWithPassword(email: email, password: pass); await authService.syncCurrentUserToServer(); final u = authService.displayName ?? email; if (ctx.mounted) Navigator.of(ctx).pop(); onLoggedIn?.call(u); return; } else { final cfg = await HalaaStorage().loadConfig(); final uri = Uri.parse('${cfg.serverEndpoint}/api/auth/unified-login'); final resp = await http.post(uri, headers: {'Content-Type': 'application/json'}, body: jsonEncode({'identifier': email, 'password': pass, 'rememberMe': rememberMe})).timeout(const Duration(seconds: 15)); if (resp.statusCode >= 200 && resp.statusCode < 300) { final data = jsonDecode(resp.body) as Map<String, dynamic>; final returnedId = (data['identifier'] ?? data['email'] ?? data['username'] ?? data['user']?['email'] ?? data['user']?['username'] ?? email).toString(); if (ctx.mounted) Navigator.of(ctx).pop(); onLoggedIn?.call(returnedId); return; } else if (resp.statusCode == 429) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('too_many_attempts')); return; } else if (resp.statusCode == 403) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('account_restricted')); return; } else { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('invalid_credentials')); return; } }
                   }
                   if (ctx.mounted) Navigator.of(ctx).pop();
                 } on AuthException catch (e) {
-                  if (ctx.mounted) setState(() => errorMsg = e.code == 'email_not_confirmed'
-                      ? 'أكّد بريدك الإلكتروني أولاً.' : isSignup ? 'تعذّر إنشاء الحساب. راجع البريد وقوة كلمة المرور.' : 'تحقّق من البريد الإلكتروني وكلمة المرور.');
-                } catch (_) {
-                  if (ctx.mounted) setState(() => errorMsg = 'تعذّر الاتصال. أعد المحاولة.');
+                  if (ctx.mounted) setState(() => errorMsg = isSignup && e.code == 'email_not_confirmed'
+                      ? 'أكّد بريدك الإلكتروني أولاً.' : isSignup ? 'تعذّر إنشاء الحساب. راجع البريد وقوة كلمة المرور.' : AuthI18n.tr('invalid_credentials'));
+                } on SocketException catch (_) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('check_internet')); } on TimeoutException catch (_) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('server_unreachable')); } catch (_) {
+                  if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('generic_error'));
                 } finally {
                   if (ctx.mounted) setState(() => busy = false);
                 }
@@ -324,6 +355,129 @@ Future<void> showEmailAccessPopup({
     ),
   );
 }
+Future<void> _showAccountRecoveryDialog(BuildContext context, Color primary) async {
+  final idCtrl = TextEditingController();
+  final codeCtrl = TextEditingController();
+  final newPassCtrl = TextEditingController();
+  bool otpSent = false;
+  bool busy = false;
+  String? errorMsg;
+  String? infoMsg;
+  await showHalaaGlassDialog<void>(
+    context: context,
+    title: 'استعادة الحساب',
+    child: StatefulBuilder(
+      builder: (ctx, update) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: idCtrl,
+            enabled: !otpSent && !busy,
+            textDirection: TextDirection.ltr,
+            style: const TextStyle(color: Colors.white),
+            decoration: _glassFieldDeco('البريد الإلكتروني أو اسم المستخدم أو الهاتف', primary),
+          ),
+          if (otpSent) ...[
+            const SizedBox(height: 10),
+            TextField(
+              controller: codeCtrl,
+              enabled: !busy,
+              textDirection: TextDirection.ltr,
+              style: const TextStyle(color: Colors.white),
+              decoration: _glassFieldDeco('رمز التحقق', primary),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: newPassCtrl,
+              enabled: !busy,
+              obscureText: true,
+              textDirection: TextDirection.ltr,
+              style: const TextStyle(color: Colors.white),
+              decoration: _glassFieldDeco('كلمة المرور الجديدة', primary),
+            ),
+          ],
+          if (infoMsg != null) ...[
+            const SizedBox(height: 10),
+            Text(infoMsg!, style: const TextStyle(color: Colors.greenAccent, fontSize: 13)),
+          ],
+          if (errorMsg != null) ...[
+            const SizedBox(height: 10),
+            Text(errorMsg!, style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
+          ],
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: busy ? null : () async {
+                final identifier = idCtrl.text.trim();
+                if (identifier.isEmpty) {
+                  update(() => errorMsg = AuthI18n.tr('enter_identifier'));
+                  return;
+                }
+                update(() { busy = true; errorMsg = null; infoMsg = null; });
+                try {
+                  final cfg = await HalaaStorage().loadConfig();
+                  if (!otpSent) {
+                    final resp = await http.post(
+                      Uri.parse('${cfg.serverEndpoint}/api/auth/recovery/request'),
+                      headers: {'Content-Type': 'application/json'},
+                      body: jsonEncode({'identifier': identifier}),
+                    ).timeout(const Duration(seconds: 15));
+                    if (resp.statusCode == 429) {
+                      if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('too_many_attempts'));
+                    } else if (resp.statusCode >= 200 && resp.statusCode < 300) {
+                      if (ctx.mounted) update(() { otpSent = true; infoMsg = AuthI18n.tr('otp_sent'); });
+                    } else {
+                      if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('generic_error'));
+                    }
+                  } else {
+                    final code = codeCtrl.text.trim();
+                    final newPass = newPassCtrl.text;
+                    if (code.isEmpty || newPass.length < 6) {
+                      if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('enter_password'));
+                      return;
+                    }
+                    final resp = await http.post(
+                      Uri.parse('${cfg.serverEndpoint}/api/auth/recovery/complete'),
+                      headers: {'Content-Type': 'application/json'},
+                      body: jsonEncode({'identifier': identifier, 'code': code, 'newPassword': newPass}),
+                    ).timeout(const Duration(seconds: 15));
+                    if (resp.statusCode >= 200 && resp.statusCode < 300) {
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(AuthI18n.tr('recovery_completed'))),
+                        );
+                      }
+                    } else if (resp.statusCode == 429) {
+                      if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('too_many_attempts'));
+                    } else if (resp.statusCode == 400 || resp.statusCode == 410) {
+                      if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('otp_expired'));
+                    } else {
+                      if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('invalid_credentials'));
+                    }
+                  }
+                } on SocketException catch (_) {
+                  if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('check_internet'));
+                } on TimeoutException catch (_) {
+                  if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('server_unreachable'));
+                } catch (_) {
+                  if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('generic_error'));
+                } finally {
+                  if (ctx.mounted) update(() => busy = false);
+                }
+              },
+              style: ElevatedButton.styleFrom(backgroundColor: primary, foregroundColor: Colors.white),
+              child: Text(busy ? '...' : (otpSent ? 'تأكيد الاستعادة' : 'إرسال رمز التحقق')),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+
 
 /// 2. Reset Password Popup (#reset-options)
 Future<void> showResetPasswordPopup(BuildContext context, {required SupabaseAuthService authService}) async {
