@@ -37,6 +37,8 @@ class _AdminModuleControlCenterScreenState
   List<Map<String, dynamic>> _modules = [];
   bool _uiManifestLoading = false; bool _uiManifestSaving = false; final TextEditingController _systemMessageController = TextEditingController(); bool _systemMessageEnabled = false; String _systemMessageLevel = 'info'; final Map<String, bool> _uiFeatures = <String, bool>{'moments': true, 'live_chat': true, 'gifts_store': true, 'wallet': true, 'levels_vip': true, 'badges': true}; static const Map<String, String> _uiFeatureLabels = <String, String>{'moments': 'اللحظات', 'live_chat': 'الدردشة', 'gifts_store': 'الهدايا', 'wallet': 'المحفظة', 'levels_vip': 'المستويات', 'badges': 'الشارات'};
   
+  List<Map<String, dynamic>> _syncJobs = [];
+
   @override
   void initState() {
     super.initState();
@@ -71,6 +73,7 @@ class _AdminModuleControlCenterScreenState
         _modules = list;
         _loading = false;
       });
+      try { final syncUri = Uri.parse('${widget.apiBaseUrl}/api/v1/admin/database/sync-status'); final syncResponse = await http.get(syncUri, headers: _headers); if (syncResponse.statusCode == 200) { final syncData = jsonDecode(syncResponse.body) as Map<String, dynamic>; final jobs = (syncData['jobs'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>(); if (mounted) { setState(() { _syncJobs = jobs; }); } } } catch (_) {}
     } catch (e) {
       setState(() {
         _error = e.toString();
@@ -146,6 +149,8 @@ class _AdminModuleControlCenterScreenState
           ),
         ),        _buildUiManifestCard(),
         
+        
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: Align(alignment: Alignment.centerLeft, child: Text('DB Sync Jobs: ${_syncJobs.length} | Ready: ${_syncJobs.where((j) => j['cutoverReady'] == true).length}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)))),
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())

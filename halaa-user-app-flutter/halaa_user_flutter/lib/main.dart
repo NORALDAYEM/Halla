@@ -13,6 +13,7 @@ import 'core/dynamic_theme/halaa_dynamic_theme_controller.dart';
 import 'core/realtime_sync/halaa_realtime_sync_client.dart';
 import 'core/remote_config/halaa_remote_config_controller.dart';
 import 'screens/rooms/room_mini_overlay_host.dart';
+import 'core/sync/halaa_module_sync_coordinator.dart';
 final GlobalKey<NavigatorState> halaaNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
@@ -89,6 +90,7 @@ class _HalaaUserAppState extends State<HalaaUserApp> {
       _memberUser = m;
       _ready = true;
     });
+    unawaited(HalaaModuleSyncCoordinator.instance.syncFromServer(serverBaseUrl: kHalaaCentralServerUrl, userId: _auth.auth.currentUser?.id));
   }
 
   Future<void> _updateConfig(HalaaConfig next) async {
