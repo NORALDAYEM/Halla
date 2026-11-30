@@ -12,7 +12,7 @@ import '../../widgets/halaa_animated_logo.dart';
 /// Standalone Halaa User App Login Screen — Exact previous design, colors,
 /// raised 3D glass transparency, Gmail & Facebook brand icons, and Phone/OAuth
 /// "coming soon" dialogs. Responsive across Phone, Tablet, and Desktop.
-class AppLoginScreen extends StatelessWidget {
+class AppLoginScreen extends StatefulWidget {
   final HalaaConfig config;
   final ValueChanged<String> onLoggedIn;
   final ValueChanged<SupportTicket> onTicketCreated;
@@ -25,6 +25,17 @@ class AppLoginScreen extends StatelessWidget {
     required this.onTicketCreated,
     required this.authService,
   });
+
+@override
+State<AppLoginScreen> createState() => _AppLoginScreenState();
+}
+
+class _AppLoginScreenState extends State<AppLoginScreen> {
+bool _isAuthBusy = false;
+HalaaConfig get config => widget.config;
+ValueChanged<String> get onLoggedIn => widget.onLoggedIn;
+ValueChanged<SupportTicket> get onTicketCreated => widget.onTicketCreated;
+SupabaseAuthService get authService => widget.authService;
 
   static const String _accountsPrefKey = 'halaa_admin_accounts_v1';
   static const String _defaultAdminUser = 'ADMIN';
@@ -125,8 +136,28 @@ class AppLoginScreen extends StatelessWidget {
     String provider,
     String providerLabel,
   ) async {
-    final err = await authService.startOAuth(provider);
-    if (!context.mounted) return;
+    if (_isAuthBusy) return;
+setState(() => _isAuthBusy = true);
+String? err;
+try {
+err = await authService.startOAuth(provider);
+} catch (e) {
+final msg = e.toString().toLowerCase();
+if (msg.contains('socket') || msg.contains('network') || msg.contains('failed host') || msg.contains('clientexception') || msg.contains('timeout') || msg.contains('connection')) {
+err = '\u062a\u0639\u0630\u0631 \u0627\u0644\u0627\u062a\u0635\u0627\u0644 \u0628\u0627\u0644\u0625\u0646\u062a\u0631\u0646\u062a. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u0634\u0628\u0643\u0629 \u0648\u0623\u0639\u062f \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629.';
+} else {
+err = '\u062d\u062f\u062b \u062e\u0637\u0623 \u0623\u062b\u0646\u0627\u0621 \u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062f\u062e\u0648\u0644. \u0623\u0639\u062f \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629.';
+}
+} finally {
+if (mounted) setState(() => _isAuthBusy = false);
+}
+if (err != null && err.isNotEmpty) {
+final lowerErr = err.toLowerCase();
+if (lowerErr.contains('socket') || lowerErr.contains('network') || lowerErr.contains('failed host') || lowerErr.contains('clientexception') || lowerErr.contains('timeout') || lowerErr.contains('connection')) {
+err = '\u062a\u0639\u0630\u0631 \u0627\u0644\u0627\u062a\u0635\u0627\u0644 \u0628\u0627\u0644\u0625\u0646\u062a\u0631\u0646\u062a. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u0634\u0628\u0643\u0629 \u0648\u0623\u0639\u062f \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629.';
+}
+}
+if (!context.mounted) return;
     if (err != null && err.isNotEmpty) {
       showHalaaGlassDialog(
         context: context,
@@ -174,7 +205,7 @@ class AppLoginScreen extends StatelessWidget {
         FilledButton.icon(icon: const Icon(Icons.email_outlined), label: const Text('الدخول بالبريد'),
           onPressed: () {
             Navigator.pop(dialogContext);
-            showEmailAccessPopup(context: context, isSignup: false, authService: authService);
+            showEmailAccessPopup(context: context, isSignup: false, authService: authService, onLoggedIn: onLoggedIn);
           }),
       ])),
     );
@@ -415,7 +446,7 @@ class AppLoginScreen extends StatelessWidget {
                                       onTap: () => showEmailAccessPopup(
                                         context: context,
                                         isSignup: false,
-                                        authService: authService,
+                                        authService: authService, onLoggedIn: onLoggedIn,
                                       ),
                                     ),
                                     // 2. تسجيل (Amber/orange translucent pill)
@@ -435,7 +466,7 @@ class AppLoginScreen extends StatelessWidget {
                                       onTap: () => showEmailAccessPopup(
                                         context: context,
                                         isSignup: true,
-                                        authService: authService,
+                                        authService: authService, onLoggedIn: onLoggedIn,
                                       ),
                                     ),
                                     // 3. جيميل (Frosted white-sky pill + exact 5-color Gmail M logo)
