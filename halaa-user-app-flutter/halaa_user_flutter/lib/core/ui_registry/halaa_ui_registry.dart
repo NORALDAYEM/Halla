@@ -59,9 +59,9 @@ class HalaaUiRegistry extends ChangeNotifier {
   UserLevelState _levelState = const UserLevelState();
   List<Map<String, dynamic>> _badges = <Map<String, dynamic>>[];
 
-  final GiftsModuleManifest giftsManifest = const GiftsModuleManifest();
-  final LevelsModuleManifest levelsManifest = const LevelsModuleManifest();
-  final WalletModuleManifest walletManifest = const WalletModuleManifest();
+  final GiftsModuleManifest giftsManifest = GiftsModuleManifest();
+  final LevelsModuleManifest levelsManifest = LevelsModuleManifest();
+  final WalletModuleManifest walletManifest = WalletModuleManifest();
 
   bool get isLoading => _isLoading;
   String? get error => _error;
