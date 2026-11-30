@@ -69,6 +69,7 @@ class _HalaaAdminStandaloneAppState extends State<HalaaAdminStandaloneApp> {
         colorScheme: ColorScheme.fromSeed(
           seedColor: preset.primary,
           brightness: Brightness.dark,
+        ), 
         ),
       builder: (context, child) {
         final mq = MediaQuery.of(context);
@@ -78,7 +79,6 @@ class _HalaaAdminStandaloneAppState extends State<HalaaAdminStandaloneApp> {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      ),
       home: AppUpdateGate(
         appKey: 'admin_app',
         currentVersion: '3.1.2',
