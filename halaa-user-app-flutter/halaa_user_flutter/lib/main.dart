@@ -49,16 +49,7 @@ class _HalaaUserAppState extends State<HalaaUserApp> {
     super.initState();
     _dynamicThemeController.addListener(_remoteChanged);
     _remoteConfigController.addListener(_remoteChanged);
-    _accountEvents = _auth.auth.onAuthStateChange.listen((state) {
-      if (!mounted) return;
-      if (state.event == AuthChangeEvent.passwordRecovery) {
-        setState(() => _recovering = true);
-      }
-      final name = _auth.displayName;
-      if (name != null || state.event == AuthChangeEvent.signedOut) {
-        setState(() => _memberUser = name);
-      }
-    }, onError: (Object error) { if (mounted && _auth.auth.currentSession == null) setState(() => _memberUser = null); });
+  _accountEvents = _auth.auth.onAuthStateChange.listen((state) => _handleAuthState(state), onError: (Object error) => _handleAuthError(error));
     _bootstrap();
     _realtimeSyncClient = HalaaRealtimeSyncClient(
       serverBaseUrl: kHalaaCentralServerUrl,
@@ -78,17 +69,84 @@ class _HalaaUserAppState extends State<HalaaUserApp> {
     _realtimeSyncClient.stop();
     super.dispose();
   }
+  Future<void> _handleAuthState(AuthState state) async {
+    if (!mounted) return;
+switch (state.event) {
+case AuthChangeEvent.passwordRecovery:
+setState(() {
+_recovering = true;
+_ready = true;
+});
+break;
+case AuthChangeEvent.signedIn:
+case AuthChangeEvent.initialSession:
+case AuthChangeEvent.tokenRefreshed:
+case AuthChangeEvent.userUpdated:
+final hasSession = state.session != null || _auth.auth.currentSession != null;
+if (hasSession) {
+final name = _auth.displayName ?? state.session?.user.email ?? _memberUser ?? 'Member';
+await _storage.setMemberUser(name);
+if (!mounted) return;
+setState(() {
+_memberUser = name;
+if (state.event == AuthChangeEvent.signedIn) {
+_recovering = false;
+}
+_ready = true;
+});
+}
+break;
+case AuthChangeEvent.signedOut:
+await _storage.setMemberUser(null);
+if (!mounted) return;
+setState(() {
+_memberUser = null;
+_recovering = false;
+_ready = true;
+});
+break;
+default:
+break;
+}
+}
 
+void _handleAuthError(Object error) {
+if (!mounted) return;
+if (_auth.auth.currentSession == null) {
+setState(() {
+_memberUser = null;
+_ready = true;
+});
+}
+}
+  
   Future<void> _bootstrap() async {
+try {
     final c = await _storage.loadConfig();
     final saved = await _storage.getMemberUser();
     final m = _auth.displayName ?? (saved == 'وضع الضيف' ? saved : null);
+final session = _auth.auth.currentSession;
+var resolvedMember = m;
+if (session != null) {
+resolvedMember ??= session.user.email ?? 'Member';
+await _storage.setMemberUser(resolvedMember);
+} else if (m == null && saved != null) {
+await _storage.setMemberUser(null);
+}
     if (!mounted) return;
     setState(() {
       _cfg = c;
-      _memberUser = m;
+      _memberUser = resolvedMember;
       _ready = true;
     });
+} catch (_) {
+if (!mounted) return;
+final session = _auth.auth.currentSession;
+setState(() {
+_memberUser = session != null ? (_auth.displayName ?? session.user.email ?? 'Member') : null;
+_ready = true;
+});
+}
   }
 
   Future<void> _updateConfig(HalaaConfig next) async {
