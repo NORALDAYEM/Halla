@@ -9,6 +9,7 @@ import '../../widgets/welcome_gallery_bg.dart';
 import '../../core/api/halaa_central_admin_api.dart';
 import '../../features/security_center/central_control_panel_widget.dart';
 import 'admin_rbac_control_screen.dart';
+import 'admin_operations_center_screen.dart';
 import '../../widgets/admin_update_message_studio.dart';
 import '../../widgets/admin_live_rooms_monitor.dart';
 import '../../widgets/admin_media_vault_tab.dart';
@@ -348,6 +349,23 @@ icon: const Icon(Icons.security_rounded, color: Colors.white),
                         icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
                         label: const Text('مركز الصلاحيات والتحكم السريع'),
                       ),
+                    const SizedBox(width: 6),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => AdminOperationsCenterScreen(api: _centralApi),
+                          ),
+                        );
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white54),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      ),
+                      icon: const Icon(Icons.tune_rounded, size: 18),
+                      label: const Text('الاقتصاد والمهام والواجهة'),
+                    ),
                     IconButton(
                       tooltip: 'خروج',
                       onPressed: widget.onLogout,
