@@ -16,7 +16,7 @@ import '../../widgets/admin_update_message_studio.dart';
 import '../../widgets/admin_live_rooms_monitor.dart';
 import '../../widgets/admin_media_vault_tab.dart';
 import '../../widgets/admin_room_theme_studio_tab.dart';
-/// Exact 9-tab Admin Dashboard matching `admin/index.html`:
+/// Exact 14-tab Admin Dashboard matching `admin/index.html`:
 /// 1. 🎨 الثيمات والتصميم
 /// 2. 📱 ضبط التطبيق
 /// 3. 🌐 السيرفرات والربط
@@ -290,27 +290,35 @@ body: CentralControlPanelWidget(api: _centralApi),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 color: const Color.fromRGBO(8, 26, 33, 0.94),
-                child: Row(
-                  children: [
-                    Image.asset(
+               child: Builder(
+              builder: (context) {
+                final isCompact = MediaQuery.sizeOf(context).width < 720;
+                final brandLogo = ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(
                       'assets/images/halaa-clear.webp',
-                      width: 38,
-                      height: 38,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
+                      width: isCompact ? 30 : 38,
+                      height: isCompact ? 30 : 38,
+                    fit: BoxFit.cover,
+                  ),
+                );
+                final titleColumn = Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             'إدارة هلاا',
+                        maxLines: isCompact ? 1 : null,
+                        overflow: isCompact ? TextOverflow.ellipsis : null,
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
-                          Text(
+                       Text(
                             'متصل • المشرف: ${widget.username}',
+                        maxLines: isCompact ? 1 : null,
+                        overflow: isCompact ? TextOverflow.ellipsis : null,
                             style: const TextStyle(
                               fontSize: 11.5,
                               color: Color(0xFF86EFAC),
@@ -318,24 +326,28 @@ body: CentralControlPanelWidget(api: _centralApi),
                           ),
                         ],
                       ),
-                    ),
-                    ElevatedButton(
+                    );
+                final saveButton = ElevatedButton(
                       onPressed: _saving
                           ? null
                           : () => _saveAll('حفظ وتطبيق فوري من لوحة الإدارة'),
                       style: ElevatedButton.styleFrom(
+                    padding: isCompact
+                        ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
+                        : null,
+                    visualDensity: isCompact ? VisualDensity.compact : null,
                         backgroundColor: theme.primary,
                         foregroundColor: Colors.white,
                       ),
                       child: Text(_saving ? '...' : 'حفظ وتطبيق'),
-                    ),
-IconButton(
+                    );
+                  final securityButton = IconButton(
+                    visualDensity: isCompact ? VisualDensity.compact : null,
 tooltip: 'مركز التحكم المركزي والأمان',
 onPressed: _openCentralControlPanel,
 icon: const Icon(Icons.security_rounded, color: Colors.white),
-),
-                      const SizedBox(width: 6),
-                      OutlinedButton.icon(
+);
+                  final rbacButton = OutlinedButton.icon(
                         onPressed: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
@@ -346,13 +358,13 @@ icon: const Icon(Icons.security_rounded, color: Colors.white),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.white,
                           side: const BorderSide(color: Colors.white54),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          padding: isCompact ? const EdgeInsets.symmetric(horizontal: 8, vertical: 6) : const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    visualDensity: isCompact ? VisualDensity.compact : null,
                         ),
                         icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
                         label: const Text('مركز الصلاحيات والتحكم السريع'),
-                      ),
-                    const SizedBox(width: 6),
-                    OutlinedButton.icon(
+                      );
+                  final opsButton = OutlinedButton.icon(
                       onPressed: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
@@ -363,22 +375,65 @@ icon: const Icon(Icons.security_rounded, color: Colors.white),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.white,
                         side: const BorderSide(color: Colors.white54),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        padding: isCompact ? const EdgeInsets.symmetric(horizontal: 8, vertical: 6) : const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    visualDensity: isCompact ? VisualDensity.compact : null,
                       ),
                       icon: const Icon(Icons.tune_rounded, size: 18),
                       label: const Text('الاقتصاد والمهام والواجهة'),
-                    ),
-                    IconButton(
+                    );
+                  final logoutButton = IconButton(
+                    visualDensity: isCompact ? VisualDensity.compact : null,
                       tooltip: 'خروج',
                       onPressed: widget.onLogout,
                       icon: const Icon(
                         Icons.logout_rounded,
                         color: Color(0xFFFCA5A5),
-                      ),
                     ),
-                  ],
-                ),
+                  );
+                  if (isCompact) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            brandLogo,
+                            const SizedBox(width: 10),
+                            titleColumn,
+                            logoutButton,
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            saveButton,
+                            securityButton,
+                            rbacButton,
+                            opsButton,
+                          ],
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      brandLogo,
+                      const SizedBox(width: 10),
+                      titleColumn,
+                      saveButton,
+                      securityButton,
+                      const SizedBox(width: 6),
+                      rbacButton,
+                      const SizedBox(width: 6),
+                      opsButton,
+                      logoutButton,
+                    ],
+                  );
+                },
               ),
+            ),
               Container(
                 color: const Color.fromRGBO(7, 22, 28, 0.86),
                 child: TabBar(

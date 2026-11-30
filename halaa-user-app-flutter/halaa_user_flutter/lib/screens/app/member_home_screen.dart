@@ -2,6 +2,7 @@ import 'dart:ui';
 import '../rooms/halaa_live_room_screen.dart';
 import '../../services/supabase_auth_service.dart';
 import 'package:flutter/material.dart';
+import '../../core/ui_registry/halaa_ui_registry.dart';
 import '../../models/halaa_models.dart';
 import '../../theme/halaa_themes.dart';
 import '../../widgets/welcome_gallery_bg.dart';
@@ -9,6 +10,9 @@ import '../../widgets/halaa_rooms_showcase_tab.dart';
 import '../../widgets/halaa_games_showcase_tab.dart';
 import '../../widgets/halaa_profile_page.dart';
 import 'account_security_screen.dart';
+import 'halaa_moments_chat_screens.dart';
+import 'halaa_gifts_levels_screens.dart';
+
 
 /// Post-login member screen (`halla-web/member.html`) unified with the exact
 /// same `.welcome-gallery` rotating background and 4 real-photo game cards.

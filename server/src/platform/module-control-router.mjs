@@ -12,6 +12,7 @@ import { HallaSocialDomainService } from '../modules/social/social-domain.servic
 import { HallaWalletCommerceService } from '../modules/wallet-commerce/wallet-commerce.service.mjs';
 import { HallaGiftsStoreService } from '../modules/gifts-store/gifts-store.service.mjs';
 import { HallaLevelsVipService } from '../modules/levels-vip/levels-vip.service.mjs';
+import { HallaSchemaSyncVerifier } from './schema-sync-verifier.mjs';
 
 export function createHallaModularPlatform({ sendJson, readJsonBody, authenticateAdminRequest, auditService = null, storageDriver = null } = {}) {
   const moduleRegistry = new HallaModuleRegistry();
@@ -28,7 +29,12 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
     const walletService = new HallaWalletCommerceService({ eventBus });
   const giftsStore = new HallaGiftsStoreService({ communicationEngine, eventBus });
   const levelsVip = new HallaLevelsVipService({ eventBus });
-
+  const schemaSync = new HallaSchemaSyncVerifier();
+  schemaSync.registerJob({ jobId: 'sync_users', sourceTable: 'public.users', targetTable: 'users.users_mirror' });
+  schemaSync.registerJob({ jobId: 'sync_wallets', sourceTable: 'public.wallets', targetTable: 'wallet.wallets_mirror' });
+  schemaSync.registerJob({ jobId: 'sync_transactions', sourceTable: 'public.wallet_transactions', targetTable: 'transactions.wallet_transactions_mirror' });
+  schemaSync.registerJob({ jobId: 'sync_rooms', sourceTable: 'public.rooms', targetTable: 'rooms.rooms_mirror' });
+  
   communicationEngine.registerContract({
     moduleId: 'wallet',
     contractName: 'debit',
@@ -72,9 +78,29 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
       sendJson(res, 200, { ok: true, flags: featureFlagEngine.getSnapshot({ userId, appVersion }) });
       return true;
     }
-    if (pathname.startsWith('/api/v1/admin/modules') || pathname.startsWith('/api/v1/admin/events') || pathname.startsWith('/api/v1/admin/games') || pathname.startsWith('/api/v1/admin/feature-flags') || pathname.startsWith('/api/v1/admin/backup')) {
+    if (method === 'GET' && pathname === '/api/v1/app/modules-bootstrap') {
+      const userId = url.searchParams.get('userId') || '';
+      const appVersion = url.searchParams.get('appVersion') || '';
+      sendJson(res, 200, { ok: true, ...featureFlagEngine.getSnapshot({ userId, appVersion }), themes: themeEngine.listThemes(), gifts: giftsStore.listGifts(), wallet: userId ? walletService.getWalletSummary(userId) : null, levelProfile: userId ? levelsVip.getProfile(userId) : null });
+      return true;
+    }
+    if (method === 'GET' && pathname === '/api/v1/wallet/balance') {
+      const userId = url.searchParams.get('userId') || '';
+      sendJson(res, 200, walletService.getWalletSummary(userId || 'guest'));
+      return true;
+    }
+    if (method === 'GET' && pathname === '/api/v1/levels/profile') {
+      const userId = url.searchParams.get('userId') || '';
+      sendJson(res, 200, levelsVip.getProfile(userId || 'guest'));
+      return true;
+    }
+    if (pathname.startsWith('/api/v1/admin/modules') || pathname.startsWith('/api/v1/admin/events') || pathname.startsWith('/api/v1/admin/games') || pathname.startsWith('/api/v1/admin/feature-flags') || pathname.startsWith('/api/v1/admin/backup') || pathname.startsWith('/api/v1/admin/database')) {
       const admin = authenticateAdminRequest ? authenticateAdminRequest(req) : null;
       if (authenticateAdminRequest && !admin) { sendJson(res, 401, { ok: false, error: 'Unauthorized admin request' }); return true; }
+      if (method === 'GET' && pathname === '/api/v1/admin/database/sync-status') {
+        sendJson(res, 200, { ok: true, jobs: Array.from(schemaSync.syncJobs.values()) });
+        return true;
+      }
       if (method === 'GET' && pathname === '/api/v1/admin/modules') {
         const domain = url.searchParams.get('domain') || undefined;
         const snapshot = moduleRegistry.getModuleControlCenterSnapshot();
@@ -164,5 +190,5 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
     return false;
   }
 
-  return { moduleRegistry, faultIsolation, eventBus, communicationEngine, storageNamespaces, voiceAdapter, gameEngine, themeEngine, backupRecovery, featureFlagEngine, socialDomain, handleRequest, walletService, giftsStore, levelsVip };
+  return { moduleRegistry, faultIsolation, eventBus, communicationEngine, storageNamespaces, voiceAdapter, gameEngine, themeEngine, backupRecovery, featureFlagEngine, socialDomain, handleRequest, walletService, giftsStore, levelsVip, schemaSync };
 }
