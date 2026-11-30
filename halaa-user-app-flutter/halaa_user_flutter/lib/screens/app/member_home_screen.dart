@@ -8,6 +8,7 @@ import '../../widgets/welcome_gallery_bg.dart';
 import '../../widgets/halaa_rooms_showcase_tab.dart';
 import '../../widgets/halaa_games_showcase_tab.dart';
 import '../../widgets/halaa_profile_page.dart';
+import 'account_security_screen.dart';
 
 /// Post-login member screen (`halla-web/member.html`) unified with the exact
 /// same `.welcome-gallery` rotating background and 4 real-photo game cards.
@@ -117,7 +118,51 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
                             },
                             icon: const Text('🎁', style: TextStyle(fontSize: 18)),
                           ),
-                          
+                                                InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => AccountSecurityScreen(
+                                authService: widget.authService,
+                                displayName: widget.displayName,
+                              ),
+                            ),
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color.fromRGBO(255, 255, 255, 0.12),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: const Color.fromRGBO(153, 246, 228, 0.45),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.verified_user_rounded,
+                                size: 16,
+                                color: Color(0xFF99F6E4),
+                              ),
+                              SizedBox(width: 5),
+                              Text(
+                                'الحساب والأمان',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                           IconButton(
                             tooltip: 'خروج',
                             onPressed: widget.onLogout,
