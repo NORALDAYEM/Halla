@@ -19,8 +19,20 @@ class AdminModuleControlCenterScreen extends StatefulWidget {
 
 class _AdminModuleControlCenterScreenState
     extends State<AdminModuleControlCenterScreen> {
+  static const List<String> _domains = [
+    'all',
+    'core',
+    'voice_rooms',
+    'finance_commerce',
+    'design_appearance',
+    'social',
+    'games_levels',
+    'admin_operations',
+  ];
+
   bool _loading = true;
   String? _error;
+  String _selectedDomain = 'all';
   String _appVersion = '';
   List<Map<String, dynamic>> _modules = [];
 
@@ -41,7 +53,8 @@ class _AdminModuleControlCenterScreenState
       _error = null;
     });
     try {
-      final uri = Uri.parse('${widget.apiBaseUrl}/api/v1/admin/modules');
+      final query = _selectedDomain == 'all' ? '' : '?domain=$_selectedDomain';
+      final uri = Uri.parse('${widget.apiBaseUrl}/api/v1/admin/modules$query');
       final response = await http.get(uri, headers: _headers);
       if (response.statusCode != 200) {
         throw Exception('HTTP ${response.statusCode}: ${response.body}');
@@ -84,47 +97,113 @@ class _AdminModuleControlCenterScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Halla Module Control Center ($_appVersion)'),
-        actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _loadModules)],
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? Center(child: Text(_error!))
-              : ListView.builder(
-                  itemCount: _modules.length,
-                  itemBuilder: (context, index) {
-                    final mod = _modules[index];
-                    final id = mod['id']?.toString() ?? '';
-                    final isCritical = mod['critical'] == true;
-                    final isEnabled = mod['enabled'] == true;
-                    final inMaintenance = mod['maintenanceMode'] == true;
-                    final metrics = (mod['metrics'] as Map<String, dynamic>?) ?? {};
-                    return Card(
-                      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      child: ListTile(
-                        title: Text('${mod['name']} (v${mod['version']})', style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('Domain: ${mod['domain']} | Schema: ${mod['schema']} | Status: ${mod['status']} | Ops: ${metrics['operations'] ?? 0} | Errors: ${metrics['errors'] ?? 0}'),
-                        trailing: Wrap(
-                          spacing: 6,
-                          children: [
-                            if (!isCritical)
-                              IconButton(
-                                icon: Icon(isEnabled ? Icons.pause_circle_outline : Icons.play_circle_outline),
-                                onPressed: () => _sendModuleAction(id, isEnabled ? 'disable' : 'enable'),
-                              ),
-                            IconButton(
-                              icon: Icon(Icons.build_circle_outlined, color: inMaintenance ? Colors.orange : null),
-                              onPressed: () => _sendModuleAction(id, 'maintenance', enabled: !inMaintenance),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Halla Module Control Center${_appVersion.isEmpty ? '' : ' ($_appVersion)'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.refresh, size: 20),
+                onPressed: _loadModules,
+              ),
+            ],
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Row(
+            children: _domains.map((d) {
+              final selected = d == _selectedDomain;
+              return Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  label: Text(d, style: const TextStyle(fontSize: 11)),
+                  visualDensity: VisualDensity.compact,
+                  selected: selected,
+                  onSelected: (_) {
+                    setState(() => _selectedDomain = d);
+                    _loadModules();
                   },
                 ),
+              );
+            }).toList(),
+          ),
+        ),
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+                  ? Center(child: Padding(padding: const EdgeInsets.all(16), child: Text(_error!)))
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      itemCount: _modules.length,
+                      itemBuilder: (context, index) {
+                        final mod = _modules[index];
+                        final id = mod['id']?.toString() ?? '';
+                        final isCritical = mod['critical'] == true;
+                        final isEnabled = mod['enabled'] == true;
+                        final inMaintenance = mod['maintenanceMode'] == true;
+                        final metrics = (mod['metrics'] as Map<String, dynamic>?) ?? {};
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${mod['name']} (v${mod['version']})',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                                      ),
+                                    ),
+                                    if (!isCritical)
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: Icon(isEnabled ? Icons.pause_circle_outline : Icons.play_circle_outline, size: 20),
+                                        onPressed: () => _sendModuleAction(id, isEnabled ? 'disable' : 'enable'),
+                                      ),
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      icon: Icon(Icons.build_circle_outlined, size: 20, color: inMaintenance ? Colors.orange : null),
+                                      onPressed: () => _sendModuleAction(id, 'maintenance', enabled: !inMaintenance),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    Chip(label: Text('${mod['domain']}', style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
+                                    Chip(label: Text('${mod['schema']}', style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
+                                    Chip(label: Text('${mod['status']}', style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
+                                    Chip(label: Text('Ops: ${metrics['operations'] ?? 0} | Err: ${metrics['errors'] ?? 0}', style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+        ),
+      ],
     );
   }
 }
