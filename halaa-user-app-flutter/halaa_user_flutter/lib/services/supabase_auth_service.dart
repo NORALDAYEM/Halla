@@ -24,7 +24,7 @@ class SupabaseAuthService {
     final user = auth.currentSession?.user;
     if (user == null) return null;
     final meta = user.userMetadata ?? {};
-    return (meta['nickname'] ?? meta['full_name'] ?? meta['name'] ?? user.email?.split('@').first ?? 'عضو هلا').toString();
+  for (final v in [meta['nickname'], meta['full_name'], meta['name'], user.email?.split('@').first, user.email, user.phone, user.id]) { final s = v?.toString().trim(); if (s != null && s.isNotEmpty) return s; } return user.id.isNotEmpty ? user.id : 'Halla User';
   }
 
   Future<String> accessToken() async {
@@ -129,7 +129,7 @@ class SupabaseAuthService {
   }) async {
     final session = auth.currentSession;
     final user = session?.user ?? auth.currentUser;
-    if (user == null) return null;
+    if (user == null) return null; try {
 
     final meta = user.userMetadata ?? const <String, dynamic>{};
     final identities = user.identities ?? const <UserIdentity>[];
@@ -198,12 +198,12 @@ class SupabaseAuthService {
       Uri.parse('$baseUrl/api/users'),
       headers: headers,
       body: jsonEncode(payload),
-    );
+   .timeout(const Duration(seconds: 8));
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw StateError('فشلت مزامنة البيانات مع الخادم (${response.statusCode})');
     }
     if (response.body.trim().isEmpty) return <String, dynamic>{};
     final decoded = jsonDecode(response.body);
     return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
-  }
+  } catch (_) { return null; } }
 }
