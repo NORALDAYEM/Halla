@@ -199,4 +199,17 @@ return _get(p.isEmpty ? '/api/users' : '/api/users?${p.join('&')}');
     }
     return body;
   }
+  // Economy, Tasks, Frames, Restrictions & Remote Config
+  
+Future<Map<String, dynamic>> getEconomySettings() => _get('/admin/economy');
+Future<Map<String, dynamic>> updateEconomySettings(Map<String, dynamic> body) => _send('POST', '/admin/economy', body);
+Future<Map<String, dynamic>> listTasks() => _get('/admin/tasks');
+Future<Map<String, dynamic>> upsertTask(Map<String, dynamic> task) => _send('POST', '/admin/tasks', task);
+Future<Map<String, dynamic>> listFrames() => _get('/admin/frames');
+Future<Map<String, dynamic>> upsertFrame(Map<String, dynamic> frame) => _send('POST', '/admin/frames', frame);
+Future<Map<String, dynamic>> listUserRestrictions({String? userId}) => _get((userId != null && userId.trim().isNotEmpty) ? '/admin/restrictions?userId=${Uri.encodeQueryComponent(userId.trim())}' : '/admin/restrictions');
+Future<Map<String, dynamic>> addUserRestriction(Map<String, dynamic> body) => _send('POST', '/admin/restrictions', body);
+Future<Map<String, dynamic>> setRoomPermission(Map<String, dynamic> body) => _send('POST', '/admin/room-permissions', body);
+Future<Map<String, dynamic>> getRemoteConfig() => _get('/admin/remote-config');
+Future<Map<String, dynamic>> setRemoteConfig(Map<String, dynamic> body) => _send('POST', '/admin/remote-config', body);
 }
