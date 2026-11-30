@@ -5,6 +5,10 @@ import { HallaCentralCommunicationEngine } from './communication-engine.mjs';
 import { HallaStorageNamespaceManager } from './storage-namespaces.mjs';
 import { VoiceProviderAdapter } from '../modules/voice-adapter/voice-provider-adapter.mjs';
 import { HallaGameEngineService } from '../modules/games/game-engine.service.mjs';
+import { HallaThemeEngineService } from '../modules/themes/theme-engine.service.mjs';
+import { HallaBackupRecoveryService } from '../modules/backup-recovery/backup-recovery.service.mjs';
+import { HallaFeatureFlagEngine } from '../modules/feature-flags/feature-flag-engine.service.mjs';
+import { HallaSocialDomainService } from '../modules/social/social-domain.service.mjs';
 
 export function createHallaModularPlatform({ sendJson, readJsonBody, authenticateAdminRequest, auditService = null, storageDriver = null } = {}) {
   const moduleRegistry = new HallaModuleRegistry();
@@ -14,7 +18,11 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
   const storageNamespaces = new HallaStorageNamespaceManager({ storageDriver });
   const voiceAdapter = new VoiceProviderAdapter({ eventBus });
   const gameEngine = new HallaGameEngineService({ communicationEngine, eventBus });
-
+  const themeEngine = new HallaThemeEngineService({ eventBus });
+  const backupRecovery = new HallaBackupRecoveryService({ moduleRegistry });
+  const featureFlagEngine = new HallaFeatureFlagEngine();
+  const socialDomain = new HallaSocialDomainService({ eventBus });
+  
   faultIsolation.registerHealthCheck('voice', () => voiceAdapter.getHealth());
   faultIsolation.registerHealthCheck('core', () => ({ healthy: true, appVersion: moduleRegistry.appVersion }));
 
@@ -29,7 +37,18 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
       sendJson(res, 200, { ok: true, games: gameEngine.listCatalog({ includeDisabled: false }) });
       return true;
     }
-    if (pathname.startsWith('/api/v1/admin/modules') || pathname.startsWith('/api/v1/admin/events') || pathname.startsWith('/api/v1/admin/games')) {
+    
+    if (method === 'GET' && pathname === '/api/v1/themes/catalog') {
+      sendJson(res, 200, { ok: true, themes: themeEngine.listThemes() });
+      return true;
+    }
+    if (method === 'GET' && pathname === '/api/v1/feature-flags/evaluate') {
+      const userId = url.searchParams.get('userId') || '';
+      const appVersion = url.searchParams.get('appVersion') || '';
+      sendJson(res, 200, { ok: true, flags: featureFlagEngine.getSnapshot({ userId, appVersion }) });
+      return true;
+    }
+    if (pathname.startsWith('/api/v1/admin/modules') || pathname.startsWith('/api/v1/admin/events') || pathname.startsWith('/api/v1/admin/games') || pathname.startsWith('/api/v1/admin/feature-flags') || pathname.startsWith('/api/v1/admin/backup')) {
       const admin = authenticateAdminRequest ? authenticateAdminRequest(req) : null;
       if (authenticateAdminRequest && !admin) { sendJson(res, 401, { ok: false, error: 'Unauthorized admin request' }); return true; }
       if (method === 'GET' && pathname === '/api/v1/admin/modules') {
@@ -101,9 +120,25 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
         }
         return true;
       }
+    if (method === 'POST' && pathname === '/api/v1/admin/feature-flags') {
+      const body = readJsonBody ? await readJsonBody(req) : {};
+      const flag = featureFlagEngine.setFlag(body);
+      sendJson(res, 200, { ok: true, flag });
+      return true;
+    }
+    if (method === 'GET' && pathname === '/api/v1/admin/backup/snapshots') {
+      sendJson(res, 200, { ok: true, snapshots: backupRecovery.listSnapshots ? backupRecovery.listSnapshots() : Array.from(backupRecovery.snapshots?.values?.() || []) });
+      return true;
+    }
+    if (method === 'POST' && pathname === '/api/v1/admin/backup/snapshots') {
+      const body = readJsonBody ? await readJsonBody(req) : {};
+      const snapshot = backupRecovery.createSnapshot({ ...body, createdBy: body.createdBy || admin?.username || 'admin' });
+      sendJson(res, 201, { ok: true, snapshot });
+      return true;
+    }
     }
     return false;
   }
 
-  return { moduleRegistry, faultIsolation, eventBus, communicationEngine, storageNamespaces, voiceAdapter, gameEngine, handleRequest };
+  return { moduleRegistry, faultIsolation, eventBus, communicationEngine, storageNamespaces, voiceAdapter, gameEngine, themeEngine, backupRecovery, featureFlagEngine, socialDomain, handleRequest };
 }
