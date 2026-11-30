@@ -35,6 +35,7 @@ class _AdminModuleControlCenterScreenState
   String _selectedDomain = 'all';
   String _appVersion = '';
   List<Map<String, dynamic>> _modules = [];
+  List<Map<String, dynamic>> _syncJobs = [];
 
   @override
   void initState() {
@@ -67,6 +68,7 @@ class _AdminModuleControlCenterScreenState
         _modules = list;
         _loading = false;
       });
+      try { final syncUri = Uri.parse('${widget.apiBaseUrl}/api/v1/admin/database/sync-status'); final syncResponse = await http.get(syncUri, headers: _headers); if (syncResponse.statusCode == 200) { final syncData = jsonDecode(syncResponse.body) as Map<String, dynamic>; final jobs = (syncData['jobs'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>(); if (mounted) { setState(() { _syncJobs = jobs; }); } } } catch (_) {}
     } catch (e) {
       setState(() {
         _error = e.toString();
@@ -140,6 +142,7 @@ class _AdminModuleControlCenterScreenState
             }).toList(),
           ),
         ),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: Align(alignment: Alignment.centerLeft, child: Text('DB Sync Jobs: ${_syncJobs.length} | Ready: ${_syncJobs.where((j) => j['cutoverReady'] == true).length}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)))),
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
