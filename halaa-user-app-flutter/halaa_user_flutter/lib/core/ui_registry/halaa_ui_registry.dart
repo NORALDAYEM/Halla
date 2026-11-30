@@ -1,0 +1,260 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../models/halaa_models.dart';
+import '../../modules/gifts/gifts_module.dart';
+import '../../modules/levels/levels_module.dart';
+import '../../modules/wallet/wallet_module.dart';
+import '../../services/halaa_unified_api_service.dart';
+
+class HalaaUiRegistry extends ChangeNotifier {
+  HalaaUiRegistry._internal({String? serverUrl, String? accessToken})
+      : _serverUrl = (serverUrl != null && serverUrl.trim().isNotEmpty)
+            ? serverUrl.trim()
+            : HalaaConfig.defaults().serverEndpoint,
+        _api = HalaaUnifiedApiService(
+          serverUrl: serverUrl,
+          accessToken: accessToken,
+        );
+
+  static final HalaaUiRegistry instance = HalaaUiRegistry._internal();
+
+  factory HalaaUiRegistry({String? serverUrl, String? accessToken}) {
+    instance.configure(serverUrl: serverUrl, accessToken: accessToken);
+    return instance;
+  }
+
+  String _serverUrl;
+  HalaaUnifiedApiService _api;
+
+  bool _isLoading = false;
+  String? _error;
+  bool _initialized = false;
+
+  final Map<String, bool> _features = <String, bool>{
+    'moments': true,
+    'live_chat': true,
+    'gifts_store': true,
+    'wallet': true,
+    'levels_vip': true,
+    'badges': true,
+  };
+
+  final Map<String, bool> _buttonPermissions = <String, bool>{
+    'gifts_button': true,
+    'levels_button': true,
+    'wallet_button': true,
+    'create_moment': true,
+    'send_chat': true,
+    'transfer_gold': true,
+  };
+
+  String _systemMessage = '';
+  bool _systemMessageEnabled = false;
+  String _systemMessageLevel = 'info';
+
+  WalletBalanceState _walletBalance = const WalletBalanceState();
+  UserLevelState _levelState = const UserLevelState();
+  List<Map<String, dynamic>> _badges = <Map<String, dynamic>>[];
+
+  final GiftsModuleManifest giftsManifest = const GiftsModuleManifest();
+  final LevelsModuleManifest levelsManifest = const LevelsModuleManifest();
+  final WalletModuleManifest walletManifest = const WalletModuleManifest();
+
+  bool get isLoading => _isLoading;
+  String? get error => _error;
+  bool get initialized => _initialized;
+  String get serverUrl => _serverUrl;
+  HalaaUnifiedApiService get api => _api;
+
+  Map<String, bool> get features => Map<String, bool>.unmodifiable(_features);
+  Map<String, bool> get buttonPermissions =>
+      Map<String, bool>.unmodifiable(_buttonPermissions);
+
+  String get systemMessage => _systemMessage;
+  bool get hasSystemMessage =>
+      _systemMessageEnabled && _systemMessage.trim().isNotEmpty;
+  String get systemMessageLevel => _systemMessageLevel;
+
+  WalletBalanceState get walletBalance => _walletBalance;
+  UserLevelState get levelState => _levelState;
+  List<Map<String, dynamic>> get badges =>
+      List<Map<String, dynamic>>.unmodifiable(_badges);
+
+  String? get currentAccessToken {
+    try {
+      return Supabase.instance.client.auth.currentSession?.accessToken;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void configure({String? serverUrl, String? accessToken}) {
+    final normalized = (serverUrl != null && serverUrl.trim().isNotEmpty)
+        ? serverUrl.trim().replaceAll(RegExp(r'/+$'), '')
+        : _serverUrl.replaceAll(RegExp(r'/+$'), '');
+    if (normalized != _serverUrl || accessToken != null) {
+      _serverUrl = normalized;
+      _api = HalaaUnifiedApiService(
+        serverUrl: _serverUrl,
+        accessToken: accessToken ?? currentAccessToken,
+      );
+    }
+  }
+
+  bool isFeatureEnabled(String featureKey) {
+    return _features[featureKey] ?? true;
+  }
+
+  bool canShowButton(String buttonKey) {
+    return _buttonPermissions[buttonKey] ?? true;
+  }
+
+  Future<void> initialize({String? serverUrl, String? accessToken}) async {
+    configure(serverUrl: serverUrl, accessToken: accessToken);
+    await Future.wait(<Future<void>>[
+      fetchUiManifest(),
+      refreshUserProgress(),
+    ]);
+    _initialized = true;
+    notifyListeners();
+  }
+
+  Future<void> fetchUiManifest() async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final token = currentAccessToken;
+      final uri = Uri.parse('$_serverUrl/api/v1/ui/manifest');
+      final response = await http
+          .get(
+            uri,
+            headers: <String, String>{
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(const Duration(seconds: 12));
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          _applyManifest(decoded);
+        }
+      }
+    } catch (e) {
+      _error = e.toString();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  void _applyManifest(Map<String, dynamic> raw) {
+    final data = (raw['data'] is Map<String, dynamic>)
+        ? raw['data'] as Map<String, dynamic>
+        : raw;
+
+    final rawFeatures = data['features'] ?? data['modules'] ?? data['flags'];
+    if (rawFeatures is Map) {
+      rawFeatures.forEach((dynamic k, dynamic v) {
+        final key = k.toString();
+        if (v is bool) {
+          _features[key] = v;
+        } else if (v is Map && v['enabled'] is bool) {
+          _features[key] = v['enabled'] as bool;
+        }
+      });
+    }
+
+    final rawButtons = data['buttons'] ?? data['permissions'];
+    if (rawButtons is Map) {
+      rawButtons.forEach((dynamic k, dynamic v) {
+        final key = k.toString();
+        if (v is bool) {
+          _buttonPermissions[key] = v;
+        }
+      });
+    }
+
+    final rawNotice = data['system_message'] ?? data['systemMessage'] ?? data['announcement'];
+    if (rawNotice is Map) {
+      _systemMessage = (rawNotice['message'] ?? rawNotice['text'] ?? '').toString();
+      _systemMessageEnabled = rawNotice['enabled'] == true ||
+          (_systemMessage.trim().isNotEmpty && rawNotice['enabled'] != false);
+      _systemMessageLevel = (rawNotice['level'] ?? rawNotice['type'] ?? 'info').toString();
+    } else if (rawNotice is String && rawNotice.trim().isNotEmpty) {
+      _systemMessage = rawNotice.trim();
+      _systemMessageEnabled = true;
+    }
+  }
+
+  Future<void> refreshUserProgress() async {
+    final token = currentAccessToken;
+    if (token == null || token.isEmpty) return;
+
+    _api.setAccessToken(token);
+    await Future.wait(<Future<void>>[
+      refreshWalletBalance(authToken: token),
+      refreshLevelState(authToken: token),
+      refreshBadges(authToken: token),
+    ]);
+  }
+
+  Future<void> refreshWalletBalance({String? authToken}) async {
+    try {
+      final res = await _api.getWalletBalance(authToken: authToken ?? currentAccessToken);
+      final data = (res['data'] is Map<String, dynamic>)
+          ? res['data'] as Map<String, dynamic>
+          : res;
+      final gold = _asInt(data['gold'] ?? data['balance'] ?? data['coins']);
+      final diamond = _asInt(data['diamond'] ?? data['diamonds']);
+      _walletBalance = WalletBalanceState(gold: gold, diamond: diamond);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> refreshLevelState({String? authToken}) async {
+    try {
+      final res = await _api.getLevelProgress(authToken: authToken ?? currentAccessToken);
+      final data = (res['data'] is Map<String, dynamic>)
+          ? res['data'] as Map<String, dynamic>
+          : res;
+      final level = _asInt(data['level'] ?? data['currentLevel'], fallback: 1);
+      final xp = _asInt(data['xp'] ?? data['currentXp']);
+      final vipTier = _asInt(data['vipTier'] ?? data['vip_tier']);
+      _levelState = UserLevelState(level: level, xp: xp, vipTier: vipTier);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> refreshBadges({String? authToken}) async {
+    try {
+      final res = await _api.getMyBadges(authToken: authToken ?? currentAccessToken);
+      final list = res['badges'] ?? res['data'] ?? res['items'];
+      if (list is List) {
+        _badges = list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  void updateWalletBalance({int? gold, int? diamond}) {
+    _walletBalance = WalletBalanceState(
+      gold: gold ?? _walletBalance.gold,
+      diamond: diamond ?? _walletBalance.diamond,
+    );
+    notifyListeners();
+  }
+
+  int _asInt(dynamic value, {int fallback = 0}) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? fallback;
+  }
+}
