@@ -9,16 +9,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/halaa_models.dart';
 import '../../services/auth_i18n.dart';
+import '../../services/supabase_auth_service.dart';
 
 class AccountSecurityScreen extends StatefulWidget {
   final HalaaConfig? config;
   final String? authToken;
+  final SupabaseAuthService? authService;
+  final String? displayName;
   final bool isArabic;
 
   const AccountSecurityScreen({
     super.key,
     this.config,
     this.authToken,
+    this.authService,
+    this.displayName,
     this.isArabic = true,
   });
 
@@ -65,6 +70,10 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
   Future<String?> _getToken() async {
     if (widget.authToken != null && widget.authToken!.trim().isNotEmpty) {
       return widget.authToken!.trim();
+    }
+    final serviceToken = widget.authService?.auth.currentSession?.accessToken;
+    if (serviceToken != null && serviceToken.trim().isNotEmpty) {
+      return serviceToken.trim();
     }
     if (_resolvedToken != null && _resolvedToken!.isNotEmpty) {
       return _resolvedToken;
