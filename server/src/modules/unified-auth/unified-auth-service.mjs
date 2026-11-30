@@ -912,5 +912,5 @@ export function adminGetLoginStats(db, { hours = 24, recentLimit = 50 } = {}) {
 
   return { windowHours, since: sinceStr, summary, recentEvents };
 }
-}
+
 
