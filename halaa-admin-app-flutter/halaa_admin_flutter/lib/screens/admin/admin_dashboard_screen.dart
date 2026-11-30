@@ -292,12 +292,15 @@ body: CentralControlPanelWidget(api: _centralApi),
                child: Builder(
               builder: (context) {
                 final isCompact = MediaQuery.sizeOf(context).width < 720;
-                final logo = 
-                    Image.asset(
+                final brandLogo = ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(
                       'assets/images/halaa-clear.webp',
                       width: isCompact ? 30 : 38,
                       height: isCompact ? 30 : 38,
-                    );
+                    fit: BoxFit.cover,
+                  ),
+                );
                 final titleColumn = Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
