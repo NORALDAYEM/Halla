@@ -15,7 +15,7 @@ import '../../widgets/admin_update_message_studio.dart';
 import '../../widgets/admin_live_rooms_monitor.dart';
 import '../../widgets/admin_media_vault_tab.dart';
 import '../../widgets/admin_room_theme_studio_tab.dart';
-/// Exact 9-tab Admin Dashboard matching `admin/index.html`:
+/// Exact 14-tab Admin Dashboard matching `admin/index.html`:
 /// 1. 🎨 الثيمات والتصميم
 /// 2. 📱 ضبط التطبيق
 /// 3. 🌐 السيرفرات والربط
