@@ -134,7 +134,8 @@ InputDecoration _glassFieldDeco(String label, Color primary) => InputDecoration(
 Future<void> showEmailAccessPopup({
   required BuildContext context,
   required bool isSignup,
-  required SupabaseAuthService authService,
+  required SupabaseAuthService authService, 
+  void Function(String user)? onLoggedIn,
 }) {
   final nickCtrl = TextEditingController();
   final emailCtrl = TextEditingController();
@@ -143,7 +144,7 @@ Future<void> showEmailAccessPopup({
   String gender = '';
   String country = 'السعودية';
   String? errorMsg;
-  bool busy = false;
+  bool busy = false; bool obscurePass = true; bool obscureConfirm = true;
 
   const countries = [
     'السعودية',
@@ -223,17 +224,17 @@ Future<void> showEmailAccessPopup({
             ],
             TextField(
               controller: passCtrl,
-              obscureText: true,
+              obscureText: obscurePass,
               style: const TextStyle(color: Colors.white),
-              decoration: _glassFieldDeco('كلمة المرور', primary),
+              decoration: _glassFieldDeco('كلمة المرور', primary).copyWith(suffixIcon: IconButton(icon: Icon(obscurePass ? Icons.visibility_off : Icons.visibility, color: Colors.white70, size: 20), onPressed: () => setState(() => obscurePass = !obscurePass))),
             ),
             if (isSignup) ...[
               const SizedBox(height: 10),
               TextField(
                 controller: confirmCtrl,
-                obscureText: true,
+                obscureText: obscureConfirm,
                 style: const TextStyle(color: Colors.white),
-                decoration: _glassFieldDeco('تأكيد كلمة المرور', primary),
+                decoration: _glassFieldDeco('تأكيد كلمة المرور', primary).copyWith(suffixIcon: IconButton(icon: Icon(obscureConfirm ? Icons.visibility_off : Icons.visibility, color: Colors.white70, size: 20), onPressed: () => setState(() => obscureConfirm = !obscureConfirm))),
               ),
             ],
             if (errorMsg != null) ...[
@@ -272,7 +273,7 @@ Future<void> showEmailAccessPopup({
                   );
                   return;
                 }
-                if (pass.length < 4) {
+                if (pass.isEmpty || (isSignup && pass.length < 6)) {
                   setState(() => errorMsg = 'كلمة المرور غير صحيحة');
                   return;
                 }
@@ -286,11 +287,11 @@ Future<void> showEmailAccessPopup({
                     final result = await authService.auth.signUp(email: email, password: pass,
                       emailRedirectTo: authService.redirect,
                       data: {'nickname': nick, 'gender': gender, 'country': country});
-                    if (result.session == null && ctx.mounted) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('تحقّق من بريدك لتأكيد الحساب ثم سجّل الدخول.')));
+                    if (result.session != null) { await authService.syncCurrentUserToServer(); final u = authService.displayName ?? nick; if (ctx.mounted) Navigator.of(ctx).pop(); onLoggedIn?.call(u); return; } if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تحقّق من بريدك لتأكيد الحساب ثم سجّل الدخول.')));
                     }
                   } else {
-                    await authService.auth.signInWithPassword(email: email, password: pass);
+                    await authService.auth.signInWithPassword(email: email, password: pass); await authService.syncCurrentUserToServer(); final u = authService.displayName ?? email; if (ctx.mounted) Navigator.of(ctx).pop(); onLoggedIn?.call(u); return;
                   }
                   if (ctx.mounted) Navigator.of(ctx).pop();
                 } on AuthException catch (e) {
