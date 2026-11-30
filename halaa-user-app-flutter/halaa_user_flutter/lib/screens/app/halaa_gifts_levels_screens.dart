@@ -134,9 +134,9 @@ class _HalaaGiftsWalletScreenState extends State<HalaaGiftsWalletScreen> {
       _catalog = list.whereType<Map>().map((raw) {
         final m = Map<String, dynamic>.from(raw);
         return GiftCatalogItem(
-          id: (m['id'] ?? m['_id'] ?? '').toString(),
+          giftId: (m['id'] ?? m['_id'] ?? '').toString(),
           name: (m['name'] ?? m['title'] ?? 'هدية').toString(),
-          priceGold: int.tryParse((m['priceGold'] ?? m['price'] ?? m['cost'] ?? 0).toString()) ?? 0,
+          price: int.tryParse((m['priceGold'] ?? m['price'] ?? m['cost'] ?? 0).toString()) ?? 0,
         );
       }).toList();
     }
@@ -200,7 +200,7 @@ class _HalaaGiftsWalletScreenState extends State<HalaaGiftsWalletScreen> {
             uri,
             headers: _headers(),
             body: jsonEncode(<String, dynamic>{
-              'giftId': gift.id,
+              'giftId': gift.giftId,
               'receiverId': receiverId,
               'toUserId': receiverId,
               'quantity': 1,
@@ -451,7 +451,7 @@ class _HalaaGiftsWalletScreenState extends State<HalaaGiftsWalletScreen> {
                                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                               ),
                               Text(
-                                '${gift.priceGold} ذهب',
+                                '${gift.price} ذهب',
                                 style: const TextStyle(color: Color(0xFF14B8A6), fontSize: 12),
                               ),
                               const SizedBox(height: 6),
