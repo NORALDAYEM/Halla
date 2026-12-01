@@ -20,7 +20,11 @@ final GlobalKey<NavigatorState> halaaNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: SupabaseAuthService.endpoint, anonKey: SupabaseAuthService.publicKey);
+try {
+  await Supabase.initialize(url: SupabaseAuthService.endpoint, publishableKey: SupabaseAuthService.publicKey);
+  } catch (e) {
+  debugPrint('Supabase init failed: $e');
+}  
   runApp(const HalaaUserApp());
 }
 
