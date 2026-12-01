@@ -14,6 +14,8 @@ import 'core/realtime_sync/halaa_realtime_sync_client.dart';
 import 'core/remote_config/halaa_remote_config_controller.dart';
 import 'screens/rooms/room_mini_overlay_host.dart';
 import 'core/sync/halaa_module_sync_coordinator.dart';
+import 'core/ui_registry/halaa_ui_registry.dart';
+import 'modules/gifts/halaa_animation_engine.dart';
 final GlobalKey<NavigatorState> halaaNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
@@ -149,6 +151,8 @@ _ready = true;
 });
 }
     unawaited(HalaaModuleSyncCoordinator.instance.syncFromServer(serverBaseUrl: kHalaaCentralServerUrl, userId: _auth.auth.currentUser?.id));
+    unawaited(HalaaAnimationEngine.instance.loadPreferences());
+    unawaited(HalaaUiRegistry.instance.initialize(serverUrl: _cfg.serverEndpoint));
   }
 
   Future<void> _updateConfig(HalaaConfig next) async {
@@ -195,6 +199,7 @@ _ready = true;
                   authService: _auth,
                   onLoggedIn: (u) async {
                     await _storage.setMemberUser(u);
+                    unawaited(HalaaUiRegistry.instance.initialize(serverUrl: _cfg.serverEndpoint));
                     if (!mounted) return;
                     setState(() => _memberUser = u);
                   },
