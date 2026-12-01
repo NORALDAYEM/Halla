@@ -8,6 +8,7 @@ import '../../modules/gifts/gifts_module.dart';
 import '../../modules/levels/levels_module.dart';
 import '../../modules/wallet/wallet_module.dart';
 import '../../services/halaa_unified_api_service.dart';
+import '../config/remote_feature_flags_service.dart';
 
 class HalaaUiRegistry extends ChangeNotifier {
   HalaaUiRegistry._internal({String? serverUrl, String? accessToken})
@@ -40,6 +41,8 @@ class HalaaUiRegistry extends ChangeNotifier {
     'wallet': true,
     'levels_vip': true,
     'badges': true,
+    'gift_animations': true,
+    'vehicle_entries': true,
   };
 
   final Map<String, bool> _buttonPermissions = <String, bool>{
@@ -49,6 +52,9 @@ class HalaaUiRegistry extends ChangeNotifier {
     'create_moment': true,
     'send_chat': true,
     'transfer_gold': true,
+    'google_auth': true,
+    'facebook_auth': true,
+    'guest_login': true,
   };
 
   String _systemMessage = '';
@@ -101,21 +107,36 @@ class HalaaUiRegistry extends ChangeNotifier {
         serverUrl: _serverUrl,
         accessToken: accessToken ?? currentAccessToken,
       );
+      RemoteFeatureFlagsService.instance.configure(_serverUrl);
     }
   }
 
   bool isFeatureEnabled(String featureKey) {
-    return _features[featureKey] ?? true;
+    final uiEnabled = _features[featureKey] ?? true;
+    final flagEnabled = RemoteFeatureFlagsService.instance
+        .isEnabled(featureKey, defaultValue: true);
+    return uiEnabled && flagEnabled;
   }
 
   bool canShowButton(String buttonKey) {
-    return _buttonPermissions[buttonKey] ?? true;
+    final uiAllowed = _buttonPermissions[buttonKey] ?? true;
+    final flagAllowed = RemoteFeatureFlagsService.instance
+        .isEnabled(buttonKey, defaultValue: true);
+    return uiAllowed && flagAllowed;
   }
 
   Future<void> initialize({String? serverUrl, String? accessToken}) async {
     configure(serverUrl: serverUrl, accessToken: accessToken);
-    await Future.wait(<Future<void>>[
+    RemoteFeatureFlagsService.instance.configure(_serverUrl);
+    String? userId;
+    try {
+      userId = Supabase.instance.client.auth.currentUser?.id;
+    } catch (_) {
+      userId = null;
+    }
+    await Future.wait(<Future<dynamic>>[
       fetchUiManifest(),
+      RemoteFeatureFlagsService.instance.refresh(userId: userId),
       refreshUserProgress(),
     ]);
     _initialized = true;
@@ -182,12 +203,15 @@ class HalaaUiRegistry extends ChangeNotifier {
       });
     }
 
-    final rawNotice = data['system_message'] ?? data['systemMessage'] ?? data['announcement'];
+    final rawNotice =
+        data['system_message'] ?? data['systemMessage'] ?? data['announcement'];
     if (rawNotice is Map) {
-      _systemMessage = (rawNotice['message'] ?? rawNotice['text'] ?? '').toString();
+      _systemMessage =
+          (rawNotice['message'] ?? rawNotice['text'] ?? '').toString();
       _systemMessageEnabled = rawNotice['enabled'] == true ||
           (_systemMessage.trim().isNotEmpty && rawNotice['enabled'] != false);
-      _systemMessageLevel = (rawNotice['level'] ?? rawNotice['type'] ?? 'info').toString();
+      _systemMessageLevel =
+          (rawNotice['level'] ?? rawNotice['type'] ?? 'info').toString();
     } else if (rawNotice is String && rawNotice.trim().isNotEmpty) {
       _systemMessage = rawNotice.trim();
       _systemMessageEnabled = true;
@@ -208,7 +232,9 @@ class HalaaUiRegistry extends ChangeNotifier {
 
   Future<void> refreshWalletBalance({String? authToken}) async {
     try {
-      final res = await _api.getWalletBalance(authToken: authToken ?? currentAccessToken);
+      final res = await _api.getWalletBalance(
+        authToken: authToken ?? currentAccessToken,
+      );
       final data = (res['data'] is Map<String, dynamic>)
           ? res['data'] as Map<String, dynamic>
           : res;
@@ -221,7 +247,9 @@ class HalaaUiRegistry extends ChangeNotifier {
 
   Future<void> refreshLevelState({String? authToken}) async {
     try {
-      final res = await _api.getLevelProgress(authToken: authToken ?? currentAccessToken);
+      final res = await _api.getLevelProgress(
+        authToken: authToken ?? currentAccessToken,
+      );
       final data = (res['data'] is Map<String, dynamic>)
           ? res['data'] as Map<String, dynamic>
           : res;
@@ -235,10 +263,14 @@ class HalaaUiRegistry extends ChangeNotifier {
 
   Future<void> refreshBadges({String? authToken}) async {
     try {
-      final res = await _api.getMyBadges(authToken: authToken ?? currentAccessToken);
+      final res =
+          await _api.getMyBadges(authToken: authToken ?? currentAccessToken);
       final list = res['badges'] ?? res['data'] ?? res['items'];
       if (list is List) {
-        _badges = list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+        _badges = list
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
         notifyListeners();
       }
     } catch (_) {}
