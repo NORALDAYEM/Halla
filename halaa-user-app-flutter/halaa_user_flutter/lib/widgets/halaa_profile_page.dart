@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../services/halaa_identity_service.dart';
 
@@ -173,7 +173,7 @@ class _HalaaProfilePageState extends State<HalaaProfilePage> {
                                 );
                                 if (!mounted) return;
                                 setState(() => _user = updated);
-                                Navigator.of(ctx).pop();
+                              if (ctx.mounted) {  Navigator.of(ctx).pop(); }
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text('تم شراء المعرّف المميز ${item.id} بنجاح'),
@@ -393,7 +393,7 @@ class _HalaaProfilePageState extends State<HalaaProfilePage> {
             children: [
               CircleAvatar(
                 radius: 22,
-                backgroundColor: color.withOpacity(0.16),
+                backgroundColor: color.withValues(alpha: 0.16),
                 child: Icon(icon, color: color, size: 22),
               ),
               const SizedBox(height: 6),
