@@ -1,8 +1,8 @@
 {
   "user_app": {
     "latest_version": "3.1.8",
-    "latest_build": 181,
-    "min_required_build": 181,
+    "latest_build": 182,
+    "min_required_build": 182,
     "force_update": false,
     "update_type": "minor",
     "remote_config_version": 2,
@@ -16,23 +16,23 @@
     "download_url": "https://noraldayem.github.io/Halla/mobile-update.html?app=user_app",
     "platforms": {
       "android": {
-        "latest_build": 181,
+        "latest_build": 182,
         "latest_version": "3.1.8",
-        "min_required_build": 181,
+        "min_required_build": 182,
         "force_update": false,
         "update_type": "minor",
         "title": "تحديث هلا للغرف الصوتية",
         "message": "تحديث جديد: الغرف الصوتية بالعربية، التحكم الكامل بالمايكات والمستويات من لوحة الإدارة، قاعدة بيانات المستخدمين المترابطة، وربط Gmail وFacebook",
-        "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.2.1-181/Halaa-Rooms-Android.apk",
-        "fresh_install_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.2.1-181/Halaa-App-Android.apk",
-        "rooms_download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.2.1-181/Halaa-Rooms-Android.apk"
+        "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.2.1-182/Halaa-Rooms-Android.apk",
+        "fresh_install_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.2.1-182/Halaa-App-Android.apk",
+        "rooms_download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.2.1-182/Halaa-Rooms-Android.apk"
       }
     }
   },
   "admin_app": {
     "latest_version": "3.1.3",
-    "latest_build": 181,
-    "min_required_build": 181,
+    "latest_build": 182,
+    "min_required_build": 182,
     "force_update": false,
     "update_type": "minor",
     "remote_config_version": 1,
@@ -43,6 +43,6 @@
     },
     "title": "تحديث جديد متوفر للوحة إدارة هلا",
     "message": "تحديث جديد للوحة الإدارة: تحسينات في التحكم الكامل بالمايكات والغرف الصوتية وقاعدة بيانات المستخدمين.",
-    "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.2.1-181/Halaa-Admin-Android.apk"
+    "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.2.1-182/Halaa-Admin-Android.apk"
   }
 }
