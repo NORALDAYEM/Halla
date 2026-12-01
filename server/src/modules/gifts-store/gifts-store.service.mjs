@@ -607,7 +607,7 @@ export class HallaGiftsStoreService {
       if (this.eventBus) {
         this.eventBus.publish({ type: 'effects.effect.purchased', sourceModule: 'gifts-store', idempotencyKey: idempotencyKey || txId, correlationId: txId, payload: {
           txId, userId, effectId: effect.id, code: effect.code, quantity: qty, totalPrice, currencyType: effect.currencyType,
-        } )};
+        }});
       }
 
       return { txId, userId, effectId: effect.id, quantity: qty, totalPrice, inventoryEntry };
