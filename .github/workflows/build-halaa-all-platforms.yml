@@ -102,21 +102,22 @@ jobs:
           signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1)
           aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)
           has_latest=0; gh release view latest >/dev/null 2>&1 && has_latest=1 && mkdir -p "$RUNNER_TEMP/previous"
+          pinned_sha=$(tr -d '[:space:]' < .github/android-release-cert.sha256 | tr '[:upper:]' '[:lower:]'); if [ -z "$pinned_sha" ]; then echo "::error::Missing .github/android-release-cert.sha256"; exit 1; fi
           for apk in Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk; do
-            if ! new_certs=$("$signer" verify --print-certs "signed_apks/$apk"); then echo "::warning::Aborting latest release update: $apk failed apksigner verification."; exit 0; fi
+            if ! new_certs=$("$signer" verify --print-certs "signed_apks/$apk"); then echo "::error::Aborting latest release update: $apk failed apksigner verification."; exit 1; fi
             new_sha=$(echo "$new_certs" | grep -m1 "SHA-256 digest:" | awk '{print $NF}')
-            if [ -z "$new_sha" ]; then echo "::warning::Aborting latest release update: missing SHA-256 certificate for $apk."; exit 0; fi
+            if [ -z "$new_sha" ]; then echo "::error::Aborting latest release update: missing SHA-256 certificate for $apk."; exit 1; fi
             if [ "$has_latest" -eq 1 ] && gh release download latest --pattern "$apk" --dir "$RUNNER_TEMP/previous" >/dev/null 2>&1 && [ -f "$RUNNER_TEMP/previous/$apk" ]; then
               old_sha=$("$signer" verify --print-certs "$RUNNER_TEMP/previous/$apk" | grep -m1 "SHA-256 digest:" | awk '{print $NF}')
-              if [ -z "$old_sha" ] || [ "$old_sha" != "$new_sha" ]; then echo "::warning::Aborting latest release update: $apk SHA-256 certificate mismatch (old='$old_sha', new='$new_sha')."; exit 0; fi
+              if [ -z "$old_sha" ] || [ "$old_sha" != "$new_sha" ]; then echo "::error::Aborting latest release update: $apk SHA-256 certificate mismatch (old='$old_sha', new='$new_sha')."; exit 1; fi
               old_badging=$("$aapt2" dump badging "$RUNNER_TEMP/previous/$apk")
               new_badging=$("$aapt2" dump badging "signed_apks/$apk")
               old_pkg=$(echo "$old_badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
               new_pkg=$(echo "$new_badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
-              if [ -z "$old_pkg" ] || [ -z "$new_pkg" ] || [ "$old_pkg" != "$new_pkg" ]; then echo "::warning::Aborting latest release update: $apk package name mismatch (old='$old_pkg', new='$new_pkg')."; exit 0; fi
+              if [ -z "$old_pkg" ] || [ -z "$new_pkg" ] || [ "$old_pkg" != "$new_pkg" ]; then echo "::error::Aborting latest release update: $apk package name mismatch (old='$old_pkg', new='$new_pkg')."; exit 1; fi
               old_vc=$(echo "$old_badging" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
               new_vc=$(echo "$new_badging" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
-              if [ -z "$old_vc" ] || [ -z "$new_vc" ] || ! [ "$new_vc" -gt "$old_vc" ]; then echo "::warning::Aborting latest release update: $apk versionCode ($new_vc) is not greater than previous ($old_vc)."; exit 0; fi
+              if [ -z "$old_vc" ] || [ -z "$new_vc" ] || ! [ "$new_vc" -gt "$old_vc" ]; then echo "::error::Aborting latest release update: $apk versionCode ($new_vc) is not greater than previous ($old_vc)."; exit 1; fi
               fi
               done
               gh release view latest >/dev/null 2>&1 || gh release create latest --title "Halaa Latest APKs" --notes "Automatic build release"
@@ -134,8 +135,8 @@ jobs:
           cp -r /tmp/halla-web-build/. halaa-web/
           cp -r /tmp/admin-web-build/. admin/
           BASE_VER=$(awk '/^version:/ {print $2; exit}' halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml | tr -d '\r' | cut -d'+' -f1)
-          RELEASE_TAG="android-${BASE_VER}-${{ github.run_number }}"
-          RELEASE_TAG="$RELEASE_TAG" RUN_NUM="${{ github.run_number }}" python3 -c 'import json,re,os; tag=os.environ["RELEASE_TAG"]; rn=int(os.environ["RUN_NUM"]); d=json.load(open("app_version.json","r",encoding="utf-8")); upd=lambda o: [o.__setitem__(k,re.sub(r"/releases/download/[^/]+/",f"/releases/download/{tag}/",o[k])) for k in ("download_url","fresh_install_url","rooms_download_url") if k in o and isinstance(o[k],str) and "/releases/download/" in o[k]]; [ (d[a].update({"latest_build":rn,"min_required_build":rn,"force_update":False}), upd(d[a]), (d[a].get("platforms",{}).get("android") and (d[a]["platforms"]["android"].update({"latest_build":rn,"min_required_build":rn,"force_update":False}), upd(d[a]["platforms"]["android"])))) for a in ("user_app","admin_app") if a in d ]; json.dump(d,open("app_version.json","w",encoding="utf-8"),ensure_ascii=False,indent=2)'
+          for apk in Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk; do curl -fsIL "https://github.com/${{ github.repository }}/releases/download/latest/$apk" >/dev/null || exit 1; done; RELEASE_TAG="latest"
+          RELEASE_TAG="$RELEASE_TAG" RUN_NUM="${{ github.run_number }}" python3 -c 'import json,re,os; tag=os.environ["RELEASE_TAG"]; rn=int(os.environ["RUN_NUM"]); d=json.load(open("app_version.json","r",encoding="utf-8")); upd=lambda o: [o.__setitem__(k,re.sub(r"/releases/download/[^/]+/",f"/releases/download/{tag}/",o[k])) for k in ("download_url","fresh_install_url","rooms_download_url") if k in o and isinstance(o[k],str) and "/releases/download/" in o[k]]; [ (d[a].update({"latest_build":rn}), upd(d[a]), (d[a].get("platforms",{}).get("android") and (d[a]["platforms"]["android"].update({"latest_build":rn}), upd(d[a]["platforms"]["android"])))) for a in ("user_app","admin_app") if a in d ]; json.dump(d,open("app_version.json","w",encoding="utf-8"),ensure_ascii=False,indent=2)'
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add halaa-web/ admin/ app_version.json
