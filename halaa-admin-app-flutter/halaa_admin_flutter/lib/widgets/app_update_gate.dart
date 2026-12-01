@@ -132,7 +132,7 @@ duration: Duration(seconds: 3),
           'https://github.com/NORALDAYEM/Halla/releases/latest';
 
       if (!_validDownload(downloadUrl, platform)) return;
-      final needsUpdate = latestBuild > widget.currentBuild;
+      final needsUpdate = latestBuild > installedBuild;
       if (!needsUpdate) return;
 
       
@@ -144,7 +144,7 @@ duration: Duration(seconds: 3),
         installedVersion: installed.version,
         build: latestBuild,
         downloadUrl: downloadUrl,
-        isMandatory: false,
+        isMandatory: (updateType == 'major') || forceUpdate || (minRequiredBuild > installedBuild),
       );
     } finally {
       _checking = false;
