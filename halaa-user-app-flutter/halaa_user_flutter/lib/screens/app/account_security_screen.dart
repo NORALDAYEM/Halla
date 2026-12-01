@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -414,7 +414,7 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
     final isDark = theme.brightness == Brightness.dark;
     final bgTop = isDark ? theme.scaffoldBackgroundColor : _fallbackDarkBg;
     final bgBottom = isDark
-        ? Color.alphaBlend(turquoise.withOpacity(0.14), bgTop)
+        ? Color.alphaBlend(turquoise.withValues(alpha: 0.14), bgTop)
         : const Color(0xFF0E262B);
 
     final dir = widget.isArabic ? TextDirection.rtl : TextDirection.ltr;
@@ -538,9 +538,9 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
-            color: Colors.white.withOpacity(0.07),
+            color: Colors.white.withValues(alpha: 0.07),
             border: Border.all(
-              color: turquoise.withOpacity(0.28),
+              color: turquoise.withValues(alpha: 0.28),
               width: 1.1,
             ),
           ),
@@ -574,10 +574,10 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: (verified ? turquoise : Colors.amber).withOpacity(0.18),
+        color: (verified ? turquoise : Colors.amber).withValues(alpha: 0.18),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
-          color: (verified ? turquoise : Colors.amber).withOpacity(0.5),
+          color: (verified ? turquoise : Colors.amber).withValues(alpha: 0.5),
         ),
       ),
       child: Text(
@@ -925,7 +925,7 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
               labelStyle: const TextStyle(color: Colors.white60),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: turquoise.withOpacity(0.35)),
+                borderSide: BorderSide(color: turquoise.withValues(alpha: 0.35)),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -957,7 +957,7 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
                 labelStyle: const TextStyle(color: Colors.white60),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: turquoise.withOpacity(0.35)),
+                  borderSide: BorderSide(color: turquoise.withValues(alpha: 0.35)),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -984,7 +984,7 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: turquoise.withOpacity(0.35)),
+                  borderSide: BorderSide(color: turquoise.withValues(alpha: 0.35)),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
