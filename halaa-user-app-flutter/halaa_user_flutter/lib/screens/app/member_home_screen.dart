@@ -102,23 +102,14 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
                           ),
                           IconButton(
                             tooltip: 'الجوائز',
-                            onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('🏆 قائمة الجوائز والمهام اليومية'),
-                                ),
-                              );
+                                                  onPressed: () { Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HalaaLevelsBadgesScreen()));
                             },
                             icon: const Text('🏆', style: TextStyle(fontSize: 18)),
                           ),
                           IconButton(
                             tooltip: 'الهدايا',
                             onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('🎁 متجر الهدايا والعملات'),
-                                ),
-                              );
+                                                   Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HalaaGiftsWalletScreen()));
                             },
                             icon: const Text('🎁', style: TextStyle(fontSize: 18)),
                           ),
@@ -253,49 +244,11 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
   }
 
   Widget _momentsTab() {
-    return ListView(
-      padding: const EdgeInsets.all(14),
-      children: [
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color.fromRGBO(10, 30, 38, 0.72),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: const ListTile(
-            leading: CircleAvatar(child: Icon(Icons.auto_awesome)),
-            title: Text('اللحظات والقصص', style: TextStyle(color: Colors.white)),
-            subtitle: Text(
-              'شارك صورك ولحظاتك مع أصدقائك في هلاا.',
-              style: TextStyle(color: Color(0xFF99F6E4)),
-            ),
-          ),
-        ),
-      ],
-    );
+   return HalaaMomentsTab(displayName: widget.displayName);
   }
 
   Widget _chatTab() {
-    return ListView(
-      padding: const EdgeInsets.all(14),
-      children: [
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color.fromRGBO(10, 30, 38, 0.72),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: const ListTile(
-            leading: CircleAvatar(child: Icon(Icons.chat_bubble_outline)),
-            title: Text('فريق هلاا', style: TextStyle(color: Colors.white)),
-            subtitle: Text(
-              'مرحباً بك في تطبيق هلاا بلغة Flutter!',
-              style: TextStyle(color: Color(0xFF99F6E4)),
-            ),
-          ),
-        ),
-      ],
-    );
+   return HalaaDirectChatTab(displayName: widget.displayName);
   }
 
   Widget _profileTab(HalaaThemePreset theme) {
