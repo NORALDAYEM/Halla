@@ -143,7 +143,7 @@ class _AppUpdateGateState extends State<AppUpdateGate>
       final downloadUrl = packageUrl?.trim() ?? '';
 
       if (!_validDownload(downloadUrl, platform)) return;
-      final needsUpdate = latestBuild > widget.currentBuild;
+      final needsUpdate = latestBuild > installedBuild;
            
       if (!needsUpdate) return;
       final rawTitle = (release['title'] as String?)?.trim();
