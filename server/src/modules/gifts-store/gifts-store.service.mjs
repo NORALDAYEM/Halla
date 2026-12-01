@@ -832,4 +832,4 @@ export class HallaGiftsStoreService {
     return this.rulesEngine.processTrigger(triggerEvent, context, options);
   }
 }
-.
+
