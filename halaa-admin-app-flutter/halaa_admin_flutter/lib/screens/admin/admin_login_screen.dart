@@ -1,6 +1,5 @@
 import 'dart:ui';
-import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/api/halaa_central_admin_api.dart';
 import 'package:flutter/material.dart';
 import '../../models/halaa_models.dart';
 import '../../widgets/halaa_popups.dart';
@@ -35,34 +34,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   bool _obscure = true;
   String? _error;
 
-static const _accountsPrefKey = 'halaa_admin_accounts_v1';
-static const _defaultAdminUser = 'ADMIN';
-static const _defaultAdminPass = '583192';
-  @override
-void initState() {
-super.initState();
-_loadOrInitAdminAccounts();
-}
-
-Future<List<Map<String, dynamic>>> _loadOrInitAdminAccounts() async {
-final prefs = await SharedPreferences.getInstance();
-final raw = prefs.getString(_accountsPrefKey);
-List<Map<String, dynamic>> accounts = [];
-if (raw != null && raw.trim().isNotEmpty) {
-try {
-final decoded = jsonDecode(raw);
-if (decoded is List) {
-accounts = decoded.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-}
-} catch (_) {}
-}
-final hasMain = accounts.any((a) => (a['username'] ?? '').toString().trim().toUpperCase() == _defaultAdminUser);
-if (!hasMain) {
-accounts.insert(0, {'username': _defaultAdminUser, 'password': _defaultAdminPass, 'role': 'super_admin'});
-await prefs.setString(_accountsPrefKey, jsonEncode(accounts));
-}
-return accounts;
-}
+final HalaaCentralAdminApi _adminApi = HalaaCentralAdminApi();
   
   @override
   void dispose() {
@@ -78,20 +50,7 @@ if (user.isEmpty || pass.isEmpty) {
 setState(() => _error = 'يرجى إدخال اسم المستخدم وكلمة المرور');
 return;
 }
-final accounts = await _loadOrInitAdminAccounts();
-final matched = accounts.where((acc) {
-final u = (acc['username'] ?? '').toString().trim();
-final p = (acc['password'] ?? '').toString();
-return u.toUpperCase() == user.toUpperCase() && p == pass;
-}).toList();
-if (matched.isEmpty) {
-if (!mounted) return;
-setState(() => _error = 'اسم المستخدم أو كلمة المرور غير صحيحة');
-return;
-}
-if (!mounted) return;
-setState(() => _error = null);
-widget.onAuthenticated((matched.first['username'] ?? user).toString());
+    try { await _adminApi.login(username: user, password: pass, totpCode: ''); if (!mounted) return; setState(() => _error = null); widget.onAuthenticated(user); } catch (e) { if (!mounted) return; setState(() => _error = e.toString().replaceFirst('Exception: ', '')); }
 }
 
   Widget _cardCircleOption({
