@@ -37,10 +37,19 @@ target 'Runner' do
 end
 
 post_install do |installer|
-  installer.pods_project.targets.each do |target|
+  ios_sdk_version = `xcrun --sdk iphoneos --show-sdk-version 2>/dev/null`.strip
+  needs_bluetooth_hfp_compat = !ios_sdk_version.empty? && Gem::Version.new(ios_sdk_version) < Gem::Version.new('26.0')
+installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
     target.build_configurations.each do |config|
       config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= ['$(inherited)', 'PERMISSION_MICROPHONE=1']
-    end
+        if needs_bluetooth_hfp_compat && target.name == 'zego_callkit_for_uikit'
+        defs = config.build_settings['GCC_PREPROCESSOR_DEFINITIONS']
+        defs = ['$(inherited)', defs] unless defs.is_a?(Array)
+        compat_def = 'AVAudioSessionCategoryOptionAllowBluetoothHFP=AVAudioSessionCategoryOptionAllowBluetooth'
+        defs << compat_def unless defs.include?(compat_def)
+        config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = defs
+      end
+end
   end
 end
