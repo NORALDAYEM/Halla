@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'halaa_room_api_service.dart';
 import 'halaa_room_popups_primary.dart';
 import 'halaa_room_theme_engine.dart';
@@ -98,7 +98,7 @@ class _GiftsSheetBodyState extends State<_GiftsSheetBody> {
                 final sel = _selected.contains(r.id);
                 return Padding(
                   padding: const EdgeInsets.only(left: 6),
-                  child: FilterChip(label: Text(r.name, style: TextStyle(color: sel ? Colors.white : t.textSecondary, fontSize: 11)), selected: sel, selectedColor: t.purplePrimary, backgroundColor: t.bgDark.withAlpha(120), onSelected: (v) => setState(() { if (v) _selected.add(r.id); else _selected.remove(r.id); })),
+                  child: FilterChip(label: Text(r.name, style: TextStyle(color: sel ? Colors.white : t.textSecondary, fontSize: 11)), selected: sel, selectedColor: t.purplePrimary, backgroundColor: t.bgDark.withAlpha(120), onSelected: (v) => setState(() { if (v) { _selected.add(r.id); } else { _selected.remove(r.id); } })),
                 );
               }),
             ],
@@ -316,9 +316,9 @@ Future<void> showHalaaAudioControlSheet({
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
           children: [
-            SwitchListTile(contentPadding: EdgeInsets.zero, title: Text('سماع صوت الغرفة', style: TextStyle(color: theme.textPrimary)), value: !rm, activeColor: theme.speaking, onChanged: (v) { setLocal(() => rm = !v); onToggleRoomAudio(!v); }),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: Text('سماع صوت الغرفة', style: TextStyle(color: theme.textPrimary)), value: !rm, activeThumbColor: theme.speaking, onChanged: (v) { setLocal(() => rm = !v); onToggleRoomAudio(!v); }),
             Row(children: [Icon(Icons.volume_up_rounded, color: theme.purpleGlow, size: 20), Expanded(child: Slider(value: rv, activeColor: theme.purpleGlow, onChanged: (v) { setLocal(() => rv = v); onRoomVolumeChanged(v); }))]),
-            if (isOnMic) SwitchListTile(contentPadding: EdgeInsets.zero, title: Text('تشغيل الميكروفون الشخصي', style: TextStyle(color: theme.textPrimary)), value: !sm, activeColor: theme.speaking, onChanged: (_) { setLocal(() => sm = !sm); onToggleSelfMic(); }),
+            if (isOnMic) SwitchListTile(contentPadding: EdgeInsets.zero, title: Text('تشغيل الميكروفون الشخصي', style: TextStyle(color: theme.textPrimary)), value: !sm, activeThumbColor: theme.speaking, onChanged: (_) { setLocal(() => sm = !sm); onToggleSelfMic(); }),
             const SizedBox(height: 6),
             Text('مخرج الصوت المتاح', style: TextStyle(color: theme.textSecondary, fontSize: 12)),
             const SizedBox(height: 6),
