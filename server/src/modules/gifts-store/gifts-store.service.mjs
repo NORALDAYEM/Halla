@@ -100,8 +100,8 @@ export class HallaGiftsStoreService {
     this._grantInventoryItem(recipientId, giftId, qty);
     const txId = crypto.randomUUID();
     if (this.eventBus) {
-      this.eventBus.publish(HALLA_DOMAIN_EVENTS.GIFT_SENT, {
-        txId, senderId, recipientId, roomId, giftId, quantity: qty, totalPrice,
+      this.eventBus.publish({ type: HALLA_DOMAIN_EVENTS.GIFT_SENT, sourceModule: 'gifts-store', idempotencyKey: idempotencyKey || txId, correlationId: txId, payload: {
+        txId, senderId, recipientId, roomId, giftId, quantity: qty, totalPrice }
       });
     }
     return { txId, senderId, recipientId, roomId, giftId, quantity: qty, totalPrice, totalCost: totalPrice };
@@ -605,9 +605,9 @@ export class HallaGiftsStoreService {
 
       const txId = crypto.randomUUID();
       if (this.eventBus) {
-        this.eventBus.publish('effects.effect.purchased', {
+        this.eventBus.publish({ type: 'effects.effect.purchased', sourceModule: 'gifts-store', idempotencyKey: idempotencyKey || txId, correlationId: txId, payload: {
           txId, userId, effectId: effect.id, code: effect.code, quantity: qty, totalPrice, currencyType: effect.currencyType,
-        });
+        })};
       }
 
       return { txId, userId, effectId: effect.id, quantity: qty, totalPrice, inventoryEntry };
@@ -686,9 +686,9 @@ export class HallaGiftsStoreService {
 
       const txId = crypto.randomUUID();
       if (this.eventBus) {
-        this.eventBus.publish('effects.effect.sent', {
+        this.eventBus.publish({ type: 'effects.effect.sent', sourceModule: 'gifts-store', idempotencyKey: idempotencyKey || txId, correlationId: txId, payload: {
           txId, senderId, receiverId, roomId, effectId: effect.id, code: effect.code, quantity: qty, totalPrice, paidFromInventory,
-        });
+        }});
       }
 
       return { txId, senderId, receiverId, roomId, effectId: effect.id, quantity: qty, totalPrice, paidFromInventory, receiverEntry };
@@ -727,8 +727,8 @@ export class HallaGiftsStoreService {
     stats.updatedAt = new Date().toISOString();
 
     if (this.eventBus) {
-      this.eventBus.publish('effects.effect.activated', {
-        userId, effectId: effect.id, slot: entry.equippedSlot, active: entry.isEquipped, roomId,
+      const txId = crypto.randomUUID(); this.eventBus.publish({ type: 'effects.effect.activated', sourceModule: 'gifts-store', idempotencyKey: txId, correlationId: txId, payload: {
+        userId, effectId: effect.id, slot: entry.equippedSlot, active: entry.isEquipped, roomId }
       });
     }
 
@@ -774,7 +774,7 @@ export class HallaGiftsStoreService {
       dispatchedAt: new Date().toISOString(),
     };
     if (this.eventBus) {
-      this.eventBus.publish('effects.effect.test_dispatch', receipt);
+      this.eventBus.publish({ type: 'effects.effect.test_dispatch', sourceModule: 'gifts-store', payload: receipt, idempotencyKey: dispatchId, correlationId: dispatchId });
     }
     return receipt;
   }
