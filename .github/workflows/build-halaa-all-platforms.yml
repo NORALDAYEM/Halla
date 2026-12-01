@@ -35,6 +35,17 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Run Server Tests
+        run: |
+          cd server
+          if [ -f package-lock.json ]; then npm ci; elif [ -f package.json ] && grep -q '"dependencies"' package.json; then npm install; fi
+          npm test
+
+      - name: Analyze Flutter Apps
+        run: |
+          (cd halaa-user-app-flutter/halaa_user_flutter && flutter pub get && flutter analyze)
+          (cd halaa-admin-app-flutter/halaa_admin_flutter && flutter pub get && flutter analyze)
+
       - name: Build Halaa User App (Web + Android APK)
         working-directory: halaa-user-app-flutter/halaa_user_flutter
         run: |
@@ -45,6 +56,8 @@ jobs:
           flutter build web --release --base-href "/Halla/halaa-web/" --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
           flutter build apk --release --build-number=${{ github.run_number }} --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk ../../Halaa-App-Android.apk
+          ORG_GRADLE_PROJECT_halaaRoomsSideBySide=true flutter build apk --release --build-number=${{ github.run_number }} --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
+          cp build/app/outputs/flutter-apk/app-release.apk ../../Halaa-Rooms-Android.apk
 
       - name: Build Halaa Admin App (Web + Android APK)
         working-directory: halaa-admin-app-flutter/halaa_admin_flutter
@@ -73,7 +86,6 @@ jobs:
         run: |
           mkdir -p unsigned_apks signed_apks
           cp Halaa-App-Android.apk unsigned_apks/Halaa-App-Android.apk
-          [ -f Halaa-Rooms-Android.apk ] || cp Halaa-App-Android.apk Halaa-Rooms-Android.apk
           cp Halaa-Rooms-Android.apk unsigned_apks/Halaa-Rooms-Android.apk
           cp Halaa-Admin-Android.apk unsigned_apks/Halaa-Admin-Android.apk
           python3 .github/scripts/android_signer.py sign --fingerprint "$(cat .github/android-release-cert.sha256)" --source unsigned_apks --destination signed_apks --apks Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk
@@ -81,69 +93,251 @@ jobs:
           cp signed_apks/Halaa-Rooms-Android.apk Halaa-Rooms-Android.apk
           cp signed_apks/Halaa-Admin-Android.apk Halaa-Admin-Android.apk
 
-      - name: Upload Android APK Installers (App & Admin)
+      - name: Verify APKs Before Publishing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1)
+          aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n1)
+          expected_sha=$(cat .github/android-release-cert.sha256 | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          [ -n "$expected_sha" ] || { echo "Missing .github/android-release-cert.sha256"; exit 1; }
+
+          has_latest=0
+          if gh release view latest >/dev/null 2>&1; then
+            has_latest=1
+            mkdir -p "$RUNNER_TEMP/previous"
+          fi
+
+          verify_apk() {
+            local apk="$1"
+            local expected_pkg="$2"
+
+            [ -f "$apk" ] || { echo "Missing APK: $apk"; exit 1; }
+            local new_sha
+            new_sha=$("$signer" verify --print-certs "$apk" | grep -m1 "Signer #1 certificate SHA-256 digest:" | awk '{print $NF}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+            if [ "$new_sha" != "$expected_sha" ]; then
+              echo "Certificate mismatch for $apk: got=$new_sha expected=$expected_sha"
+              exit 1
+            fi
+
+            local new_badging new_pkg new_vc
+            new_badging=$("$aapt2" dump badging "$apk" | head -n 1)
+            new_pkg=$(echo "$new_badging" | sed -n "s/.*name='\([^']*\)'.*/\1/p")
+            new_vc=$(echo "$new_badging" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")
+            if [ "$new_pkg" != "$expected_pkg" ]; then
+              echo "Package name mismatch for $apk: got=$new_pkg expected=$expected_pkg"
+              exit 1
+            fi
+
+            if [ "$has_latest" -eq 1 ]; then
+              gh release download latest --pattern "$apk" --dir "$RUNNER_TEMP/previous" --clobber || { echo "Failed to download $apk from latest release"; exit 1; }
+              local old_apk="$RUNNER_TEMP/previous/$apk"
+              [ -f "$old_apk" ] || { echo "Downloaded $apk not found at $old_apk"; exit 1; }
+              local old_sha old_badging old_pkg old_vc
+              old_sha=$("$signer" verify --print-certs "$old_apk" | grep -m1 "Signer #1 certificate SHA-256 digest:" | awk '{print $NF}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+              old_badging=$("$aapt2" dump badging "$old_apk" | head -n 1)
+              old_pkg=$(echo "$old_badging" | sed -n "s/.*name='\([^']*\)'.*/\1/p")
+              old_vc=$(echo "$old_badging" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")
+
+              if [ "$new_sha" != "$old_sha" ]; then
+                echo "SHA mismatch vs latest for $apk: new=$new_sha old=$old_sha"
+                exit 1
+              fi
+              if [ "$new_vc" -le "$old_vc" ]; then
+                echo "versionCode must increase for $apk: new=$new_vc old=$old_vc"
+                exit 1
+              fi
+              if [ "$old_pkg" != "$new_pkg" ]; then
+                if [ "$apk" = "Halaa-Rooms-Android.apk" ] && [ "$old_pkg" = "com.halla.halaa_user_app" ] && [ "$new_pkg" = "com.halla.halaa_user_app.rooms" ]; then
+                  echo "Allowing one-time package migration for Halaa-Rooms-Android.apk ($old_pkg -> $new_pkg)"
+                else
+                  echo "Package mismatch vs latest for $apk: new=$new_pkg old=$old_pkg"
+                  exit 1
+                fi
+              fi
+            fi
+            echo "Verified $apk (pkg=$new_pkg, vc=$new_vc, sha=$new_sha)"
+          }
+
+          verify_apk "Halaa-App-Android.apk" "com.halla.halaa_user_app"
+          verify_apk "Halaa-Rooms-Android.apk" "com.halla.halaa_user_app.rooms"
+          verify_apk "Halaa-Admin-Android.apk" "com.halla.halaa_admin_app"
+
+      - name: Prepare Web Builds
+        run: |
+          mkdir -p web_builds/halaa-web web_builds/admin
+          cp -r halaa-user-app-flutter/halaa_user_flutter/build/web/* web_builds/halaa-web/
+          cp -r halaa-admin-app-flutter/halaa_admin_flutter/build/web/* web_builds/admin/
+
+      - name: Upload Signed APKs Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Halaa-Android-APKs
+          name: halaa-signed-apks
           path: |
             Halaa-App-Android.apk
+            Halaa-Rooms-Android.apk
             Halaa-Admin-Android.apk
 
-      - name: Publish Public APK Release (latest)
+      - name: Upload Web Builds Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: halaa-web-builds
+          path: web_builds
+
+  verify-android-upgrade:
+    needs: build-web-and-android
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Signed APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: halaa-signed-apks
+          path: new_apks
+
+      - name: Download Previous Latest APKs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p prev_apks
+          if gh release view latest >/dev/null 2>&1; then
+            for apk in Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk; do
+              gh release download latest --pattern "$apk" --dir prev_apks --clobber || { echo "Failed to download $apk from latest"; exit 1; }
+            done
+          fi
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Verify Android Upgrade and Launch on Emulator
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -e
+            adb wait-for-device
+            verify_upgrade() {
+              local apk="$1"
+              local pkg="$2"
+              local old_apk="prev_apks/$apk"
+              local new_apk="new_apks/$apk"
+
+              if [ -f "$old_apk" ]; then
+                echo "Installing previous $apk..."
+                adb install -g "$old_apk"
+                echo "Upgrading $apk without uninstalling..."
+                adb install -r -g "$new_apk"
+              else
+                echo "No previous $apk found in latest; installing new $apk..."
+                adb install -g "$new_apk"
+              fi
+
+              echo "Launching $pkg..."
+              adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+              sleep 5
+              local pid
+              pid=$(adb shell pidof "$pkg" | tr -d '\r')
+              echo "Process PID for $pkg: $pid"
+              if [ -z "$pid" ]; then
+                echo "ERROR: $pkg failed to stay running after launch"
+                exit 1
+              fi
+              adb shell am force-stop "$pkg"
+            }
+
+            verify_upgrade "Halaa-App-Android.apk" "com.halla.halaa_user_app"
+            verify_upgrade "Halaa-Rooms-Android.apk" "com.halla.halaa_user_app.rooms"
+            verify_upgrade "Halaa-Admin-Android.apk" "com.halla.halaa_admin_app"
+
+  publish-release-and-web:
+    needs: [build-web-and-android, verify-android-upgrade]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Signed APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: halaa-signed-apks
+          path: .
+
+      - name: Download Web Builds
+        uses: actions/download-artifact@v4
+        with:
+          name: halaa-web-builds
+          path: web_builds
+
+      - name: Publish Public APK Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           BASE_VER=$(awk '/^version:/ {print $2; exit}' halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml | tr -d '\r' | cut -d'+' -f1)
           RELEASE_TAG="android-${BASE_VER}-${{ github.run_number }}"
-          [ -f Halaa-Rooms-Android.apk ] || cp Halaa-App-Android.apk Halaa-Rooms-Android.apk
-          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --title "Halaa ${RELEASE_TAG}" --notes "Automatic build release"
-          # Keep alre
-          gh release upload "$RELEASE_TAG" Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk --clobber
-          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1)
-          aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)
-          has_latest=0; gh release view latest >/dev/null 2>&1 && has_latest=1 && mkdir -p "$RUNNER_TEMP/previous"
-          pinned_sha=$(tr -d '[:space:]' < .github/android-release-cert.sha256 | tr '[:upper:]' '[:lower:]'); if [ -z "$pinned_sha" ]; then echo "::error::Missing .github/android-release-cert.sha256"; exit 1; fi
-          for apk in Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk; do
-            if ! new_certs=$("$signer" verify --print-certs "signed_apks/$apk"); then echo "::error::Aborting latest release update: $apk failed apksigner verification."; exit 1; fi
-            new_sha=$(echo "$new_certs" | grep -m1 "SHA-256 digest:" | awk '{print $NF}')
-            if [ -z "$new_sha" ]; then echo "::error::Aborting latest release update: missing SHA-256 certificate for $apk."; exit 1; fi
-            if [ "$has_latest" -eq 1 ] && gh release download latest --pattern "$apk" --dir "$RUNNER_TEMP/previous" >/dev/null 2>&1 && [ -f "$RUNNER_TEMP/previous/$apk" ]; then
-              old_sha=$("$signer" verify --print-certs "$RUNNER_TEMP/previous/$apk" | grep -m1 "SHA-256 digest:" | awk '{print $NF}')
-              if [ -z "$old_sha" ] || [ "$old_sha" != "$new_sha" ]; then echo "::error::Aborting latest release update: $apk SHA-256 certificate mismatch (old='$old_sha', new='$new_sha')."; exit 1; fi
-              old_badging=$("$aapt2" dump badging "$RUNNER_TEMP/previous/$apk")
-              new_badging=$("$aapt2" dump badging "signed_apks/$apk")
-              old_pkg=$(echo "$old_badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
-              new_pkg=$(echo "$new_badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
-              if [ -z "$old_pkg" ] || [ -z "$new_pkg" ] || [ "$old_pkg" != "$new_pkg" ]; then echo "::error::Aborting latest release update: $apk package name mismatch (old='$old_pkg', new='$new_pkg')."; exit 1; fi
-              old_vc=$(echo "$old_badging" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
-              new_vc=$(echo "$new_badging" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
-              if [ -z "$old_vc" ] || [ -z "$new_vc" ] || ! [ "$new_vc" -gt "$old_vc" ]; then echo "::error::Aborting latest release update: $apk versionCode ($new_vc) is not greater than previous ($old_vc)."; exit 1; fi
-              fi
-              done
-              gh release view latest >/dev/null 2>&1 || gh release create latest --title "Halaa Latest APKs" --notes "Automatic build release"
-              gh release upload latest Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk --clobber
-      - name: Deploy Separate Web Builds to halaa-web/ and admin/
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          for tag in "$RELEASE_TAG" "latest"; do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk --clobber
+            else
+              gh release create "$tag" Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk --title "Halaa Android ${BASE_VER} (Build ${{ github.run_number }})" --notes "Signed Android APKs for Halaa User, Rooms, and Admin"
+            fi
+          done
+
+      - name: Verify Release URLs & Update app_version.json & Deploy Web
         run: |
-          rm -rf /tmp/halla-web-build /tmp/admin-web-build
-          mkdir -p /tmp/halla-web-build /tmp/admin-web-build
-          cp -r halaa-user-app-flutter/halaa_user_flutter/build/web/. /tmp/halla-web-build/
-          cp -r halaa-admin-app-flutter/halaa_admin_flutter/build/web/. /tmp/admin-web-build/
-          git fetch origin main
-          git reset --hard origin/main
-          rm -rf halaa-web/* admin/*
+          for apk in Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk; do
+            curl -fsIL "https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/$apk" >/dev/null || exit 1
+            curl -fsIL "https://github.com/${{ github.repository }}/releases/download/latest/$apk" >/dev/null || exit 1
+          done
+
+          USER_VER=$(awk '/^version:/ {print $2; exit}' halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml | tr -d '\r' | cut -d'+' -f1)
+          ADMIN_VER=$(awk '/^version:/ {print $2; exit}' halaa-admin-app-flutter/halaa_admin_flutter/pubspec.yaml | tr -d '\r' | cut -d'+' -f1)
+          GITHUB_REPO="${{ github.repository }}" RUN_NUM="${{ github.run_number }}" USER_VER="$USER_VER" ADMIN_VER="$ADMIN_VER" python3 -c '
+          import json, os
+          rn = int(os.environ["RUN_NUM"])
+          repo = os.environ["GITHUB_REPO"]
+          vers = {"user_app": os.environ["USER_VER"], "admin_app": os.environ["ADMIN_VER"]}
+          d = json.load(open("app_version.json", encoding="utf-8"))
+          def upd(o):
+              for k in ("download_url", "apk_url", "rooms_apk_url"):
+                  if isinstance(o.get(k), str) and "/releases/download/" in o[k]:
+                      o[k] = f"https://github.com/{repo}/releases/download/latest/" + o[k].rsplit("/", 1)[-1]
+          for a in ("user_app", "admin_app"):
+              if a in d:
+                  v = vers[a]
+                  d[a].update({"latest_build": rn, "latest_version": v})
+                  upd(d[a])
+                  and_plat = d[a].get("platforms", {}).get("android")
+                  if and_plat:
+                      and_plat.update({"latest_build": rn, "latest_version": v})
+                      upd(and_plat)
+          open("app_version.json", "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, indent=2) + "\n")
+          '
+
           mkdir -p halaa-web admin
-          cp -r /tmp/halla-web-build/. halaa-web/
-          cp -r /tmp/admin-web-build/. admin/
-          BASE_VER=$(awk '/^version:/ {print $2; exit}' halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml | tr -d '\r' | cut -d'+' -f1)
-          for apk in Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk; do curl -fsIL "https://github.com/${{ github.repository }}/releases/download/latest/$apk" >/dev/null || exit 1; done; RELEASE_TAG="latest"
-          RELEASE_TAG="$RELEASE_TAG" RUN_NUM="${{ github.run_number }}" python3 -c 'import json,re,os; tag=os.environ["RELEASE_TAG"]; rn=int(os.environ["RUN_NUM"]); d=json.load(open("app_version.json","r",encoding="utf-8")); upd=lambda o: [o.__setitem__(k,re.sub(r"/releases/download/[^/]+/",f"/releases/download/{tag}/",o[k])) for k in ("download_url","fresh_install_url","rooms_download_url") if k in o and isinstance(o[k],str) and "/releases/download/" in o[k]]; [ (d[a].update({"latest_build":rn}), upd(d[a]), (d[a].get("platforms",{}).get("android") and (d[a]["platforms"]["android"].update({"latest_build":rn}), upd(d[a]["platforms"]["android"])))) for a in ("user_app","admin_app") if a in d ]; json.dump(d,open("app_version.json","w",encoding="utf-8"),ensure_ascii=False,indent=2)'
+          rm -rf halaa-web/* admin/*
+          cp -r web_builds/halaa-web/* halaa-web/
+          cp -r web_builds/admin/* admin/
+
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add halaa-web/ admin/ app_version.json
+          git add halaa-web admin app_version.json
           if ! git diff --cached --quiet; then
-            git commit -m "Deploy separate Halaa User & Admin Flutter Web apps"
-            git pull --rebase -X theirs origin main || true
-            git push origin main
+            git commit -m "Deploy web builds and update app_version.json (Build ${{ github.run_number }})"
+            git push origin HEAD:main
           fi
 
   build-iphone-ipa:
@@ -159,18 +353,18 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Build Halaa User App (iPhone unsigned IPA)
+      - name: Build Halaa User iPhone IPA (Unsigned for Sideloading)
         working-directory: halaa-user-app-flutter/halaa_user_flutter
         run: |
           flutter create --platforms=ios --org com.halla --project-name halaa_user_app .
           flutter pub get
-          flutter build ios --release --no-codesign
+          flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
           mkdir -p Payload
-          cp -r build/ios/iphoneos/Runner.app Payload/
-          zip -r ../../Halaa-App-iPhone-unsigned.ipa Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -r ../../Halaa-App-iPhone.ipa Payload
           rm -rf Payload
 
-      - name: Build Halaa Admin App (iPhone unsigned IPA)
+      - name: Build Halaa Admin iPhone IPA (Unsigned for Sideloading)
         working-directory: halaa-admin-app-flutter/halaa_admin_flutter
         env:
           HALAA_ADMIN_USER: ${{ secrets.HALAA_ADMIN_USER }}
@@ -178,16 +372,16 @@ jobs:
         run: |
           flutter create --platforms=ios --org com.halla --project-name halaa_admin_app .
           flutter pub get
-          flutter build ios --release --no-codesign --dart-define=HALAA_ADMIN_USER="${HALAA_ADMIN_USER}" --dart-define=HALAA_ADMIN_PASS="${HALAA_ADMIN_PASS}"
+          flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
           mkdir -p Payload
-          cp -r build/ios/iphoneos/Runner.app Payload/
-          zip -r ../../Halaa-Admin-iPhone-unsigned.ipa Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -r ../../Halaa-Admin-iPhone.ipa Payload
           rm -rf Payload
 
-      - name: Upload iPhone IPA Installers (App & Admin)
+      - name: Upload iPhone IPAs
         uses: actions/upload-artifact@v4
         with:
-          name: Halaa-iPhone-IPAs
+          name: halaa-iphone-ipas
           path: |
-            Halaa-App-iPhone-unsigned.ipa
-            Halaa-Admin-iPhone-unsigned.ipa
+            Halaa-App-iPhone.ipa
+            Halaa-Admin-iPhone.ipa
