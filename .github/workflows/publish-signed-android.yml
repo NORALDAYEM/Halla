@@ -6,9 +6,6 @@ on:
         description: Successful Android voice installer workflow run for this app source
         required: true
         type: string
-  push:
-    branches: [release/android-rooms-3.1.6]
-    paths: ['.github/workflows/publish-signed-android.yml']
 permissions:
   contents: read
   actions: read
@@ -149,4 +146,4 @@ jobs:
       TAG: ${{ needs.sign.outputs.tag }}
     steps:
       - name: Mark the tested public release as current
-        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest=false
