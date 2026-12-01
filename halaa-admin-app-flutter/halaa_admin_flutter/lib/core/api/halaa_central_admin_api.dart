@@ -174,8 +174,18 @@ return _get(p.isEmpty ? '/api/users' : '/api/users?${p.join('&')}');
   Future<Map<String, dynamic>> revokeBadgeFromUser({required String userId, required String badgeCode, String? revokedBy}) => _send('POST', '/admin/badges/revoke', {'user_id': userId, 'badge_code': badgeCode, if (revokedBy != null) 'revoked_by': revokedBy});
   Future<Map<String, dynamic>> upsertLevelRule(Map<String, dynamic> rule) => _send('POST', '/admin/levels', rule);
   Future<Map<String, dynamic>> getUnifiedAuditLogs({int limit = 50}) => _get('/admin/audit-logs?limit=$limit'); Future<Map<String, dynamic>> getRbacCatalog() => _get('/admin/rbac/catalog'); Future<Map<String, dynamic>> listRbacRoles() => _get('/admin/rbac/roles'); Future<Map<String, dynamic>> saveRbacRole(Map<String, dynamic> role) => _send('POST', '/admin/rbac/roles', role); Future<Map<String, dynamic>> cloneRbacRole(Map<String, dynamic> body) => _send('POST', '/admin/rbac/roles/clone', body); Future<Map<String, dynamic>> compareRbacRoles(String roleA, String roleB) => _get('/admin/rbac/roles/compare?roleA=${Uri.encodeQueryComponent(roleA)}&roleB=${Uri.encodeQueryComponent(roleB)}'); Future<Map<String, dynamic>> deleteRbacRole(String roleCode) => _send('DELETE', '/admin/rbac/roles/${Uri.encodeComponent(roleCode)}', {}); Future<Map<String, dynamic>> assignRbacScope(Map<String, dynamic> scope) => _send('POST', '/admin/rbac/scopes', scope); Future<Map<String, dynamic>> listFeatureFlags() => _get('/admin/feature-flags'); Future<Map<String, dynamic>> setFeatureFlag({required String flagKey, required bool enabled, required String reason}) => _send('POST', '/admin/feature-flags', {'flagKey': flagKey, 'enabled': enabled, 'reason': reason});
-  Future<Map<String, dynamic>> _get(String path) async {
-    final res = await http.get(_secureUri(path), headers: _headers());
+ static const Duration _requestTimeout = Duration(seconds: 20);
+ Future<bool> _tryRefreshToken() async {
+   final refreshToken = _refreshToken;
+   if (refreshToken == null || refreshToken.isEmpty) return false;
+   try {
+      final res = await http.post(_secureUri('/api/v1/auth/admin/refresh'), headers: const {'Content-Type': 'application/json'}, body: jsonEncode({'refreshToken': refreshToken})).timeout(_requestTimeout);
+     if (res.statusCode >= 400) return false; final body = jsonDecode(res.body) as Map<String, dynamic>; final nextAccess = body['accessToken']?.toString(); if (body['ok'] != true || nextAccess == null || nextAccess.isEmpty) return false; _accessToken = nextAccess; final nextRefresh = body['refreshToken']?.toString(); if (nextRefresh != null && nextRefresh.isNotEmpty) _refreshToken = nextRefresh; return true; } catch (_) { return false; } }
+  Future<Map<String, dynamic>> _get(String path, {bool retried = false}) async {
+    final res = await http.get(_secureUri(path), headers: _headers()).timeout(_requestTimeout);
+      if (res.statusCode == 401 && !retried && await _tryRefreshToken()) {
+        return _get(path, retried: true);
+      }  
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode >= 400 || body['ok'] != true) {
       throw Exception(body['error'] ?? 'HTTP ${res.statusCode}');
@@ -186,13 +196,17 @@ return _get(p.isEmpty ? '/api/users' : '/api/users?${p.join('&')}');
   Future<Map<String, dynamic>> _send(
     String method,
     String path,
-    Map<String, dynamic> payload,
-  ) async {
+    Map<String, dynamic> payload, {
+      bool retried = false,
+    }) async {
     final req = http.Request(method, _secureUri(path));
     req.headers.addAll(_headers());
     req.body = jsonEncode(payload);
-    final streamed = await req.send();
-    final res = await http.Response.fromStream(streamed);
+    final streamed = await req.send().timeout(_requestTimeout);
+    final res = await http.Response.fromStream(streamed).timeout(_requestTimeout);
+    if (res.statusCode == 401 && !retried && await _tryRefreshToken()) {
+      return _send(method, path, payload, retried: true);
+    }
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode >= 400 || body['ok'] != true) {
       throw Exception(body['error'] ?? 'HTTP ${res.statusCode}');

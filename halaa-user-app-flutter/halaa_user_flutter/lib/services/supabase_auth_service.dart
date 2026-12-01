@@ -100,11 +100,17 @@ class SupabaseAuthService {
   Future<String?> linkWithGoogle() async {
     try {
       ensureAuthSyncListener();
-      final opened = await auth.signInWithOAuth(
-        OAuthProvider.google,
-        redirectTo: redirect,
-        queryParams: const {'prompt': 'select_account'},
-      );
+      final opened = auth.currentSession != null
+          ? await auth.linkIdentity(
+              OAuthProvider.google,
+              redirectTo: redirect,
+              queryParams: const {'prompt': 'select_account'},
+            )
+          : await auth.signInWithOAuth(
+              OAuthProvider.google,
+              redirectTo: redirect,
+              queryParams: const {'prompt': 'select_account'},
+            );
       return opened ? null : 'تعذر فتح نافذة اختيار حسابات Gmail.';
     } catch (e) {
       return 'فشل الربط المباشر بحساب Gmail: $e';
@@ -114,10 +120,15 @@ class SupabaseAuthService {
   Future<String?> linkWithFacebook() async {
     try {
       ensureAuthSyncListener();
-      final opened = await auth.signInWithOAuth(
-        OAuthProvider.facebook,
-        redirectTo: redirect,
-      );
+      final opened = auth.currentSession != null
+          ? await auth.linkIdentity(
+              OAuthProvider.facebook,
+              redirectTo: redirect,
+            )
+          : await auth.signInWithOAuth(
+              OAuthProvider.facebook,
+              redirectTo: redirect,
+            );
       return opened ? null : 'تعذر فتح صفحة الربط بحساب Facebook.';
     } catch (e) {
       return 'فشل الربط المباشر بصفحة Facebook: $e';
@@ -190,6 +201,7 @@ class SupabaseAuthService {
       'last_login_at': DateTime.now().toUtc().toIso8601String(),
     };
     final token = auth.currentSession?.accessToken;
+      if (token == null || token.trim().isEmpty) return null;
     final headers = <String, String>{
       'Content-Type': 'application/json',
       if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
@@ -205,5 +217,6 @@ class SupabaseAuthService {
     if (response.body.trim().isEmpty) return <String, dynamic>{};
     final decoded = jsonDecode(response.body);
     return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
-  } catch (_) { return null; } }
+  } catch (e) {
+      debugPrint('syncCurrentUserToServer error: $e'); return null; } }
 }
