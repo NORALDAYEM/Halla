@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:ui';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Color halaaHexColor(String? hex, Color fallback) {
@@ -161,16 +161,16 @@ class HalaaRoomThemeConfig {
     'previewUrl': previewUrl,
     'backgroundUrl': backgroundUrl,
     'colors': {
-      'bgDark': '#${bgDark.value.toRadixString(16).substring(2)}',
-      'purpleDark': '#${purpleDark.value.toRadixString(16).substring(2)}',
-      'purplePrimary': '#${purplePrimary.value.toRadixString(16).substring(2)}',
-      'purpleGlow': '#${purpleGlow.value.toRadixString(16).substring(2)}',
-      'pinkGlow': '#${pinkGlow.value.toRadixString(16).substring(2)}',
-      'gold': '#${gold.value.toRadixString(16).substring(2)}',
-      'textPrimary': '#${textPrimary.value.toRadixString(16).substring(2)}',
-      'textSecondary': '#${textSecondary.value.toRadixString(16).substring(2)}',
-      'speaking': '#${speaking.value.toRadixString(16).substring(2)}',
-      'muted': '#${muted.value.toRadixString(16).substring(2)}',
+      'bgDark': '#${bgDark.toARGB32().toRadixString(16).substring(2)}',
+      'purpleDark': '#${purpleDark.toARGB32().toRadixString(16).substring(2)}',
+      'purplePrimary': '#${purplePrimary.toARGB32().toRadixString(16).substring(2)}',
+      'purpleGlow': '#${purpleGlow.toARGB32().toRadixString(16).substring(2)}',
+      'pinkGlow': '#${pinkGlow.toARGB32().toRadixString(16).substring(2)}',
+      'gold': '#${gold.toARGB32().toRadixString(16).substring(2)}',
+      'textPrimary': '#${textPrimary.toARGB32().toRadixString(16).substring(2)}',
+      'textSecondary': '#${textSecondary.toARGB32().toRadixString(16).substring(2)}',
+      'speaking': '#${speaking.toARGB32().toRadixString(16).substring(2)}',
+      'muted': '#${muted.toARGB32().toRadixString(16).substring(2)}',
     },
     'glass': {
       'opacity': glassOpacity,
