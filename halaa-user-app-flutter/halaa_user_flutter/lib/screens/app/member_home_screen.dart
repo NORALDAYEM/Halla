@@ -2,7 +2,7 @@ import 'dart:ui';
 import '../rooms/halaa_live_room_screen.dart';
 import '../../services/supabase_auth_service.dart';
 import 'package:flutter/material.dart';
-import '../../core/ui_registry/halaa_ui_registry.dart';
+
 import '../../models/halaa_models.dart';
 import '../../theme/halaa_themes.dart';
 import '../../widgets/welcome_gallery_bg.dart';

@@ -67,7 +67,7 @@ class SupabaseAuthService {
               data.event == AuthChangeEvent.initialSession ||
            data.event == AuthChangeEvent.tokenRefreshed ||
               data.event == AuthChangeEvent.userUpdated)) {
-        unawaited(syncCurrentUserToServer(action: 'auth_state_sync').catchError((_) {}));
+        unawaited(syncCurrentUserToServer(action: 'auth_state_sync').catchError((_) => null));
       }
     });
   }
@@ -204,7 +204,7 @@ class SupabaseAuthService {
       if (token == null || token.trim().isEmpty) return null;
     final headers = <String, String>{
       'Content-Type': 'application/json',
-      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      'Authorization': 'Bearer $token',
       };
     final response = await http.post(
       Uri.parse('$baseUrl/api/users'),

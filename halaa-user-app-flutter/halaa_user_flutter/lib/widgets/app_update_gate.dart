@@ -127,9 +127,7 @@ class _AppUpdateGateState extends State<AppUpdateGate>
       final isMajor = updateType == 'major';
       final latestVersion =
           (release['latest_version'] as String?)?.trim() ?? '';
-      final title = (release['title'] as String?)?.trim() ?? 'تحديث جديد متوفر';
-      final message = (release['message'] as String?)?.trim() ??
-          'يرجى تحديث التطبيق للحصول على آخر التعديلات والتحسينات.';
+      
       final isRoomInstaller = installed.packageName == 'com.halla.halaa_user_app.rooms';
       final isUserAndroid = platform == 'android' && widget.appKey == 'user_app';
       final String? packageUrl;

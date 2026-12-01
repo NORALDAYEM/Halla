@@ -5,8 +5,6 @@ class HalaaGamesShowcaseTab extends StatelessWidget {
   final void Function(String id, String title) openRoom;
   final VoidCallback showRooms;
 
-  static const Color _bgDark = Color(0xFF071B21);
-  static const Color _surfaceDark = Color(0xFF0C2730);
   static const Color _headerBar = Color(0xA8071B21);
   static const Color _accentTeal = Color(0xFF14D8C6);
 
