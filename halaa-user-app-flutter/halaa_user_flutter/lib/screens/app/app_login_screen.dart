@@ -70,67 +70,6 @@ SupabaseAuthService get authService => widget.authService;
     return normalizedUser == _defaultAdminUser && enteredPass == _defaultAdminPass;
   }
 
-  Future<void> _showAdminLoginDialog(BuildContext context) async {
-    final userCtrl = TextEditingController(text: _defaultAdminUser);
-    final passCtrl = TextEditingController();
-    String? errorText;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return AlertDialog(
-              title: const Text('\u062f\u062e\u0648\u0644 \u0627\u0644\u0625\u062f\u0627\u0631\u0629'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: userCtrl,
-                    decoration: const InputDecoration(labelText: '\u0627\u0633\u0645 \u0627\u0644\u0645\u0633\u062a\u062e\u062f\u0645'),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: passCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: '\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631'),
-                  ),
-                  if (errorText != null) ...[
-                    const SizedBox(height: 8),
-                    Text(errorText!, style: const TextStyle(color: Colors.red, fontSize: 12)),
-                  ],
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogCtx).pop(),
-                  child: const Text('\u0625\u0644\u063a\u0627\u0621'),
-                ),
-                ElevatedButton(
-                  onPressed: () async {
-                    final u = userCtrl.text.trim();
-                    final p = passCtrl.text.trim();
-                    final ok = await _verifyAdminCredentials(u, p);
-                    if (!ok) {
-                      setDialogState(() {
-                        errorText = '\u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u062f\u062e\u0648\u0644 \u063a\u064a\u0631 \u0635\u062d\u064a\u062d\u0629';
-                      });
-                      return;
-                    }
-                    if (dialogCtx.mounted) {
-                      Navigator.of(dialogCtx).pop();
-                    }
-                    onLoggedIn(u.toUpperCase());
-                  },
-                  child: const Text('\u062f\u062e\u0648\u0644'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
   Future<void> _startSocialOAuth(
     BuildContext context,
     String provider,
