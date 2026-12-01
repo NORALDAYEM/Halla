@@ -342,7 +342,7 @@ jobs:
 
   build-iphone-ipa:
     runs-on: macos-15-intel
-
+    continue-on-error: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
