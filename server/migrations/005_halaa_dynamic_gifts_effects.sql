@@ -213,4 +213,38 @@ CREATE TABLE IF NOT EXISTS effect_idempotency_keys (
 );
 
 CREATE INDEX IF NOT EXISTS idx_effect_idempotency_expires ON effect_idempotency_keys(expires_at);
+
+-- 8. IDrive e2 storage metadata columns (idempotent forward addition, safe with 001-004)
+ALTER TABLE dynamic_effects ADD COLUMN IF NOT EXISTS storage_key TEXT;
+ALTER TABLE dynamic_effects ADD COLUMN IF NOT EXISTS storage_bucket VARCHAR(120);
+ALTER TABLE dynamic_effects ADD COLUMN IF NOT EXISTS cdn_url TEXT;
+CREATE INDEX IF NOT EXISTS idx_dynamic_effects_storage_key ON dynamic_effects (storage_key) WHERE storage_key IS NOT NULL;
+
+-- ============================================================================
+-- ROLLBACK / DOWN (Safe standalone rollback for Migration 005 only)
+-- Does NOT touch or affect any tables or objects from migrations 001-004.
+-- Execute inside a transaction when rolling back migration 005:
+--
+-- BEGIN;
+-- DROP INDEX IF EXISTS idx_dynamic_effects_storage_key;
+-- DROP INDEX IF EXISTS idx_effect_idempotency_user;
+-- DROP INDEX IF EXISTS idx_effect_idempotency_expires;
+-- DROP TABLE IF EXISTS effect_idempotency_keys CASCADE;
+-- DROP INDEX IF EXISTS idx_effect_usage_stats_date;
+-- DROP TABLE IF EXISTS effect_usage_stats CASCADE;
+-- DROP INDEX IF EXISTS idx_user_dynamic_inv_expires;
+-- DROP INDEX IF EXISTS idx_user_dynamic_inv_active;
+-- DROP INDEX IF EXISTS idx_user_dynamic_inv_user;
+-- DROP TABLE IF EXISTS user_dynamic_inventory CASCADE;
+-- DROP INDEX IF EXISTS idx_dynamic_rules_active_priority;
+-- DROP INDEX IF EXISTS idx_dynamic_rules_trigger;
+-- DROP TABLE IF EXISTS dynamic_rules CASCADE;
+-- DROP TABLE IF EXISTS dynamic_effect_relations CASCADE;
+-- DROP TABLE IF EXISTS dynamic_effect_versions CASCADE;
+-- DROP INDEX IF EXISTS idx_dynamic_effects_category_active;
+-- DROP INDEX IF EXISTS idx_dynamic_effects_code;
+-- DROP TABLE IF EXISTS dynamic_effects CASCADE;
+-- COMMIT;
+-- ============================================================================
+
 CREATE INDEX IF NOT EXISTS idx_effect_idempotency_user ON effect_idempotency_keys(user_id, operation_type);
