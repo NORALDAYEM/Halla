@@ -1,9 +1,6 @@
 name: Verify Android signing backup in IDrive
 on:
   workflow_dispatch:
-  push:
-    branches: [release/android-rooms-3.1.6]
-    paths: ['.github/workflows/provision-android-signer.yml']
 permissions:
   contents: read
 concurrency:
