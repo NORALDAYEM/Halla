@@ -43,8 +43,8 @@ jobs:
 
       - name: Analyze Flutter Apps
         run: |
-          (cd halaa-user-app-flutter/halaa_user_flutter && flutter pub get && flutter analyze --no-fatal-infos --no-fatal-warnings)
-          (cd halaa-admin-app-flutter/halaa_admin_flutter && flutter pub get && flutter analyze --no-fatal-infos --no-fatal-warnings)
+          (cd halaa-user-app-flutter/halaa_user_flutter && flutter pub get && flutter analyze)
+          (cd halaa-admin-app-flutter/halaa_admin_flutter && flutter pub get && flutter analyze)
 
       - name: Build Halaa User App (Web + Android APK)
         working-directory: halaa-user-app-flutter/halaa_user_flutter
