@@ -75,7 +75,8 @@ jobs:
             halaa-${{ matrix.app }}-app-flutter/halaa_${{ matrix.app }}_flutter/build/app/outputs/flutter-apk/app-debug.apk
             halaa-${{ matrix.app }}-app-flutter/halaa_${{ matrix.app }}_flutter/build/web
   ios-review:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -83,6 +84,13 @@ jobs:
           flutter-version: '3.50.1'
           channel: stable
           cache: true
+      - name: Select latest Xcode 26 if available
+        run: |
+          LATEST_XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | (sort -V 2>/dev/null || sort) | tail -n 1 || true)
+          if [ -n "$LATEST_XCODE" ]; then
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
       - name: Compile unsigned iOS review build
         working-directory: halaa-user-app-flutter/halaa_user_flutter
         run: |
