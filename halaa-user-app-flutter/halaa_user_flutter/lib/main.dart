@@ -184,8 +184,8 @@ _ready = true;
       ),
       home: AppUpdateGate(
         appKey: 'user_app',
-        currentVersion: '3.1.7',
-        currentBuild: const int.fromEnvironment('HALAA_BUILD_NUMBER', defaultValue: 6),
+        currentVersion: '3.2.1',
+        currentBuild: const int.fromEnvironment('HALAA_BUILD_NUMBER', defaultValue: 11),
         child: !_ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _recovering ? _PasswordRecovery(auth: _auth, onDone: () => setState(() => _recovering = false))

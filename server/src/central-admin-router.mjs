@@ -67,9 +67,9 @@ export function createCentralAdminSystem(options = {}) {
   }
 
   // Simple sliding-window rate limiter per IP for /api/v1/admin/* & /api/v1/auth/admin/*
-  const rateBuckets = new Map();
+  const rateBuckets = new Map(); let lastRateCleanup = 0;
   function checkRateLimit(ip, limit = 120, windowMs = 60_000) {
-    const now = Date.now();
+    const now = Date.now(); if (now - lastRateCleanup >= windowMs) { lastRateCleanup = now; for (const [k, v] of rateBuckets.entries()) { const active = v.filter((t) => now - t < windowMs); if (active.length === 0) rateBuckets.delete(k); else rateBuckets.set(k, active); } }
     const bucket = rateBuckets.get(ip) || [];
     const recent = bucket.filter((t) => now - t < windowMs);
     if (recent.length >= limit) {
@@ -101,7 +101,7 @@ export function createCentralAdminSystem(options = {}) {
    * so existing routes in server/app.mjs continue working untouched.
    */
   async function handleRequest(req, res) {
-    const url = new URL(req.url || '/', 'http://localhost');
+    const url = new URL(req.url || '/', 'http://localhost'); const ip = req.socket?.remoteAddress || 'unknown'; try { checkRateLimit(ip); } catch (err) { sendJson(res, err.statusCode || 429, { ok: false, error: err.message }); return true; }
     if (await voiceRoomsRouter.handleRequest(req, res, url)) return true;
     if (await uiRegistryRouter.handleRequest(req, res, url)) return true;
       if (await modularPlatform.handleRequest(req, res, url)) return true;
@@ -118,9 +118,7 @@ export function createCentralAdminSystem(options = {}) {
       return false;
     }
 
-    const ip = req.socket?.remoteAddress || 'unknown';
     try {
-      checkRateLimit(ip);
 
       // -------------------- Public / User App Read Endpoints --------------------
       if (method === 'GET' && pathname === '/api/v1/app/bootstrap') {
@@ -135,7 +133,7 @@ export function createCentralAdminSystem(options = {}) {
         return true;
       }
 
-      if (method === 'GET' && pathname === '/api/v1/sync/events') {
+      if (method === 'GET' && pathname === '/api/v1/sync/events') { authenticateAdminRequest(req);
         const since = Number(url.searchParams.get('sinceVersion') || 0);
         sendJson(res, 200, {
           ok: true,
@@ -145,14 +143,14 @@ export function createCentralAdminSystem(options = {}) {
         return true;
       }
 
-      if (method === 'POST' && pathname === '/api/v1/sync/ack') {
+      if (method === 'POST' && pathname === '/api/v1/sync/ack') { authenticateAdminRequest(req);
         const body = await readJsonBody(req);
         const ack = controlSync.acknowledgeSync(body);
         sendJson(res, 200, { ok: true, ack });
         return true;
       }
 
-      if (method === 'GET' && pathname === '/api/v1/sync/stream') {
+      if (method === 'GET' && pathname === '/api/v1/sync/stream') { authenticateAdminRequest(req);
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache',
@@ -217,7 +215,7 @@ export function createCentralAdminSystem(options = {}) {
         return true;
       }
 
-      if (method === 'PATCH' && pathname === '/api/v1/admin/config') {
+      if (method === 'PATCH' && pathname === '/api/v1/admin/config') { accessControl.authorize({ actor, session, action: 'config.update' });
         const body = await readJsonBody(req);
         const updated = controlSync.updateConfig({
           actor,
@@ -229,7 +227,7 @@ export function createCentralAdminSystem(options = {}) {
         return true;
       }
 
-      if (method === 'POST' && pathname === '/api/v1/admin/config/rollback') {
+      if (method === 'POST' && pathname === '/api/v1/admin/config/rollback') { accessControl.authorize({ actor, session, action: 'config.update' });
         const body = await readJsonBody(req);
         const rolled = controlSync.rollbackConfig({
           actor,
@@ -247,7 +245,7 @@ export function createCentralAdminSystem(options = {}) {
         return true;
       }
 
-      if (method === 'POST' && pathname === '/api/v1/admin/themes') {
+      if (method === 'POST' && pathname === '/api/v1/admin/themes') { accessControl.authorize({ actor, session, action: 'themes.publish' });
         const body = await readJsonBody(req);
         const draft = controlSync.saveThemeDraft({
           actor,
@@ -260,7 +258,7 @@ export function createCentralAdminSystem(options = {}) {
         return true;
       }
 
-      if (method === 'POST' && /^\/api\/v1\/admin\/themes\/[^/]+\/publish$/.test(pathname)) {
+      if (method === 'POST' && /^\/api\/v1\/admin\/themes\/[^/]+\/publish$/.test(pathname)) { accessControl.authorize({ actor, session, action: 'themes.publish' });
         const themeId = decodeURIComponent(pathname.split('/')[5]);
         const body = await readJsonBody(req);
         const published = controlSync.publishTheme({
@@ -274,7 +272,7 @@ export function createCentralAdminSystem(options = {}) {
         return true;
       }
 
-      if (method === 'POST' && pathname === '/api/v1/admin/finance/adjustments') {
+      if (method === 'POST' && pathname === '/api/v1/admin/finance/adjustments') { accessControl.authorize({ actor, session, action: 'finance.wallet.credit' });
         const body = await readJsonBody(req);
         const result = ledgerService.applyAdjustment({
           actor,
@@ -292,7 +290,7 @@ export function createCentralAdminSystem(options = {}) {
         return true;
       }
 
-      if (method === 'POST' && pathname === '/api/v1/admin/approvals') {
+      if (method === 'POST' && pathname === '/api/v1/admin/approvals') { accessControl.authorize({ actor, session, action: 'approvals.read' });
         const body = await readJsonBody(req);
         const request = approvalService.createRequest({
           requesterId: actor.id,
@@ -300,14 +298,13 @@ export function createCentralAdminSystem(options = {}) {
           resourceType: body.resourceType || 'GLOBAL',
           resourceId: body.resourceId || null,
           payload: body.payload || {},
-          reason: body.reason,
-          requiredApprovers: body.requiredApprovers || 1,
+          reason: body.reason, requiredApprovers: Math.max(2, Number(body.requiredApprovers) || 2),
         });
         sendJson(res, 201, { ok: true, request });
         return true;
       }
 
-      if (method === 'POST' && /^\/api\/v1\/admin\/approvals\/[^/]+\/approve$/.test(pathname)) {
+      if (method === 'POST' && /^\/api\/v1\/admin\/approvals\/[^/]+\/approve$/.test(pathname)) { accessControl.authorize({ actor, session, action: 'approvals.read' });
         const requestId = decodeURIComponent(pathname.split('/')[5]);
         const body = await readJsonBody(req);
         const updated = approvalService.decide({
@@ -327,8 +324,8 @@ export function createCentralAdminSystem(options = {}) {
         return true;
       }
 
-      if (method === 'DELETE' && pathname.startsWith('/api/v1/admin/audit/logs')) {
-        auditService.deleteLog();
+      if (method === 'DELETE' && pathname.startsWith('/api/v1/admin/audit/logs')) { accessControl.authorize({ actor, session, action: 'dashboard.read' });
+        auditService.deleteLog(); sendJson(res, 200, { ok: true });
         return true;
       }
 
@@ -344,7 +341,7 @@ export function createCentralAdminSystem(options = {}) {
         return true;
       }
 
-      if (method === 'POST' && pathname === '/api/v1/security/emergency') {
+      if (method === 'POST' && pathname === '/api/v1/security/emergency') { accessControl.authorize({ actor, session, action: 'config.update' });
         const body = await readJsonBody(req);
         const resObj = controlSync.setEmergencyAction({
           actor,
@@ -362,7 +359,7 @@ export function createCentralAdminSystem(options = {}) {
       return true;
     } catch (err) {
       const code = err?.statusCode || err?.status || 500;
-      sendJson(res, code, { ok: false, error: err?.message || 'Internal Server Error' });
+      sendJson(res, code, { ok: false, error: code >= 500 ? 'Internal Server Error' : (err?.message || 'Request failed') });
       return true;
     }
   }

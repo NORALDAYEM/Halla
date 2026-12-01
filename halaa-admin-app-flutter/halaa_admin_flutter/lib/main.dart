@@ -81,8 +81,8 @@ class _HalaaAdminStandaloneAppState extends State<HalaaAdminStandaloneApp> {
       },
       home: AppUpdateGate(
         appKey: 'admin_app',
-        currentVersion: '3.1.2',
-        currentBuild: const int.fromEnvironment('HALAA_BUILD_NUMBER', defaultValue: 6),
+        currentVersion: '3.2.1',
+        currentBuild: const int.fromEnvironment('HALAA_BUILD_NUMBER', defaultValue: 11),
         child: !_ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : (_adminUser == null
