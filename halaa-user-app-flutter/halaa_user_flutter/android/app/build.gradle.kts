@@ -70,7 +70,7 @@ android {
 
         release {
             proguardFiles("proguard-rules.pro")
-            if (providers.gradleProperty("halaaRoomsSideBySide").orNull == "true") || System.getenv("ORG_GRADLE_PROJECT_halaaRoomsSideBySide") == "true" || System.getenv("HALAA_ROOMS_SIDE_BY_SIDE") == "true" {
+            if (providers.gradleProperty("halaaRoomsSideBySide").orNull == "true") || System.getenv("ORG_GRADLE_PROJECT_halaaRoomsSideBySide") == "true" || System.getenv("HALAA_ROOMS_SIDE_BY_SIDE") == "true") {
                 applicationIdSuffix = ".rooms"
                 manifestPlaceholders["halaaLauncherLabel"] = "هلا الغرف"
             }
