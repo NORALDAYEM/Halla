@@ -94,7 +94,7 @@ export class HallaGiftsStoreService {
         payload: { userId: senderId, amount: totalPrice, currency: gift.currency, reason: `gift:${giftId}` },
         idempotencyKey,
       });
-      if (!res?.ok) throw createHttpError(res?.error || 'Wallet debit failed', 402, 'WALLET_DEBIT_FAILED');
+      if (!res || res.ok === false) throw createHttpError(res?.error || 'Wallet debit failed', 402, 'WALLET_DEBIT_FAILED');
     }
 
     this._grantInventoryItem(recipientId, giftId, qty);
@@ -104,7 +104,7 @@ export class HallaGiftsStoreService {
         txId, senderId, recipientId, roomId, giftId, quantity: qty, totalPrice,
       });
     }
-    return { txId, senderId, recipientId, roomId, giftId, quantity: qty, totalPrice };
+    return { txId, senderId, recipientId, roomId, giftId, quantity: qty, totalPrice, totalCost: totalPrice };
   }
 
   // --- Dynamic Effects CRUD & Versioning ---
