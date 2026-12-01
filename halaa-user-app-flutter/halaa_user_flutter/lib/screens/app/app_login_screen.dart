@@ -37,39 +37,6 @@ ValueChanged<String> get onLoggedIn => widget.onLoggedIn;
 ValueChanged<SupportTicket> get onTicketCreated => widget.onTicketCreated;
 SupabaseAuthService get authService => widget.authService;
 
-  static const String _accountsPrefKey = 'halaa_admin_accounts_v1';
-  static const String _defaultAdminUser = 'ADMIN';
-  static const String _defaultAdminPass = '583192';
-
-  Future<bool> _verifyAdminCredentials(String username, String password) async {
-    final normalizedUser = username.trim().toUpperCase();
-    final enteredPass = password.trim();
-    if (normalizedUser.isEmpty || enteredPass.isEmpty) return false;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_accountsPrefKey);
-      if (raw != null && raw.trim().isNotEmpty) {
-        final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          for (final item in decoded) {
-            if (item is Map) {
-              final u = (item['username'] ?? '').toString().trim().toUpperCase();
-              final p = (item['password'] ?? '').toString().trim();
-              if (u == normalizedUser && p == enteredPass) {
-                return true;
-              }
-            }
-          }
-          final hasAdminEntry = decoded.any(
-            (item) => item is Map && (item['username'] ?? '').toString().trim().toUpperCase() == _defaultAdminUser,
-          );
-          if (hasAdminEntry) return false;
-        }
-      }
-    } catch (_) {}
-    return normalizedUser == _defaultAdminUser && enteredPass == _defaultAdminPass;
-  }
-
   Future<void> _startSocialOAuth(
     BuildContext context,
     String provider,
