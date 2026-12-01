@@ -75,7 +75,7 @@ jobs:
             halaa-${{ matrix.app }}-app-flutter/halaa_${{ matrix.app }}_flutter/build/app/outputs/flutter-apk/app-debug.apk
             halaa-${{ matrix.app }}-app-flutter/halaa_${{ matrix.app }}_flutter/build/web
   ios-review:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
