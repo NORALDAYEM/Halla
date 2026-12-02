@@ -31,13 +31,13 @@ launch() {
 }
 adb install "$released"
 launch published-183
-if [ "$old_cert" = "$new_cert" ]; then
+if [ -n "$old_cert" ] && [ "$old_cert" = "$new_cert" ]; then
   adb install -r "$candidate"
   launch upgrade-from-183
 else
   echo "Approved update from 183 not tested: CI candidate uses a different signing certificate." > "$evidence/upgrade-from-183.txt"
 fi
-adb uninstall "$pkg"
+adb uninstall com.halla.halaa_user_app || true
 adb install "$candidate"
 launch candidate-clean
 adb shell run-as "$pkg" mkdir -p files
