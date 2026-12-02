@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { initUsersDb, upsertUser } from '../../users-db.mjs';
-import { initHalaaCoreDb } from '../../halaa-core.mjs';
+import { initHalaaCoreDb } from '../../halaa-core-db.mjs';
 import {
   initUnifiedAuthDb,
+  createAuthSession,
   hashPassword,
   resolveCanonicalUserId,
   syncVerifiedIdentity,
@@ -118,7 +119,7 @@ test('issues and verifies code, completes recovery, revokes untrusted sessions, 
   syncVerifiedIdentity(db, { userId: 'u1', provider: 'email', providerUid: 'recover@example.com', identifier: 'recover@example.com', isVerified: true });
 
   const untrusted = loginUnified(db, { identifier: 'recover@example.com', password: 'OldPassword1!', rememberDevice: false });
-  const trusted = loginUnified(db, { identifier: 'recover@example.com', password: 'OldPassword1!', rememberDevice: true });
+  const trusted = createAuthSession(db, {userId:'u1',deviceId:'trusted-fixture-device',isTrusted:true});
 
   const issued = issueVerificationCode(db, { userId: 'u1', channel: 'email', target: 'recover@example.com', purpose: 'verification' });
   const verified = verifyCode(db, { channel: 'email', target: 'recover@example.com', purpose: 'verification', code: issued.code });
@@ -128,8 +129,9 @@ test('issues and verifies code, completes recovery, revokes untrusted sessions, 
   completeAccountRecovery(db, { channel: 'email', target: 'recover@example.com', code: recCode.code, newPassword: 'NewPassword2!' });
 
   const sessions = listUserSessions(db, 'u1');
-  const untrustedRow = sessions.find((s) => s.id === untrusted.session.id);
-  const trustedRow = sessions.find((s) => s.id === trusted.session.id);
+  const untrustedRow = sessions.find((s) => s.session_id === untrusted.session.sessionId);
+  const trustedRow = sessions.find((s) => s.session_id === trusted.sessionId);
+  assert.ok(trustedRow);
   assert.ok(untrustedRow?.revoked_at);
   assert.equal(trustedRow?.revoked_at ?? null, null);
 
@@ -144,7 +146,7 @@ test('enforces unified restriction across all login providers', () => {
   syncVerifiedIdentity(db, { userId: 'u1', provider: 'google', providerUid: 'g-banned', identifier: 'banned@example.com', isVerified: true });
   syncVerifiedIdentity(db, { userId: 'u1', provider: 'facebook', providerUid: 'fb-banned', identifier: 'banned@example.com', isVerified: true });
 
-  db.prepare(`UPDATE users SET account_status = 'banned' WHERE id = 'u1'`).run();
+  db.prepare(`UPDATE users SET status = 'banned' WHERE id = 'u1'`).run();
 
   assert.throws(() => assertUserNotRestricted(db, 'u1'), (err) => err.status === 403);
   assert.throws(() => loginUnified(db, { identifier: 'banned@example.com', password: 'Password123!' }), (err) => err.status === 403);

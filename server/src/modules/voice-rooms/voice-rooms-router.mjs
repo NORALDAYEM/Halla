@@ -93,7 +93,7 @@ const ALLOWED_ACTION_KEYS = new Set(DEFAULT_DYNAMIC_MENUS.map((m) => m.actionKey
 
 function defaultRoomRecord(roomId) {
   return {
-    roomId, name: `غرفة ${roomId}`, avatarUrl: '', ownerId: 'owner', ownerName: 'مالك الغرفة',
+    roomId, name: `غرفة ${roomId}`, avatarUrl: '', ownerId: null, ownerName: 'مالك الغرفة',
     description: 'مرحباً بكم في غرف هلا الصوتية، يرجى احترام الجميع.', category: 'دردشة صوتية',
     language: 'ar', country: 'SA', level: 1, badge: 'نجمة هلا', createdAt: new Date().toISOString(),
     welcomeMessage: 'مرحباً بك في هلا يرجى احترام بعضنا البعض والدردشة بطريقة لائقة تليق بالمجتمع.',
@@ -109,7 +109,7 @@ function defaultRoomRecord(roomId) {
   };
 }
 
-export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authenticateAdminRequest }) {
+export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authenticateAdminRequest, authorize, resolveUser, resolveOwner, roomRankings }) {
   const statePath = path.join(dataDir || path.join(process.cwd(), 'data'), 'voice-rooms-state.json');
   const state = {
     themes: BUILTIN_THEMES.map((t) => ({ ...t })), themeHistory: [],
@@ -171,23 +171,62 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
   function getRoom(roomId) {
     const cleanId = String(roomId || 'halaa_main_room').trim() || 'halaa_main_room';
     if (!state.rooms[cleanId]) state.rooms[cleanId] = defaultRoomRecord(cleanId);
-    return state.rooms[cleanId];
+    const room = state.rooms[cleanId];
+    if (resolveOwner) room.ownerId = resolveOwner(cleanId);
+    return room;
   }
 
-  function actorFromReq(req, body = {}) {
+ function getVerifiedAdminActor(req) {
+  if (typeof authenticateAdminRequest !== 'function') return null;
+  try {
+    const auth = authenticateAdminRequest(req);
+    if (!auth || auth.ok === false) return null;
+    const admin = auth.admin || auth.actor || (auth.ok ? auth : null);
+    if (!admin) return null;
     return {
-      userId: String(req.headers['x-halaa-user-id'] || body.userId || body.actorId || '').trim(),
-      userName: String(req.headers['x-halaa-user-name'] || body.userName || body.actorName || 'مستخدم').trim(),
-      role: String(req.headers['x-halaa-user-role'] || body.role || 'member').trim().toLowerCase(),
+      userId: String(admin.id || admin.userId || '').trim(),
+      userName: String(admin.username || admin.name || 'admin').trim(),
+      role: admin.isSuperOwner ? 'super_owner' : String(admin.role || 'admin').trim().toLowerCase(),
+      authenticated: true,
+      isServerAdmin: true,
+      request: req,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function actorFromReq(req, body = {}) {
+  const verifiedAdmin = getVerifiedAdminActor(req);
+  if (verifiedAdmin && verifiedAdmin.userId) return verifiedAdmin;
+  const serverUser = req.authUser || req.user || null;
+  if (serverUser && (serverUser.id || serverUser.userId)) {
+    return {
+      userId: String(serverUser.id || serverUser.userId).trim(),
+      userName: String(serverUser.name || serverUser.username || 'User').trim(),
+      role: 'member',
+      authenticated: true,
+      isServerAdmin: false,
     };
   }
+  return {
+    userId: '',
+    userName: String(req.headers['x-halaa-user-name'] || body.userName || body.actorName || 'Guest').trim(),
+    role: 'member',
+    authenticated: false,
+    isServerAdmin: false,
+  };
+}
 
-  function hasRoomPermission(room, actor, permKey) {
-    if (!actor.userId) return false;
-    if (actor.role === 'owner' || actor.role === 'admin' || actor.role === 'super_owner' || room.ownerId === actor.userId) return true;
-    const mod = room.moderators[actor.userId];
-    return Boolean(mod && (!permKey || mod[permKey]));
+function hasRoomPermission(room, actor, permKey) {
+  if (!actor || !actor.userId || !actor.authenticated) return false;
+  if (actor.isServerAdmin) {
+    try { authorize(actor.request,'rooms.manage',{type:'ROOM',resourceId:room.roomId}); return true; } catch { return false; }
   }
+  if (room.ownerId === actor.userId) return true;
+  const mod = room.moderators[actor.userId];
+  return Boolean(mod && permKey && mod[permKey]);
+}
 
   function pushAudit(room, actor, action, details = {}) {
     room.auditLog.unshift({ id: `aud_${crypto.randomBytes(6).toString('hex')}`, actorId: actor.userId || 'system', actorName: actor.userName || 'النظام', action, details, createdAt: new Date().toISOString() });
@@ -195,7 +234,8 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
   }
 
   function buildLeaderboard(room, tab, period) {
-    const multiplier = period === 'day' ? 1 : period === 'week' ? 3 : period === 'month' ? 7 : 12;
+    if (roomRankings && ['supporters','receivers','rooms','global'].includes(tab)) return roomRankings(room.roomId,tab,period);
+    const multiplier = 1;
     if (tab === 'rooms' || tab === 'global') {
       return Object.values(state.rooms).map((r) => {
         const total = Object.values(r.stats.supporters || {}).reduce((acc, item) => acc + Number(item.points || 0), 0);
@@ -215,6 +255,13 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
     if (!pathname.startsWith('/api/v1/voice-rooms') && !pathname.startsWith('/api/v1/admin/voice-rooms')) return false;
 
     try {
+      if (!pathname.startsWith('/api/v1/admin/') && (method !== 'GET' || /private-messages|treasure|dynamic-menus/.test(pathname))) {
+        const admin = getVerifiedAdminActor(req);
+        if (!admin && (method !== 'GET' || /private-messages|treasure/.test(pathname) || req.headers.authorization)) {
+          if (!resolveUser) throw Object.assign(new Error('Unauthorized'),{statusCode:401});
+          req.authUser = await resolveUser(req);
+        }
+      }
       if (method === 'GET' && pathname === '/api/v1/voice-rooms/themes') {
         const roomId = urlObj.searchParams.get('roomId') || '';
         const room = roomId ? getRoom(roomId) : null;
@@ -224,8 +271,7 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
       }
 
       if (pathname === '/api/v1/admin/voice-rooms/themes') {
-        const auth = authenticateAdminRequest(req);
-        if (!auth.ok) { sendJson(res, auth.status || 401, { ok: false, error: auth.error || 'Unauthorized' }); return true; }
+        authorize(req,method==='GET'?'dashboard.read':'rooms.manage');
         if (method === 'GET') { sendJson(res, 200, { ok: true, themes: state.themes, history: state.themeHistory.slice(0, 30) }); return true; }
         if (method === 'POST') {
           const body = await readJsonBody(req);
@@ -250,8 +296,7 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
       }
 
       if (method === 'POST' && pathname === '/api/v1/admin/voice-rooms/themes/restore') {
-        const auth = authenticateAdminRequest(req);
-        if (!auth.ok) { sendJson(res, auth.status || 401, { ok: false, error: auth.error || 'Unauthorized' }); return true; }
+        authorize(req,method==='GET'?'dashboard.read':'rooms.manage');
         const body = await readJsonBody(req);
         const snap = state.themeHistory.find((h) => h.id === body.id && Number(h.version) === Number(body.version));
         if (!snap) { sendJson(res, 404, { ok: false, error: 'Theme version not found' }); return true; }
@@ -266,7 +311,8 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
 
       if (method === 'GET' && pathname === '/api/v1/voice-rooms/dynamic-menus') {
         const roomId = urlObj.searchParams.get('roomId') || '';
-        const role = (urlObj.searchParams.get('role') || 'member').toLowerCase();
+        const actor = actorFromReq(req);
+        const role = roomId && hasRoomPermission(getRoom(roomId),actor,null) ? 'owner' : roomId && getRoom(roomId).moderators[actor.userId] ? 'moderator' : 'member';
         const menus = state.dynamicMenus
           .filter((m) => m.visible !== false)
           .filter((m) => m.roomScope === 'all' || (Array.isArray(m.roomIds) && m.roomIds.includes(roomId)))
@@ -277,8 +323,7 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
       }
 
       if (pathname === '/api/v1/admin/voice-rooms/dynamic-menus') {
-        const auth = authenticateAdminRequest(req);
-        if (!auth.ok) { sendJson(res, auth.status || 401, { ok: false, error: auth.error || 'Unauthorized' }); return true; }
+        authorize(req,method==='GET'?'dashboard.read':'rooms.manage');
         if (method === 'GET') { sendJson(res, 200, { ok: true, menus: state.dynamicMenus, allowedActionKeys: Array.from(ALLOWED_ACTION_KEYS) }); return true; }
         if (method === 'POST') {
           const body = await readJsonBody(req);
@@ -299,8 +344,7 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
       if (method === 'GET' && pathname === '/api/v1/voice-rooms/emojis') { sendJson(res, 200, { ok: true, packs: state.emojiPacks }); return true; }
 
       if (method === 'POST' && pathname === '/api/v1/admin/voice-rooms/emojis') {
-        const auth = authenticateAdminRequest(req);
-        if (!auth.ok) { sendJson(res, auth.status || 401, { ok: false, error: auth.error || 'Unauthorized' }); return true; }
+        authorize(req,method==='GET'?'dashboard.read':'rooms.manage');
         const body = await readJsonBody(req);
         if (body.id && Array.isArray(body.items)) {
           const idx = state.emojiPacks.findIndex((p) => p.id === body.id);
@@ -319,8 +363,7 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
       }
 
       if (method === 'POST' && pathname === '/api/v1/admin/voice-rooms/champion') {
-        const auth = authenticateAdminRequest(req);
-        if (!auth.ok) { sendJson(res, auth.status || 401, { ok: false, error: auth.error || 'Unauthorized' }); return true; }
+        authorize(req,method==='GET'?'dashboard.read':'rooms.manage');
         state.champion = { ...state.champion, ...(await readJsonBody(req)) };
         saveState();
         sendJson(res, 200, { ok: true, champion: state.champion });
@@ -364,8 +407,7 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
       }
 
       if (method === 'POST' && pathname === '/api/v1/admin/voice-rooms/treasure') {
-        const auth = authenticateAdminRequest(req);
-        if (!auth.ok) { sendJson(res, auth.status || 401, { ok: false, error: auth.error || 'Unauthorized' }); return true; }
+        authorize(req,method==='GET'?'dashboard.read':'rooms.manage');
         state.treasure = { ...state.treasure, ...(await readJsonBody(req)) };
         saveState();
         sendJson(res, 200, { ok: true, treasure: state.treasure });
@@ -374,10 +416,14 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
 
       if (method === 'GET' && pathname === '/api/v1/voice-rooms/private-messages') {
         const actor = actorFromReq(req);
+    if (!actor.authenticated || !actor.userId) {
+      sendJson(res, 401, { ok: false, error: 'Unauthorized: authenticated user required' });
+      return true;
+    }
         const peerId = urlObj.searchParams.get('peerId') || '';
         const list = [];
         for (const [key, conv] of Object.entries(state.privateMessages)) {
-          if (!actor.userId || conv.participants.includes(actor.userId)) {
+          if (conv.participants.includes(actor.userId)) {
             if (!peerId || conv.participants.includes(peerId)) list.push({ id: key, ...conv, messages: conv.messages.slice(-50) });
           }
         }
@@ -593,7 +639,7 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
       }
       return false;
     } catch (err) {
-      sendJson(res, err?.statusCode || 500, { ok: false, error: err?.message || 'Voice rooms server error' });
+      sendJson(res, err?.statusCode || err?.status || 500, { ok: false, error: err?.message || 'Voice rooms server error' });
       return true;
     }
   }
