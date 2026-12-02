@@ -174,20 +174,54 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
     return state.rooms[cleanId];
   }
 
-  function actorFromReq(req, body = {}) {
+ function getVerifiedAdminActor(req) {
+  if (typeof authenticateAdminRequest !== 'function') return null;
+  try {
+    const auth = authenticateAdminRequest(req);
+    if (!auth || auth.ok === false) return null;
+    const admin = auth.admin || auth.actor || (auth.ok ? auth : null);
+    if (!admin) return null;
     return {
-      userId: String(req.headers['x-halaa-user-id'] || body.userId || body.actorId || '').trim(),
-      userName: String(req.headers['x-halaa-user-name'] || body.userName || body.actorName || 'مستخدم').trim(),
-      role: String(req.headers['x-halaa-user-role'] || body.role || 'member').trim().toLowerCase(),
+      userId: String(admin.id || admin.userId || '').trim(),
+      userName: String(admin.username || admin.name || 'admin').trim(),
+      role: admin.isSuperOwner ? 'super_owner' : String(admin.role || 'admin').trim().toLowerCase(),
+      authenticated: true,
+      isServerAdmin: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function actorFromReq(req, body = {}) {
+  const verifiedAdmin = getVerifiedAdminActor(req);
+  if (verifiedAdmin && verifiedAdmin.userId) return verifiedAdmin;
+  const serverUser = req.authUser || req.user || null;
+  if (serverUser && (serverUser.id || serverUser.userId)) {
+    return {
+      userId: String(serverUser.id || serverUser.userId).trim(),
+      userName: String(serverUser.name || serverUser.username || 'User').trim(),
+      role: 'member',
+      authenticated: true,
+      isServerAdmin: false,
     };
   }
+  return {
+    userId: String(req.headers['x-halaa-user-id'] || body.userId || body.actorId || '').trim(),
+    userName: String(req.headers['x-halaa-user-name'] || body.userName || body.actorName || 'Guest').trim(),
+    role: 'member',
+    authenticated: false,
+    isServerAdmin: false,
+  };
+}
 
-  function hasRoomPermission(room, actor, permKey) {
-    if (!actor.userId) return false;
-    if (actor.role === 'owner' || actor.role === 'admin' || actor.role === 'super_owner' || room.ownerId === actor.userId) return true;
-    const mod = room.moderators[actor.userId];
-    return Boolean(mod && (!permKey || mod[permKey]));
-  }
+function hasRoomPermission(room, actor, permKey) {
+  if (!actor || !actor.userId || !actor.authenticated) return false;
+  if (actor.isServerAdmin && (actor.role === 'admin' || actor.role === 'super_owner')) return true;
+  if (room.ownerId === actor.userId) return true;
+  const mod = room.moderators[actor.userId];
+  return Boolean(mod && (!permKey || mod[permKey]));
+}
 
   function pushAudit(room, actor, action, details = {}) {
     room.auditLog.unshift({ id: `aud_${crypto.randomBytes(6).toString('hex')}`, actorId: actor.userId || 'system', actorName: actor.userName || 'النظام', action, details, createdAt: new Date().toISOString() });
@@ -374,10 +408,14 @@ export function createVoiceRoomsRouter({ dataDir, sendJson, readJsonBody, authen
 
       if (method === 'GET' && pathname === '/api/v1/voice-rooms/private-messages') {
         const actor = actorFromReq(req);
+    if (!actor.authenticated || !actor.userId) {
+      sendJson(res, 401, { ok: false, error: 'Unauthorized: authenticated user required' });
+      return true;
+    }
         const peerId = urlObj.searchParams.get('peerId') || '';
         const list = [];
         for (const [key, conv] of Object.entries(state.privateMessages)) {
-          if (!actor.userId || conv.participants.includes(actor.userId)) {
+          if (conv.participants.includes(actor.userId)) {
             if (!peerId || conv.participants.includes(peerId)) list.push({ id: key, ...conv, messages: conv.messages.slice(-50) });
           }
         }

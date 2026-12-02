@@ -18,7 +18,11 @@ export class FinancialLedgerService {
     this.approvalService = approvalService;
     this.auditService = auditService;
     this.storage = storage;
-    const saved = storage?.load();
+    this.reload();
+  }
+
+  reload() {
+    const saved = this.storage?.load?.();
     this.entries = saved?.entries || [];
     this.idempotencyCache = new Map(saved?.replays || []);
   }
@@ -66,7 +70,15 @@ export class FinancialLedgerService {
     return Number(balance.toFixed(2));
   }
 
-  applyAdjustment({
+  applyAdjustment(input) {
+    if (!this.storage?.atomic) return this.adjust(input);
+    return this.storage.atomic(() => {
+      this.reload();
+      return this.adjust(input);
+    });
+  }
+
+  adjust({
     actor,
     session,
     targetUserId,
@@ -82,10 +94,13 @@ export class FinancialLedgerService {
       throw createError('BAD_REQUEST: idempotencyKey is required for financial adjustments', 400);
     }
 
+    if (/^(gift:|commerce:)/.test(idempotencyKey)) throw createError('Reserved operation key', 400);
     // Idempotent replay protection: return original result without double-applying
     if (this.idempotencyCache.has(idempotencyKey)) {
+      const previous = this.idempotencyCache.get(idempotencyKey);
+      if (previous.targetUserId !== targetUserId || previous.currency !== currency || previous.operation !== operation || previous.amount !== Number(amount) || !this.entries.some(e => e.idempotencyKey === idempotencyKey && e.actorAdminId === actor?.id && e.reason === reason)) throw createError('Idempotency conflict', 409);
       return {
-        ...this.idempotencyCache.get(idempotencyKey),
+        ...previous,
         idempotentReplay: true,
       };
     }

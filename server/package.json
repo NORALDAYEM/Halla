@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node app.mjs",
-    "test": "node --test app.test.mjs src/central-admin.test.mjs src/gifts.test.mjs src/halaa-core.test.mjs src/halaa-rbac.test.mjs src/platform/modular-platform.test.mjs src/modules/domain-modules.test.mjs src/modules/phase3-modules.test.mjs src/platform/schema-sync.test.mjs"
+    "test": "node --test app.test.mjs src/central-admin.test.mjs src/gifts.test.mjs src/halaa-core.test.mjs src/halaa-rbac.test.mjs src/platform/modular-platform.test.mjs src/modules/domain-modules.test.mjs src/modules/phase3-modules.test.mjs src/platform/schema-sync.test.mjs src/modules/e2e-integration.test.mjs src/modules/robot/robot.test.mjs src/modules/gifts-store/commerce-http.test.mjs"
   },
   "dependencies": {
     "livekit-server-sdk": "2.15.0"

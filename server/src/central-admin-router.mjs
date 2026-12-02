@@ -6,6 +6,9 @@ import { FinancialLedgerService } from './modules/finance/ledger.service.mjs';
 import { CentralControlSyncService } from './modules/remote-config/config-theme-sync.service.mjs';
 import { createVoiceRoomsRouter } from './modules/voice-rooms/voice-rooms-router.mjs';
 import { createHallaModularPlatform } from './platform/module-control-router.mjs';
+import { GiftCommerce } from './modules/gifts-store/gift-commerce.mjs';
+import { commerceRouter } from './modules/gifts-store/commerce-router.mjs';
+import { CommerceDelivery } from './platform/sqlite-commerce-delivery.mjs';
 import { createUiRegistryRouter } from './modules/ui-registry/ui-registry-router.mjs';
 
 function sendJson(res, statusCode, body) {
@@ -92,9 +95,20 @@ export function createCentralAdminSystem(options = {}) {
     return adminAuth.validateAccessToken(token);
   }
 
-  const voiceRoomsRouter = createVoiceRoomsRouter({ sendJson, readJsonBody, authenticateAdminRequest });
+  function authorize(req,action,scope) {
+    const {actor,session} = authenticateAdminRequest(req);
+    accessControl.authorize({actor,session,action,scope});
+    return actor;
+  }
+  const voiceRoomsRouter = createVoiceRoomsRouter({ sendJson, readJsonBody, authenticateAdminRequest,
+    authorize, resolveUser:options.identity, resolveOwner:options.roomOwner, dataDir:options.dataDir });
   const modularPlatform = createHallaModularPlatform({ sendJson, readJsonBody, authenticateAdminRequest, auditService });
-    const uiRegistryRouter = createUiRegistryRouter({ sendJson, readJsonBody, authenticateAdminRequest, auditService, controlSync });
+  const commerce = options.repository && new GiftCommerce({repository:options.repository,ledger:ledgerService,read:options.read,policy:options.policy});
+  const delivery = commerce && new CommerceDelivery({repository:options.repository,eventBus:modularPlatform.eventBus});
+  const handleCommerce = commerce && commerceRouter({service:commerce,delivery,authorize,identity:options.identity,
+    guestIdentity:options.guestIdentity,roomCheck:options.roomCheck,readBody:readJsonBody,json:sendJson,manifest:()=>uiRegistryRouter.getManifest()});
+  const uiRegistryRouter = createUiRegistryRouter({sendJson,readJsonBody,authenticateAdminRequest,auditService,controlSync,handleCommerce,
+    authorizeConfig:req=>authorize(req,'config.update')});
   
   /**
    * Drop-in HTTP handler: returns true if the route was handled, false otherwise
@@ -102,8 +116,8 @@ export function createCentralAdminSystem(options = {}) {
    */
   async function handleRequest(req, res) {
     const url = new URL(req.url || '/', 'http://localhost'); const ip = req.socket?.remoteAddress || 'unknown'; try { checkRateLimit(ip); } catch (err) { sendJson(res, err.statusCode || 429, { ok: false, error: err.message }); return true; }
-    if (await voiceRoomsRouter.handleRequest(req, res, url)) return true;
     if (await uiRegistryRouter.handleRequest(req, res, url)) return true;
+    if (await voiceRoomsRouter.handleRequest(req, res, url)) return true;
       if (await modularPlatform.handleRequest(req, res, url)) return true;
     const pathname = url.pathname;
     const method = (req.method || 'GET').toUpperCase();
@@ -372,6 +386,9 @@ export function createCentralAdminSystem(options = {}) {
     ledgerService,
     controlSync,
     superOwner,
+    delivery, commerce,
+    manifest:uiRegistryRouter.getManifest,
+    voiceRoom:voiceRoomsRouter.getRoom,
     handleRequest,
   };
 }

@@ -12,6 +12,8 @@ export function createUiRegistryRouter({
   authenticateAdminRequest = null,
   auditService = null,
   controlSync = null,
+  handleCommerce = null,
+  authorizeConfig = null,
 } = {}) {
   const subscribers = new Set();
 
@@ -87,55 +89,6 @@ export function createUiRegistryRouter({
     ['chat_global', [{ id: 'msg_1', chatId: 'chat_global', senderId: 'user_101', senderName: 'سارة', text: 'أهلاً بالجميع!', createdAt: nowIso() }]],
     ['chat_vip', []],
   ]);
-
-  const giftCatalog = [
-    { id: 'gift_rose', name: 'وردة', price: 10, xpValue: 20, icon: 'rose', enabled: true },
-    { id: 'gift_crown', name: 'تاج ملكي', price: 100, xpValue: 250, icon: 'crown', enabled: true },
-    { id: 'gift_falcon', name: 'صقر ذهبي', price: 500, xpValue: 1500, icon: 'falcon', enabled: true },
-  ];
-
-  const wallets = new Map([
-    ['user_default', { userId: 'user_default', balance: 2500, currency: 'HALLA_COIN' }],
-    ['user_101', { userId: 'user_101', balance: 1200, currency: 'HALLA_COIN' }],
-    ['user_102', { userId: 'user_102', balance: 800, currency: 'HALLA_COIN' }],
-  ]);
-
-  const walletTransactions = [];
-  const giftHistory = [];
-
-  const userLevels = new Map([
-    ['user_default', { userId: 'user_default', displayName: 'أنت', xp: 350, level: 2, badges: ['early_member', 'first_gift'] }],
-    ['user_101', { userId: 'user_101', displayName: 'سارة', xp: 1850, level: 5, badges: ['top_host', 'vip_star'] }],
-    ['user_102', { userId: 'user_102', displayName: 'خالد', xp: 920, level: 3, badges: ['active_chatter'] }],
-  ]);
-
-  const badgeCatalog = {
-    early_member: { id: 'early_member', name: 'عضو مؤسس', description: 'انضم مبكراً للمنصة' },
-    first_gift: { id: 'first_gift', name: 'أول هدية', description: 'أرسل أول هدية في المنصة' },
-    top_host: { id: 'top_host', name: 'مضيف مميز', description: 'أدار غرفاً صوتية ناجحة' },
-    vip_star: { id: 'vip_star', name: 'نجم VIP', description: 'وصل للمستوى الخامس' },
-    active_chatter: { id: 'active_chatter', name: 'متفاعل نشط', description: 'نشر رسائل متفاعلة' },
-  };
-
-  function getOrCreateWallet(userId) {
-    if (!wallets.has(userId)) {
-      wallets.set(userId, { userId, balance: 1000, currency: 'HALLA_COIN' });
-    }
-    return wallets.get(userId);
-  }
-
-  function computeLevel(xp) {
-    return Math.max(1, Math.floor(xp / 400) + 1);
-  }
-
-  function getOrCreateLevel(userId) {
-    if (!userLevels.has(userId)) {
-      userLevels.set(userId, { userId, displayName: userId, xp: 0, level: 1, badges: ['early_member'] });
-    }
-    const entry = userLevels.get(userId);
-    entry.level = computeLevel(entry.xp);
-    return entry;
-  }
 
   function emitRealtimeEvent(type, payload) {
     const evt = { type, payload, timestamp: nowIso() };
@@ -216,6 +169,7 @@ export function createUiRegistryRouter({
   async function handleRequest(req, res, url) {
     const method = (req.method || 'GET').toUpperCase();
     const pathname = url.pathname;
+    if (handleCommerce && await handleCommerce(req,res,url)) return true;
 
     if (method === 'GET' && pathname === '/api/v1/ui/manifest') {
       const role = url.searchParams.get('role') || 'user';
@@ -224,7 +178,8 @@ export function createUiRegistryRouter({
     }
 
     if (method === 'PATCH' && pathname === '/api/v1/admin/ui/manifest') {
-      const admin = authenticateAdminRequest ? authenticateAdminRequest(req) : { id: 'admin', role: 'admin' };
+      const admin = authorizeConfig?.(req);
+      if (!admin) { sendJson(res,403,{ok:false,error:'FORBIDDEN'}); return true; }
       if (authenticateAdminRequest && !admin) {
         sendJson(res, 401, { ok: false, error: 'Unauthorized admin request' });
         return true;
@@ -374,180 +329,6 @@ export function createUiRegistryRouter({
       }
     }
 
-    if (method === 'GET' && pathname === '/api/v1/gifts/catalog') {
-      if (!requireFeature(res, 'gifts_store')) return true;
-      sendJson(res, 200, { ok: true, gifts: giftCatalog.filter((g) => g.enabled) });
-      return true;
-    }
-
-    if (method === 'POST' && pathname === '/api/v1/gifts/send') {
-      if (!requireFeature(res, 'gifts_store')) return true;
-      if (!requireFeature(res, 'wallet')) return true;
-      if (!manifest.permissions.canSendGift) {
-        sendJson(res, 403, { ok: false, error: 'PERMISSION_DENIED' });
-        return true;
-      }
-      const body = await readJsonBody(req);
-      const senderId = body.senderId || resolveUserId(req, url, body);
-      const recipientId = body.recipientId || 'user_101';
-      const quantity = Math.max(1, Number(body.quantity || 1));
-      const gift = giftCatalog.find((g) => g.id === body.giftId && g.enabled);
-      if (!gift) {
-        sendJson(res, 404, { ok: false, error: 'Gift not found or disabled' });
-        return true;
-      }
-
-      const totalCost = gift.price * quantity;
-      const senderWallet = getOrCreateWallet(senderId);
-      if (senderWallet.balance < totalCost) {
-        sendJson(res, 400, { ok: false, error: 'INSUFFICIENT_BALANCE', balance: senderWallet.balance, required: totalCost });
-        return true;
-      }
-
-      senderWallet.balance -= totalCost;
-      const recipientWallet = getOrCreateWallet(recipientId);
-      recipientWallet.balance += Math.floor(totalCost * 0.5);
-
-      const tx = {
-        id: makeId('tx'),
-        type: 'gift_send',
-        userId: senderId,
-        targetUserId: recipientId,
-        amount: -totalCost,
-        giftId: gift.id,
-        quantity,
-        createdAt: nowIso(),
-      };
-      walletTransactions.unshift(tx);
-
-      const xpEarned = gift.xpValue * quantity;
-      const senderLevel = getOrCreateLevel(senderId);
-      senderLevel.xp += xpEarned;
-      senderLevel.level = computeLevel(senderLevel.xp);
-      if (!senderLevel.badges.includes('first_gift')) {
-        senderLevel.badges.push('first_gift');
-      }
-
-      const giftRecord = {
-        id: makeId('grec'),
-        senderId,
-        recipientId,
-        giftId: gift.id,
-        giftName: gift.name,
-        quantity,
-        totalCost,
-        xpEarned,
-        createdAt: nowIso(),
-      };
-      giftHistory.unshift(giftRecord);
-
-      emitRealtimeEvent('gift_sent', {
-        giftRecord,
-        senderBalance: senderWallet.balance,
-        senderLevel,
-      });
-
-      sendJson(res, 200, {
-        ok: true,
-        event: 'gift_sent',
-        giftRecord,
-        wallet: senderWallet,
-        levelProgress: senderLevel,
-      });
-      return true;
-    }
-
-    if (method === 'GET' && pathname === '/api/v1/wallet/balance') {
-      if (!requireFeature(res, 'wallet')) return true;
-      const userId = resolveUserId(req, url);
-      sendJson(res, 200, { ok: true, wallet: getOrCreateWallet(userId) });
-      return true;
-    }
-
-    if (method === 'GET' && pathname === '/api/v1/wallet/transactions') {
-      if (!requireFeature(res, 'wallet')) return true;
-      const userId = resolveUserId(req, url);
-      const items = walletTransactions.filter((t) => t.userId === userId || t.targetUserId === userId);
-      sendJson(res, 200, { ok: true, userId, transactions: items });
-      return true;
-    }
-
-    if (method === 'POST' && pathname === '/api/v1/wallet/transfer') {
-      if (!requireFeature(res, 'wallet')) return true;
-      if (!manifest.permissions.canTransferWallet) {
-        sendJson(res, 403, { ok: false, error: 'PERMISSION_DENIED' });
-        return true;
-      }
-      const body = await readJsonBody(req);
-      const fromUserId = body.fromUserId || resolveUserId(req, url, body);
-      const toUserId = body.toUserId;
-      const amount = Number(body.amount || 0);
-      if (!toUserId || !Number.isFinite(amount) || amount <= 0) {
-        sendJson(res, 400, { ok: false, error: 'Valid toUserId and positive amount are required' });
-        return true;
-      }
-      if (fromUserId === toUserId) {
-        sendJson(res, 400, { ok: false, error: 'Cannot transfer to the same wallet' });
-        return true;
-      }
-      const fromWallet = getOrCreateWallet(fromUserId);
-      if (fromWallet.balance < amount) {
-        sendJson(res, 400, { ok: false, error: 'INSUFFICIENT_BALANCE', balance: fromWallet.balance });
-        return true;
-      }
-      const toWallet = getOrCreateWallet(toUserId);
-      fromWallet.balance -= amount;
-      toWallet.balance += amount;
-
-      const tx = {
-        id: makeId('tx'),
-        type: 'transfer',
-        userId: fromUserId,
-        targetUserId: toUserId,
-        amount: -amount,
-        createdAt: nowIso(),
-      };
-      walletTransactions.unshift(tx);
-      emitRealtimeEvent('wallet_transferred', { fromUserId, toUserId, amount });
-      sendJson(res, 200, { ok: true, transaction: tx, fromWallet, toWallet });
-      return true;
-    }
-
-    if (method === 'GET' && pathname === '/api/v1/levels/progress') {
-      if (!requireFeature(res, 'levels_vip')) return true;
-      const userId = resolveUserId(req, url);
-      const entry = getOrCreateLevel(userId);
-      const nextLevelXp = entry.level * 400;
-      const currentLevelBaseXp = (entry.level - 1) * 400;
-      const progressPercent = Math.min(
-        100,
-        Math.round(((entry.xp - currentLevelBaseXp) / Math.max(1, nextLevelXp - currentLevelBaseXp)) * 100)
-      );
-      sendJson(res, 200, {
-        ok: true,
-        progress: { ...entry, nextLevelXp, progressPercent },
-      });
-      return true;
-    }
-
-    if (method === 'GET' && pathname === '/api/v1/levels/leaderboard') {
-      if (!requireFeature(res, 'levels_vip')) return true;
-      const leaderboard = Array.from(userLevels.values())
-        .sort((a, b) => b.xp - a.xp)
-        .map((entry, idx) => ({ rank: idx + 1, ...entry }));
-      sendJson(res, 200, { ok: true, leaderboard });
-      return true;
-    }
-
-    if (method === 'GET' && pathname === '/api/v1/badges/my') {
-      if (!requireFeature(res, 'badges')) return true;
-      const userId = resolveUserId(req, url);
-      const entry = getOrCreateLevel(userId);
-      const badges = entry.badges.map((id) => badgeCatalog[id] || { id, name: id, description: '' });
-      sendJson(res, 200, { ok: true, userId, badges });
-      return true;
-    }
-
     return false;
   }
 
@@ -558,6 +339,6 @@ export function createUiRegistryRouter({
       return () => subscribers.delete(fn);
     },
     getManifest: getEffectiveManifest,
-    getGiftHistory: () => [...giftHistory],
+
   };
 }
