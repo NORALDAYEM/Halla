@@ -179,7 +179,7 @@ this._rulesMemory = new Map();
     if (!existing) return false;
     return this._rulesMemory.delete(existing.id);
   }
-  }
+
 
   registerActionHandler(actionType, handler) {
     if (typeof handler !== 'function') {
