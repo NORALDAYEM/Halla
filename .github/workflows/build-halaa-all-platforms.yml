@@ -276,7 +276,8 @@ jobs:
             echo "Process PID for $pkg: $pid"
             if [ -z "$pid" ]; then
               echo "ERROR: $pkg failed to stay running after launch"
-            adb logcat -d -t 200 || true
+                   echo "--- Recent logcat for crash diagnosis ---"
+                   adb logcat -d -t 200 || true
               exit 1
             fi
             adb shell am force-stop "$pkg"
@@ -379,9 +380,9 @@ jobs:
           fi
 
   build-iphone-ipa:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.skip_ios != true }}
-    runs-on: macos-15-intel
-    continue-on-error: true
+      if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.skip_ios || inputs.only_user_app)) }}
+      runs-on: macos-15-intel
+      continue-on-error: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
