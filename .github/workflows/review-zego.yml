@@ -113,6 +113,7 @@ jobs:
       - name: Compile unsigned iOS review build
         working-directory: halaa-user-app-flutter/halaa_user_flutter
         run: |
+          flutter config --no-enable-swift-package-manager
           flutter pub get
           flutter build ios --release --no-codesign
       - name: Launch user app on iPhone simulator
