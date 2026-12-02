@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'halaa_adaptive_image.dart';
 class HalaaRoomsShowcaseTab extends StatefulWidget {
@@ -274,7 +274,7 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
     _searchController.dispose();
     _bannerController.dispose();
     _waveController.dispose();
-    _presenceTimer?.cancel();;
+    _presenceTimer?.cancel();
     super.dispose();
   }
 
@@ -380,7 +380,7 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                             boxShadow: isSelected
                                 ? [
                                     BoxShadow(
-                                      color: cs.primary.withOpacity(0.75),
+                                      color: cs.primary.withValues(alpha: 0.75),
                                       blurRadius: 10,
                                       spreadRadius: 1,
                                     ),
@@ -411,12 +411,12 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-              color: cs.surface.withOpacity(0.75),
+              color: cs.surface.withValues(alpha: 0.75),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: _showSearch
                     ? cs.primary
-                    : cs.primary.withOpacity(0.28),
+                    : cs.primary.withValues(alpha: 0.28),
               ),
             ),
             child: Icon(
@@ -437,18 +437,18 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
       style: TextStyle(color: cs.onSurface, fontSize: 13.5),
       decoration: InputDecoration(
         hintText: 'ابحث عن غرفة أو موضوع...',
-        hintStyle: TextStyle(color: cs.onSurface.withOpacity(0.5)),
+        hintStyle: TextStyle(color: cs.onSurface.withValues(alpha: 0.5)),
         prefixIcon: Icon(Icons.search_rounded, color: cs.primary, size: 20),
         filled: true,
-        fillColor: cs.surface.withOpacity(0.75),
+        fillColor: cs.surface.withValues(alpha: 0.75),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: cs.primary.withOpacity(0.3)),
+          borderSide: BorderSide(color: cs.primary.withValues(alpha: 0.3)),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: cs.primary.withOpacity(0.28)),
+          borderSide: BorderSide(color: cs.primary.withValues(alpha: 0.28)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
@@ -485,13 +485,13 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                       begin: Alignment.topRight,
                       end: Alignment.bottomLeft,
                       colors: [
-                        cs.primary.withOpacity(0.92),
-                        cs.secondary.withOpacity(0.78),
-                        cs.primaryContainer.withOpacity(0.95),
+                        cs.primary.withValues(alpha: 0.92),
+                        cs.secondary.withValues(alpha: 0.78),
+                        cs.primaryContainer.withValues(alpha: 0.95),
                       ],
                     ),
                     border: Border.all(
-                      color: cs.primary.withOpacity(0.4),
+                      color: cs.primary.withValues(alpha: 0.4),
                     ),
                     borderRadius: BorderRadius.circular(18),
                   ),
@@ -508,7 +508,7 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                                 vertical: 3,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.black.withOpacity(0.22),
+                                color: Colors.black.withValues(alpha: 0.22),
                                 borderRadius: BorderRadius.circular(99),
                               ),
                               child: const Text(
@@ -535,7 +535,7 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: Colors.white.withOpacity(0.88),
+                                color: Colors.white.withValues(alpha: 0.88),
                                 fontSize: 11.5,
                               ),
                             ),
@@ -548,9 +548,9 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                         height: 54,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: Colors.white.withOpacity(0.18),
+                          color: Colors.white.withValues(alpha: 0.18),
                           border: Border.all(
-                            color: const Color(0xFFFFD700).withOpacity(0.8),
+                            color: const Color(0xFFFFD700).withValues(alpha: 0.8),
                             width: 1.6,
                           ),
                         ),
@@ -578,7 +578,7 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
               width: isActive ? 16 : 6,
               height: 6,
               decoration: BoxDecoration(
-                color: isActive ? cs.primary : cs.onSurface.withOpacity(0.28),
+                color: isActive ? cs.primary : cs.onSurface.withValues(alpha: 0.28),
                 borderRadius: BorderRadius.circular(99),
               ),
             );
@@ -599,19 +599,19 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                 begin: Alignment.topRight,
                 end: Alignment.bottomLeft,
                 colors: [
-                  cs.surface.withOpacity(0.92),
-                  cs.primary.withOpacity(0.16),
+                  cs.surface.withValues(alpha: 0.92),
+                  cs.primary.withValues(alpha: 0.16),
                 ],
               ),
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: cs.primary.withOpacity(0.32)),
+              border: Border.all(color: cs.primary.withValues(alpha: 0.32)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(Icons.workspace_premium_rounded,
+                    const Icon(Icons.workspace_premium_rounded,
                         color: const Color(0xFFFFD700), size: 18),
                     const SizedBox(width: 5),
                     Text(
@@ -625,9 +625,9 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                   ],
                 ),
                 const SizedBox(height: 10),
-                Row(
+                const Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: const [
+                  children: [
                     _GoldAvatar(label: '1', size: 32),
                     _GoldAvatar(label: '2', size: 36),
                     _GoldAvatar(label: '3', size: 32),
@@ -646,12 +646,12 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                 begin: Alignment.topRight,
                 end: Alignment.bottomLeft,
                 colors: [
-                  cs.surface.withOpacity(0.92),
-                  cs.secondary.withOpacity(0.18),
+                  cs.surface.withValues(alpha: 0.92),
+                  cs.secondary.withValues(alpha: 0.18),
                 ],
               ),
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: cs.secondary.withOpacity(0.34)),
+              border: Border.all(color: cs.secondary.withValues(alpha: 0.34)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -681,10 +681,10 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                         padding: const EdgeInsets.all(5),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: cs.primary.withOpacity(0.18),
+                          color: cs.primary.withValues(alpha: 0.18),
                           boxShadow: [
                             BoxShadow(
-                              color: cs.primary.withOpacity(0.65),
+                              color: cs.primary.withValues(alpha: 0.65),
                               blurRadius: 10,
                               spreadRadius: 1,
                             ),
@@ -727,17 +727,17 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
               decoration: BoxDecoration(
                 color: isSelected
                     ? cs.primary
-                    : cs.surface.withOpacity(0.72),
+                    : cs.surface.withValues(alpha: 0.72),
                 borderRadius: BorderRadius.circular(99),
                 border: Border.all(
                   color: isSelected
                       ? cs.primary
-                      : cs.primary.withOpacity(0.28),
+                      : cs.primary.withValues(alpha: 0.28),
                 ),
                 boxShadow: isSelected
                     ? [
                         BoxShadow(
-                          color: cs.primary.withOpacity(0.35),
+                          color: cs.primary.withValues(alpha: 0.35),
                           blurRadius: 8,
                         ),
                       ]
@@ -748,7 +748,7 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                 style: TextStyle(
                   color: isSelected
                       ? cs.onPrimary
-                      : cs.onSurface.withOpacity(0.85),
+                      : cs.onSurface.withValues(alpha: 0.85),
                   fontSize: 12.5,
                   fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                 ),
@@ -767,9 +767,9 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: cs.surface.withOpacity(0.78),
+          color: cs.surface.withValues(alpha: 0.78),
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: cs.primary.withOpacity(0.22)),
+          border: Border.all(color: cs.primary.withValues(alpha: 0.22)),
         ),
         child: Row(
           children: [
@@ -790,7 +790,7 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                         begin: Alignment.topRight,
                         end: Alignment.bottomLeft,
                         colors: [
-                          room.accentColor.withOpacity(0.85),
+                          room.accentColor.withValues(alpha: 0.85),
                           cs.primaryContainer,
                         ],
                       ),
@@ -833,7 +833,7 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: cs.onSurface.withOpacity(0.68),
+                      color: cs.onSurface.withValues(alpha: 0.68),
                       fontSize: 12,
                     ),
                   ),
@@ -844,9 +844,9 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: cs.primary.withOpacity(0.15),
+                      color: cs.primary.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(99),
-                      border: Border.all(color: cs.primary.withOpacity(0.32)),
+                      border: Border.all(color: cs.primary.withValues(alpha: 0.32)),
                     ),
                     child: Text(
                       room.categoryTag,
@@ -879,10 +879,10 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: cs.primary.withOpacity(0.14),
+                              color: cs.primary.withValues(alpha: 0.14),
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
-                                color: cs.primary.withOpacity(0.28),
+                                color: cs.primary.withValues(alpha: 0.28),
                               ),
                             ),
                             child: Text(
@@ -899,7 +899,7 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: cs.primary.withOpacity(0.14),
+                      color: cs.primary.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: Row(
@@ -931,9 +931,9 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
       decoration: BoxDecoration(
-        color: cs.surface.withOpacity(0.65),
+        color: cs.surface.withValues(alpha: 0.65),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.primary.withOpacity(0.2)),
+        border: Border.all(color: cs.primary.withValues(alpha: 0.2)),
       ),
       child: Column(
         children: [
@@ -942,7 +942,7 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
           Text(
             'لا توجد غرف مطابقة للفلتر الحالي',
             style: TextStyle(
-              color: cs.onSurface.withOpacity(0.8),
+              color: cs.onSurface.withValues(alpha: 0.8),
               fontSize: 13.5,
               fontWeight: FontWeight.w600,
             ),
@@ -969,14 +969,14 @@ class _GoldAvatar extends StatelessWidget {
         shape: BoxShape.circle,
         gradient: LinearGradient(
           colors: [
-            cs.primary.withOpacity(0.35),
-            cs.secondary.withOpacity(0.25),
+            cs.primary.withValues(alpha: 0.35),
+            cs.secondary.withValues(alpha: 0.25),
           ],
         ),
         border: Border.all(color: const Color(0xFFFFD700), width: 2),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFFFD700).withOpacity(0.35),
+            color: const Color(0xFFFFD700).withValues(alpha: 0.35),
             blurRadius: 6,
           ),
         ],
@@ -1007,8 +1007,8 @@ class _CoupleAvatar extends StatelessWidget {
       height: 34,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: cs.primary.withOpacity(0.2),
-        border: Border.all(color: cs.primary.withOpacity(0.75), width: 1.6),
+        color: cs.primary.withValues(alpha: 0.2),
+        border: Border.all(color: cs.primary.withValues(alpha: 0.75), width: 1.6),
       ),
       child: Icon(icon, color: cs.onSurface, size: 18),
     );
