@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { HALLA_DOMAIN_EVENTS } from '../../platform/event-bus.mjs';
 import { DynamicRulesEngine } from './dynamic-rules-engine.mjs';
-
+import { HallaGiftsStoreRepository } from './gifts-store.repository.mjs';
 export const DEFAULT_GIFTS_CATALOG = Object.freeze([
   { giftId: 'rose_glass', name: 'Glass Rose', price: 10, currency: 'GOLD', category: 'classic' },
   { giftId: 'royal_crown', name: 'Royal Crown', price: 500, currency: 'GOLD', category: 'vip' },
@@ -33,9 +33,13 @@ function createHttpError(message, statusCode = 400, code = 'EFFECT_ERROR') {
 }
 
 export class HallaGiftsStoreService {
-  constructor({ communicationEngine = null, eventBus = null, rulesEngine = null } = {}) {
+  constructor({ communicationEngine = null, eventBus = null, rulesEngine = null, db = null, repository = null, strictPersistence = (process.env.NODE_ENV === 'production') } = {}) {
     this.communicationEngine = communicationEngine;
     this.eventBus = eventBus;
+    this.repository = repository || new HallaGiftsStoreRepository({ db });
+    this.db = db || repository?.db || this.repository?.db || null;
+    this.strictPersistence = Boolean(strictPersistence);
+    
     this.gifts = new Map(DEFAULT_GIFTS_CATALOG.map((g) => [g.giftId, { ...g }]));
     this.inventories = new Map();
 
@@ -48,13 +52,105 @@ export class HallaGiftsStoreService {
     this.effectStats = new Map(); // effectId -> stats
     this.idempotencyKeys = new Map(); // key -> { operationType, status, responsePayload, createdAt }
     this.assets = new Map(); // assetId -> { assetId, filename, contentType, buffer, sizeBytes, uploadedBy, createdAt }
-
+    if (this.strictPersistence && !this._hasPersistentStore()) {
+      throw createHttpError('Persistent database or repository is required in production mode', 503, 'PERSISTENT_STORE_REQUIRED');
+    }
+    if (this._isSqliteDb(this.db)) {
+      this.db.exec('CREATE TABLE IF NOT EXISTS gifts_store_state (store_key TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
+      this._hydrateState();
+    }
+    
     this.rulesEngine = rulesEngine || new DynamicRulesEngine({
+      db: this.db,
+      repository: this.repository,
       giftsStoreService: this,
       eventBus: this.eventBus,
     });
   }
 
+  _isSqliteDb(db) {
+    return Boolean(db && typeof db.prepare === 'function' && typeof db.exec === 'function');
+  }
+
+  _hasPersistentStore() {
+    return this._isSqliteDb(this.db) || Boolean(this.repository?.isDbConnected?.()) || Boolean(this.db && typeof this.db.query === 'function');
+  }
+
+  _hydrateState() {
+    if (!this._isSqliteDb(this.db)) return;
+    const row = this.db.prepare("SELECT payload FROM gifts_store_state WHERE store_key = 'main'").get();
+    if (!row || !row.payload) return;
+    const state = JSON.parse(row.payload);
+    if (Array.isArray(state.gifts)) this.gifts = new Map(state.gifts);
+    if (Array.isArray(state.inventories)) {
+      this.inventories = new Map(
+        state.inventories.map(([userId, entries]) => [userId, new Map(Array.isArray(entries) ? entries : [])])
+      );
+    }
+    if (Array.isArray(state.effects)) this.effects = new Map(state.effects);
+    if (Array.isArray(state.effectCodeIndex)) this.effectCodeIndex = new Map(state.effectCodeIndex);
+    if (Array.isArray(state.effectVersions)) this.effectVersions = new Map(state.effectVersions);
+    if (Array.isArray(state.effectRelations)) this.effectRelations = new Map(state.effectRelations);
+    if (Array.isArray(state.dynamicInventories)) {
+      this.dynamicInventories = new Map(
+        state.dynamicInventories.map(([userId, entries]) => [userId, new Map(Array.isArray(entries) ? entries : [])])
+      );
+    }
+    if (Array.isArray(state.effectStats)) this.effectStats = new Map(state.effectStats);
+    if (Array.isArray(state.idempotencyKeys)) this.idempotencyKeys = new Map(state.idempotencyKeys);
+    if (Array.isArray(state.assets)) {
+      this.assets = new Map(
+        state.assets.map(([assetId, a]) => {
+          const { dataBase64, ...rest } = a || {};
+          return [
+            assetId,
+            {
+              ...rest,
+              buffer: dataBase64 ? Buffer.from(dataBase64, 'base64') : (a?.buffer || Buffer.alloc(0)),
+            },
+          ];
+        })
+      );
+    }
+  }
+
+  _persistState() {
+    if (!this._isSqliteDb(this.db)) return;
+    const payload = JSON.stringify({
+      gifts: Array.from(this.gifts.entries()),
+      inventories: Array.from(this.inventories.entries()).map(([userId, innerMap]) => [
+        userId,
+        Array.from(innerMap.entries()),
+      ]),
+      effects: Array.from(this.effects.entries()),
+      effectCodeIndex: Array.from(this.effectCodeIndex.entries()),
+      effectVersions: Array.from(this.effectVersions.entries()),
+      effectRelations: Array.from(this.effectRelations.entries()),
+      dynamicInventories: Array.from(this.dynamicInventories.entries()).map(([userId, innerMap]) => [
+        userId,
+        Array.from(innerMap.entries()),
+      ]),
+      effectStats: Array.from(this.effectStats.entries()),
+      idempotencyKeys: Array.from(this.idempotencyKeys.entries()),
+      assets: Array.from(this.assets.entries()).map(([assetId, a]) => {
+        const { buffer, ...rest } = a || {};
+        return [
+          assetId,
+          {
+            ...rest,
+            dataBase64: buffer ? Buffer.from(buffer).toString('base64') : (a?.dataBase64 || ''),
+          },
+        ];
+      }),
+    });
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        "INSERT INTO gifts_store_state (store_key, payload, updated_at) VALUES ('main', ?, ?) ON CONFLICT(store_key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at"
+      )
+      .run(payload, now);
+  }
+  
   // --- Legacy Gift Catalog & Sending ---
   listGifts() {
     return Array.from(this.gifts.values());
@@ -65,6 +161,7 @@ export class HallaGiftsStoreService {
       throw createHttpError('Valid giftId, name, and positive price are required', 400, 'INVALID_GIFT');
     }
     this.gifts.set(gift.giftId, { ...gift });
+    this._persistState();
     return this.gifts.get(gift.giftId);
   }
 
@@ -77,9 +174,11 @@ export class HallaGiftsStoreService {
     if (!this.inventories.has(userId)) this.inventories.set(userId, new Map());
     const map = this.inventories.get(userId);
     map.set(itemId, (map.get(itemId) || 0) + qty);
+    this._persistState();
   }
 
-  async sendGift({ senderId, recipientId, roomId, giftId, quantity = 1, idempotencyKey = null }) {
+  async sendGift({ senderId, recipientId, roomId, giftId, quantity = 1, idempotencyKey = null }
+    return this._withIdempotency(idempotencyKey, 'send_gift', async () => {) {
     const gift = this.gifts.get(giftId);
     if (!gift) throw createHttpError(`Gift not found: ${giftId}`, 404, 'GIFT_NOT_FOUND');
     const qty = Number(quantity);
@@ -105,6 +204,7 @@ export class HallaGiftsStoreService {
       });
     }
     return { txId, senderId, recipientId, roomId, giftId, quantity: qty, totalPrice, totalCost: totalPrice };
+    });
   }
 
   // --- Dynamic Effects CRUD & Versioning ---
@@ -243,6 +343,7 @@ export class HallaGiftsStoreService {
     this.effectRelations.set(id, []);
     this._recordVersion(effect, { changeSummary: 'Initial version', changedBy: actorId });
     this._getOrCreateStats(id);
+    this._persistState();
     return clone(effect);
   }
 
@@ -297,6 +398,7 @@ export class HallaGiftsStoreService {
 
     this.effects.set(existing.id, next);
     this._recordVersion(next, { changeSummary, changedBy: actorId });
+    this._persistState();
     return clone(next);
   }
 
@@ -305,9 +407,11 @@ export class HallaGiftsStoreService {
     if (hard) {
       this.effects.delete(existing.id);
       this.effectCodeIndex.delete(existing.code);
+      this._persistState();
       return { deleted: true, hard: true, id: existing.id };
     }
     const updated = this.updateEffect(existing.id, { isActive: false }, actorId, 'Soft delete effect');
+    this._persistState();
     return { deleted: true, hard: false, effect: updated };
   }
 
@@ -336,6 +440,7 @@ export class HallaGiftsStoreService {
       isRollback: true,
       rollbackFromVersion: targetNum,
     });
+    this._persistState();
     return clone(restored);
   }
 
@@ -366,6 +471,7 @@ export class HallaGiftsStoreService {
     };
     relations.push(relation);
     this.effectRelations.set(existing.id, relations);
+    this._persistState();
     return clone(relation);
   }
 
@@ -384,6 +490,7 @@ export class HallaGiftsStoreService {
     if (idx === -1) throw createHttpError(`Relation not found: ${relationId}`, 404, 'RELATION_NOT_FOUND');
     const [removed] = relations.splice(idx, 1);
     this.effectRelations.set(existing.id, relations);
+    this._persistState();
     return { removed: true, relation: clone(removed) };
   }
 
@@ -472,6 +579,7 @@ export class HallaGiftsStoreService {
       existing.isActive = true;
       if (expiresAt) existing.expiresAt = expiresAt;
       existing.updatedAt = now.toISOString();
+      this._persistState();
       return clone(existing);
     }
 
@@ -493,13 +601,30 @@ export class HallaGiftsStoreService {
       updatedAt: now.toISOString(),
     };
     userMap.set(effect.id, entry);
+    this._persistState();
     return clone(entry);
   }
 
   // --- Atomic Buy / Send / Activate with Idempotency-Key ---
   async _withIdempotency(idempotencyKey, operationType, fn) {
     if (idempotencyKey) {
+      if (this._isSqliteDb(this.db)) this._hydrateState();
       const existing = this.idempotencyKeys.get(idempotencyKey);
+      if (!existing && this.repository?.isDbConnected?.()) {
+        const dbExisting = await this.repository.getIdempotencyKey(idempotencyKey);
+        if (dbExisting) {
+          const opType = dbExisting.operationType || dbExisting.operation_type;
+          if (opType !== operationType) {
+            throw createHttpError('Idempotency key used for different operation', 409, 'IDEMPOTENCY_CONFLICT');
+          }
+          if (dbExisting.status === 'processing') {
+            throw createHttpError('Operation already in progress', 409, 'IDEMPOTENCY_IN_PROGRESS');
+          }
+          if (dbExisting.status === 'completed') {
+            return { ...clone(dbExisting.responsePayload || dbExisting.response_payload), idempotentReplay: true };
+          }
+        }
+      }
       if (existing) {
         if (existing.operationType !== operationType) {
           throw createHttpError('Idempotency key used for different operation', 409, 'IDEMPOTENCY_CONFLICT');
@@ -517,6 +642,8 @@ export class HallaGiftsStoreService {
         responsePayload: null,
         createdAt: new Date().toISOString(),
       });
+this._persistState();
+      if (this.repository?.isDbConnected?.()) { try { await this.repository.saveIdempotencyKey({ idempotencyKey, operationType, status: 'processing', responsePayload: null, errorMessage: null }); } catch {} }
     }
 
     try {
@@ -528,6 +655,8 @@ export class HallaGiftsStoreService {
           responsePayload: clone(result),
           createdAt: new Date().toISOString(),
         });
+        this._persistState();
+        if (this.repository?.isDbConnected?.()) { try { await this.repository.saveIdempotencyKey({ idempotencyKey, operationType, status: 'completed', responsePayload: clone(result), errorMessage: null }); } catch {} }
       }
       return result;
     } catch (err) {
@@ -538,6 +667,8 @@ export class HallaGiftsStoreService {
           errorMessage: err.message,
           createdAt: new Date().toISOString(),
         });
+        this._persistState();
+        if (this.repository?.isDbConnected?.()) { try { await this.repository.saveIdempotencyKey({ idempotencyKey, operationType, status: 'failed', responsePayload: null, errorMessage: err.message }); } catch {} }
       }
       throw err;
     }
@@ -609,6 +740,7 @@ export class HallaGiftsStoreService {
           txId, userId, effectId: effect.id, code: effect.code, quantity: qty, totalPrice, currencyType: effect.currencyType,
         }});
       }
+      this._persistState();
 
       return { txId, userId, effectId: effect.id, quantity: qty, totalPrice, inventoryEntry };
     });
@@ -690,6 +822,7 @@ export class HallaGiftsStoreService {
           txId, senderId, receiverId, roomId, effectId: effect.id, code: effect.code, quantity: qty, totalPrice, paidFromInventory,
         }});
       }
+      this._persistState();
 
       return { txId, senderId, receiverId, roomId, effectId: effect.id, quantity: qty, totalPrice, paidFromInventory, receiverEntry };
     });
@@ -731,6 +864,7 @@ export class HallaGiftsStoreService {
         userId, effectId: effect.id, slot: entry.equippedSlot, active: entry.isEquipped, roomId }
       });
     }
+    this._persistState();
 
     return clone(entry);
   }
@@ -793,6 +927,7 @@ export class HallaGiftsStoreService {
       createdAt: new Date().toISOString(),
     };
     this.assets.set(assetId, asset);
+    this._persistState();
     return {
       assetId,
       filename: asset.filename,
