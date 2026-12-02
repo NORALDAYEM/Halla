@@ -142,7 +142,7 @@ jobs:
               local old_apk="$RUNNER_TEMP/previous/$apk"
               [ -f "$old_apk" ] || { echo "Downloaded $apk not found at $old_apk"; exit 1; }
               local old_sha old_badging old_pkg old_vc
-              old_sha=$("$signer" verify --print-certs "$old_apk" | grep -m1 "Signer #1 certificate SHA-256 digest:" | awk '{print $NF}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+              old_sha=$("$signer" verify --print-certs "$old_apk" | grep -im1 "SHA-256 digest:" | awk '{print $NF}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
               old_badging=$("$aapt2" dump badging "$old_apk" | head -n 1)
               old_pkg=$(parse_badging_field "$old_badging" "name")
               old_vc=$(parse_badging_field "$old_badging" "versionCode")
