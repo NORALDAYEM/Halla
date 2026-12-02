@@ -1,4 +1,6 @@
+import { SqliteGiftRepository, commerceError } from './src/modules/gifts-store/sqlite-gift-repository.mjs';
 import crypto from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
@@ -67,13 +69,15 @@ async function presence(){
 const roomIds = new Set(JSON.parse(env.HALAA_ROOM_IDS || '["r1","r2","r3","r4","r5","r6"]'));
 function fail(status, message) { throw Object.assign(new Error(message), {status}); }
 async function identity(req) {
-  if (!authReady) fail(503,'خدمة الحسابات غير متصلة');
   const authorization = req.headers.authorization || '';
   if (!authorization.startsWith('Bearer ')) fail(401,'سجّل الدخول أولاً');
+  if (!authReady) fail(503,'خدمة الحسابات غير متصلة');
   const result = await fetch(new URL('/auth/v1/user',env.SUPABASE_URL), {headers:{authorization,apikey:env.SUPABASE_PUBLISHABLE_KEY},signal:AbortSignal.timeout(8000)});
   if (!result.ok) fail(401,'انتهت جلسة الدخول');
   const user = await result.json();
   if (!user.id || !user.email_confirmed_at) fail(403,'أكّد بريدك أولاً');
+  try { assertUserNotRestricted(db,user.id); } catch { throw commerceError('USER_RESTRICTED',403); }
+  db.prepare('INSERT OR IGNORE INTO commerce_accounts VALUES(?)').run(user.id);
   return user;
 }
 async function guestIdentity(req) {
@@ -107,8 +111,45 @@ export function validAd(a) {
     && ['start','end'].every(k=>a[k]===null || Number.isFinite(a[k])) && (a.start===null || a.end===null || a.start<a.end);
 }
 const validRoom = room => typeof room === 'string' && (roomIds.has(room) || Boolean(read('room:'+room)));
+const repository = new SqliteGiftRepository({db});
+function admit(user,room,ttl) {
+  db.prepare('INSERT INTO gift_admissions VALUES(?,?,?,?) ON CONFLICT(room_id,user_id) DO UPDATE SET guest=excluded.guest,expires_at=excluded.expires_at')
+    .run(room,user.id,Number(Boolean(user.isGuest)),Date.now()+ttl);
+}
+function checkRoom(user,room) {
+  if (!validRoom(room)) throw commerceError('ROOM_NOT_FOUND',404);
+  if (read('zego-ban:'+room+':'+user.id) || roomBan(room,user.id)) throw commerceError('ROOM_FORBIDDEN',403);
+  if (user.isGuest && !getRoomConfig(room).allowGuestEntry) throw commerceError('GUEST_ENTRY_DISABLED',403);
+}
+function roomBan(room,id) {
+  const ban=centralAdmin.voiceRoom(room).bannedUsers[id];
+  return ban && Date.parse(ban.until)>Date.now();
+}
+function commercePolicy({user,recipientId,roomId,operation}) {
+  const manifest=centralAdmin.manifest();
+  if (manifest.features.wallet?.enabled===false || (operation!=='transfer' && (manifest.features.gifts_store?.enabled===false ||
+      centralAdmin.controlSync.getCurrentConfig().value.features.gifts===false))) throw commerceError('FEATURE_DISABLED',503);
+  if (operation==='transfer' && !manifest.permissions.canTransferWallet || operation==='send' && !manifest.permissions.canSendGift) throw commerceError('FORBIDDEN',403);
+  let guest = Boolean(user.isGuest);
+  if (roomId) {
+    checkRoom(user,roomId);
+    const admission=db.prepare('SELECT guest FROM gift_admissions WHERE room_id=? AND user_id=? AND expires_at>?');
+    if (!admission.get(roomId,user.id,Date.now())) throw commerceError('ROOM_ADMISSION_REQUIRED',403);
+    const recipient=admission.get(roomId,recipientId,Date.now());
+    if (!recipient) throw commerceError('RECIPIENT_NOT_FOUND',404);
+    if (read('zego-ban:'+roomId+':'+recipientId) || roomBan(roomId,recipientId)) throw commerceError('ROOM_FORBIDDEN',403);
+    const config=getRoomConfig(roomId);
+    guest ||= Boolean(recipient.guest);
+    if (!config.allowGifts || (guest && !config.allowGuestGifts)) throw commerceError('ROOM_GIFTS_DISABLED',403);
+  }
+  if (recipientId && !guest && !db.prepare('SELECT 1 FROM commerce_accounts WHERE user_id=?').get(recipientId)) throw commerceError('RECIPIENT_NOT_FOUND',404);
+  if (recipientId && !guest) try { assertUserNotRestricted(db,recipientId); } catch { throw commerceError('USER_RESTRICTED',403); }
+  return guest;
+}
 const centralAdmin = createCentralAdminSystem({
-  ledgerStorage:{load:()=>read('finance:ledger'),save:value=>write('finance:ledger',value)},
+  repository, read, identity, guestIdentity, roomCheck:checkRoom, policy:commercePolicy,
+  roomOwner:room=>read('room:'+room)?.owner || null, dataDir:env.HALAA_DATA_DIR,
+  ledgerStorage:{atomic:fn=>repository.atomic(fn),load:()=>read('finance:ledger'),save:value=>write('finance:ledger',value)},
   manageVoiceRoom(data) {
     if(!validRoom(data.room)) fail(404,'الغرفة غير موجودة');
     const target=data.target;
@@ -123,19 +164,21 @@ const centralAdmin = createCentralAdminSystem({
 const DEFAULT_ROOM_CONFIG = {micCount:9,roomLevel:1,levels:DEFAULT_ROOM_LEVELS,allowGuestMic:true,allowGuestEntry:true, allowGuestGifts:true,allowGifts:true,allowChat:true,welcomeMessage:'أهلاً بكم في غرفة هلاا الصوتية',roomTitleArabic:''};
 const normalizeRoomConfig = (raw={}) => { const c = {...DEFAULT_ROOM_CONFIG,...(raw&&typeof raw==='object'?raw:{})}; const m = Number(c.micCount), l = Number(c.roomLevel); c.micCount = Number.isInteger(m)?Math.min(16,Math.max(2,m)):9; c.roomLevel = Number.isInteger(l)?Math.min(10,Math.max(1,l)):1; c.levels = Array.isArray(c.levels)&&c.levels.length?c.levels:DEFAULT_ROOM_LEVELS; c.allowGuestMic = Boolean(c.allowGuestMic); c.allowGuestEntry = Boolean(c.allowGuestEntry); c.allowGuestGifts = Boolean(c.allowGuestGifts); c.allowGifts = Boolean(c.allowGifts); c.allowChat = Boolean(c.allowChat); c.welcomeMessage = typeof c.welcomeMessage==='string'&&c.welcomeMessage.trim()?c.welcomeMessage:DEFAULT_ROOM_CONFIG.welcomeMessage; c.roomTitleArabic = typeof c.roomTitleArabic==='string'?c.roomTitleArabic:''; return c; };
 if (!read('rooms-config:global')) write('rooms-config:global', DEFAULT_ROOM_CONFIG); const getRoomConfig = (room='') => { const g = read('rooms-config:global') || DEFAULT_ROOM_CONFIG; const r = room ? (read('rooms-config:'+room) || {}) : {}; return normalizeRoomConfig({...g,...r}); };
-createServer(async(req,res)=>{
+const timer = setInterval(() => centralAdmin.delivery.drain().catch(() => {}), 250);
+timer.unref();
+export const server=createServer(async(req,res)=>{
   try {
-    if (await centralAdmin.handleRequest(req, res)) return;
     const path=new URL(req.url,'http://localhost').pathname;
-    if(req.method==='GET' && ['/health','/healthz'].includes(path)) return json(res,200,{ok:true,service:'halaa-room-service',voice:{provider:'zego',configured:zegoReady},authConfigured:authReady});
+    if(req.method==='GET' && ['/health','/healthz'].includes(path)) return json(res,200,{ok:true,service:'halaa-room-service',voice:{provider:'zego',configured:zegoReady},authConfigured:authReady,commerce:centralAdmin.delivery.health()});
     if(path.startsWith('/api/') && req.headers.origin==='https://noraldayem.github.io'){
       res.setHeader('Access-Control-Allow-Origin',req.headers.origin);
       res.setHeader('Vary','Origin');
       if(req.method==='OPTIONS'){
-        res.writeHead(204,{'Access-Control-Allow-Methods':'GET, POST, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, x-guest-id'});
+        res.writeHead(204,{'Access-Control-Allow-Methods':'GET, POST, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, x-guest-id, Idempotency-Key'});
         return res.end();
       }
     }
+    if (await centralAdmin.handleRequest(req,res)) return;
     const MEDIA_CATEGORIES = ['badges', 'gifts', 'mic-shapes', 'mic-backgrounds', 'rooms', 'backgrounds', 'avatars', 'moments', 'files'];
     const isSafeMediaKey = (key) => typeof key === 'string' && key.startsWith('app-media/') && key.length > 10 && !key.includes('..') && !key.includes('\\') && !key.includes('\0');
     if(req.method === 'GET' && path === '/api/media/status') { const cfg = getIdriveConfig(); return json(res, 200, { configured: isIdriveConfigured(), bucket: cfg.bucket, region: cfg.region, endpoint: cfg.endpoint, categories: MEDIA_CATEGORIES }); }
@@ -165,7 +208,8 @@ const roomCfg=getRoomConfig(room); if(user.isGuest && roomCfg.allowGuestEntry===
       const seats=read('seats:'+room)||{};
       for(const seat of Object.values(seats)) if(seat.userID===userID&&seat.expires>Date.now()) seat.expires=Date.now()+60000;
       write('seats:'+room,seats);
-      write('member:'+userID,{id:userID})
+      write('member:'+userID,{id:userID});
+      admit(user,room,900000);
       const cfg=getRoomConfig(room);const roomConfig={micCount:cfg.micCount,roomLevel:cfg.roomLevel,levels:cfg.levels,allowGifts:cfg.allowGifts,allowChat:cfg.allowChat,allowGuestMic:cfg.allowGuestMic,welcomeMessage:cfg.welcomeMessage,allowGuestEntry:cfg.allowGuestEntry};
     try { const ip = clientIp(req); const meta = user.user_metadata || {}; upsertUser(db, { id: user.id, username: meta.username || meta.full_name || meta.nickname || user.email || user.id, display_name: meta.full_name || meta.name || meta.nickname || user.email || user.id, email: user.email || null, phone: user.phone || null, last_ip: ip, last_login_at: new Date().toISOString() }); if (ip) recordUserIp(db, user.id, ip, 'zego-token', req.headers['user-agent'] || null); } catch {}
       const payload=JSON.stringify({room_id:roomID,privilege:{1:1,2:grant(role).canPublish?1:0},stream_id_list:null});
@@ -190,32 +234,7 @@ const roomCfg=getRoomConfig(room); if(user.isGuest && roomCfg.allowGuestEntry===
       write('seats:'+data.room,seats);
       return json(res,200,{ok:true});
     }
-    if(req.method==='GET' && path==='/api/wallet') {
-      const user=await identity(req);
-      return json(res,200,{coins:centralAdmin.ledgerService.getBalance(user.id,'COINS'),diamonds:centralAdmin.ledgerService.getBalance(user.id,'DIAMONDS')});
-    }
-    if(path==='/api/gifts' && (req.method==='POST'||req.method==='GET')) {
-      const user=await guestIdentity(req);
-      const data=req.method==='POST'?await body(req):Object.fromEntries(new URL(req.url,'http://localhost').searchParams);
-      if(!validRoom(data.room)) fail(404,'الغرفة غير موجودة');
-      if(read('zego-ban:'+data.room+':'+user.id)) fail(403,'الدخول ممنوع');
-    if(user.isGuest) write('member:'+user.id,{id:user.id});
-      if(req.method==='GET') {
-        const gifts=[...centralAdmin.ledgerService.idempotencyCache.values()].filter(g=>g.roomId===data.room&&g.giftId).slice(-50);
-              return json(res,200,{gifts:[...gifts,...(read('guest-gifts:'+data.room)||[])].slice(-50)});
-      }
-      if(centralAdmin.controlSync.getCurrentConfig().value.features.gifts===false) fail(503,'الهدايا متوقفة مؤقتاً');
-      if(typeof data.recipientId!=='string'||!read('member:'+data.recipientId)) fail(404,'المستلم غير موجود');
-    if(user.isGuest||String(data.recipientId).startsWith('guest_')){
-      const key='guest-gifts:'+data.room,list=read(key)||[],idem=typeof data.idempotencyKey==='string'&&data.idempotencyKey?data.idempotencyKey:null;
-      const existing=idem?list.find(g=>g.idempotencyKey===idem):null;
-      if(existing) return json(res,200,{ok:true,gift:existing,idempotent:true});
-      const gift={id:crypto.randomUUID(),senderId:user.id,recipientId:data.recipientId,giftId:data.giftId,roomId:data.room,idempotencyKey:idem,isGuest:true,createdAt:Date.now()};
-      list.push(gift);write(key,list.slice(-100));
-      return json(res,200,{ok:true,gift});
-    }
-      return json(res,200,centralAdmin.ledgerService.sendGift({senderId:user.id,recipientId:data.recipientId,giftId:data.giftId,roomId:data.room,idempotencyKey:data.idempotencyKey}));
-    }
+
   if(req.method==='GET' && path==='/api/users/levels') return json(res, 200, getLevelsAndPermissions(db));
   if(req.method==='GET' && path==='/api/users') { const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, listUsers(db, { search: q.get('search') || q.get('q') || q.get('username') || q.get('email') || q.get('phone') || undefined, ip: q.get('ip') || undefined, country_code: q.get('country_code') || q.get('country') || undefined, gender: q.get('gender') || undefined, level: q.get('level') ? Number(q.get('level')) : undefined, role: q.get('role') || undefined, status: q.get('status') || undefined, limit: q.get('limit') ? Number(q.get('limit')) : undefined, offset: q.get('offset') ? Number(q.get('offset')) : undefined })); }
   if(req.method==='POST' && path==='/api/users') { const data = await body(req); const ip = data.last_ip || data.ip || clientIp(req); const saved = upsertUser(db, { ...data, last_ip: ip }); if (saved?.id && ip) recordUserIp(db, saved.id, ip, data.action || 'register', req.headers['user-agent'] || null, data.country_code || null); return json(res, 200, getUserFullProfile(db, saved.id) || saved); }
@@ -289,6 +308,16 @@ const requireRbac = async (section, operation, scope = {}) => { const adminId = 
     }
     const token=new AccessToken(env.LIVEKIT_API_KEY,env.LIVEKIT_API_SECRET,{identity:user.id,name:String(user.user_metadata?.display_name||'عضو').slice(0,60),ttl:'5m',metadata:JSON.stringify({role})});
     token.addGrant({roomJoin:true,room,...grant(role),canUpdateOwnMetadata:false});
-    return json(res,200,{url:env.LIVEKIT_URL,token:await token.toJwt(),role});
-  } catch(e){return json(res,e.status||e.statusCode||503,{error:(e.status||e.statusCode)?e.message:'تعذر إتمام الاتصال بالخدمة'});}
-}).listen(Number(env.PORT||3000),'0.0.0.0');
+    const jwt=await token.toJwt();
+    admit(user,data.room,300000);
+    return json(res,200,{url:env.LIVEKIT_URL,token:jwt,role});
+  } catch(e) {
+    const status=e.status||e.statusCode||503;
+    const error=status>=500 && !e.code ? 'Service unavailable' : e.message;
+    return json(res,status,{ok:false,error,code:typeof e.code==='string' && e.statusCode ? e.code : ({401:'UNAUTHORIZED',403:'FORBIDDEN',503:'SERVICE_UNAVAILABLE'})[status] || 'REQUEST_FAILED'});
+  }
+});
+server.on('close', () => clearInterval(timer));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  server.listen(Number(env.PORT||3000),'0.0.0.0');
+}
