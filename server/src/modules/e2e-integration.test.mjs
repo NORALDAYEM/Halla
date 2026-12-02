@@ -166,7 +166,7 @@ test('Admin Permissions & Audit Immutability: RBAC denial, audit hash chain, and
 
   const unprivilegedActor = { id: 'actor-no-perms', roles: [] };
   assert.equal(
-    rbac.hasPermissionRaw(unprivilegedActor, 'finance.payout.approve', { type: 'GLOBAL' }),
+    rbac.hasPermissionRaw(unprivilegedActor, 'finance.payout.approve', { type: 'GLOBAL' }.allowed,
     false,
   );
 
