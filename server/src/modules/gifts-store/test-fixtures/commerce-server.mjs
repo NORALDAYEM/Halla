@@ -26,7 +26,7 @@ import {
   updateUser,
   setUserPermission,
   recordUserIp,
-} from '../../../../users-db.mjs';
+} from '../../../users-db.mjs';
 import {
   initHalaaCoreDB,
   loginWithIdentity,
