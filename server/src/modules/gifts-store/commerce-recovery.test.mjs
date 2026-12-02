@@ -10,7 +10,8 @@ import {FinancialLedgerService} from '../finance/ledger.service.mjs';
 import {CommerceDelivery} from '../../platform/sqlite-commerce-delivery.mjs';
 import {HallaEventBus} from '../../platform/event-bus.mjs';
 import {rehearse} from '../../../scripts/rehearse-gift-migration.mjs';
-
+import { HallaFinancialOutboxEngine } from '../../platform/financial-outbox.mjs';
+import { HallaModuleRegistry } from '../../platform/module-registry.mjs';
 import { HallaGiftsStoreService } from './gifts-store.service.mjs';
 function files(t) {
   const dir=mkdtempSync(path.join(os.tmpdir(),'halla-recovery-'));
@@ -199,4 +200,104 @@ test('HallaGiftsStoreService prevents concurrent double debit with same idempote
   assert.equal(rejected.length, 1);
   assert.equal(rejected[0].reason?.code, 'IDEMPOTENCY_IN_PROGRESS');
   db.close();
+});
+test('FinancialOutbox recovers DLQ events without double debit and updates ModuleRegistry runtime health', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'halla-outbox-dlq-'));
+const db = new DatabaseSync(path.join(dir, 'outbox.sqlite'));
+db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 10000;');
+try {
+const outbox = new HallaFinancialOutboxEngine({ maxRetries: 2, baseBackoffMs: 0 });
+const moduleRegistry = new HallaModuleRegistry();
+outbox.executeAtomic({
+idempotencyKey: 'dlq-recover-1',
+fingerprintPayload: { amount: 150, currency: 'COINS' },
+ledgerPairs: [{ debitAccount: 'wallet:alice', creditAccount: 'platform:escrow', amount: 150, currency: 'COINS', reason: 'gift_purchase' }],
+outboxEvent: { type: 'gifts.purchased', payload: { orderId: 'ord-1', amount: 150 }, idempotencyKey: 'dlq-recover-1' },
+});
+let nowMs = Date.now();
+  for (let i = 0; i < 10 && outbox.getSnapshot().deadLetterCount === 0; i += 1) {
+nowMs += 60_000;
+    await outbox.dispatchOutbox({
+handler: async () => { throw new Error('downstream_unavailable'); },
+nowMs,
+});
+}
+const dlqSnapshot = outbox.getSnapshot();
+assert.equal(dlqSnapshot.deadLetterCount, 1);
+moduleRegistry.syncRuntimeHealth({ dbConnected: true, outboxSnapshot: dlqSnapshot });
+assert.equal(moduleRegistry.getModuleControlCenterSnapshot().runtimeHealth.outbox.deadLetterCount, 1);
+let deliveredCount = 0;
+const replayResult = await outbox.replayDeadLetterQueue({
+handler: async () => { deliveredCount += 1; },
+});
+assert.equal(replayResult.replayed, 1);
+assert.equal(replayResult.remaining, 0);
+assert.equal(deliveredCount, 1);
+const recoveredSnapshot = outbox.getSnapshot();
+assert.equal(recoveredSnapshot.ledgerZeroSumValid, true);
+assert.equal(outbox.getLedgerBalance('wallet:alice', 'COINS'), -150);
+assert.equal(outbox.getLedgerBalance('platform:escrow', 'COINS'), 150);
+assert.equal(recoveredSnapshot.deadLetterCount, 0);
+moduleRegistry.syncRuntimeHealth({ dbConnected: true, outboxSnapshot: recoveredSnapshot });
+assert.equal(moduleRegistry.getModuleControlCenterSnapshot().runtimeHealth.outbox.deadLetterCount, 0);
+} finally {
+db.close();
+rmSync(dir, { recursive: true, force: true });
+}
+});
+test('HallaGiftsStoreService links effect assets to IDrive e2 storage and persists across restart', async () => {
+const dir = mkdtempSync(path.join(os.tmpdir(), 'halla-idrive-effect-'));
+const dbPath = path.join(dir, 'gifts.sqlite');
+let db1 = new DatabaseSync(dbPath);
+db1.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 10000;');
+let db2 = null;
+try {
+const uploadedObjects = new Map();
+const endpoint = 'https://' + 'idrive-e2.local';
+const idrive = {
+isIdriveConfigured: () => true,
+getIdriveConfig: () => ({ bucket: 'halla-effects-bucket', endpoint }),
+uploadToIdrive: async ({ key, body, contentType }) => {
+uploadedObjects.set(key, { body, contentType });
+return { key, bucket: 'halla-effects-bucket' };
+},
+getFromIdrive: async ({ key }) => uploadedObjects.get(key) || null,
+};
+const service1 = new HallaGiftsStoreService({ db: db1, idrive });
+const fx = service1.createEffect({
+code: 'fx_idrive_1',
+name: 'IDrive Effect',
+priceCoins: 100,
+isActive: true,
+isPurchasable: true,
+currencyType: 'coins',
+});
+const uploadResult = await service1.uploadAsset({
+filename: 'sparkle.svga',
+contentType: 'application/octet-stream',
+dataBase64: Buffer.from('svga-binary-payload').toString('base64'),
+uploadedBy: 'admin-1',
+effectId: fx.id,
+});
+const persisted1 = service1.getEffect(fx.id);
+const expectedKey = uploadResult?.asset?.storageKey || uploadResult?.storageKey || persisted1.storageKey;
+assert.ok(expectedKey);
+assert.equal(persisted1.storageKey, expectedKey);
+assert.equal(persisted1.storageBucket, 'halla-effects-bucket');
+assert.equal(persisted1.cdnUrl, `${endpoint}/halla-effects-bucket/${expectedKey}`);
+assert.ok(uploadedObjects.has(expectedKey));
+db1.close();
+db1 = null;
+db2 = new DatabaseSync(dbPath);
+db2.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 10000;');
+const service2 = new HallaGiftsStoreService({ db: db2, idrive });
+const persisted2 = service2.getEffect(fx.id);
+assert.equal(persisted2.storageKey, expectedKey);
+assert.equal(persisted2.storageBucket, 'halla-effects-bucket');
+assert.equal(persisted2.cdnUrl, `${endpoint}/halla-effects-bucket/${expectedKey}`);
+} finally {
+if (db1) db1.close();
+if (db2) db2.close();
+rmSync(dir, { recursive: true, force: true });
+}
 });

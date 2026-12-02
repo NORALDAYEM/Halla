@@ -96,7 +96,7 @@ export class HallaModuleRegistry {
     this.appVersion = HALLA_APP_VERSION;
     this.modules = new Map();
     this.compatibilityMatrix = new Map();
-    this.versionHistory = new Map();
+    this.versionHistory = new Map(); this.runtimeHealth = { dbConnected: null, outbox: null, dlq: null, updatedAt: null };
     const now = new Date().toISOString();
     for (const spec of INITIAL_MODULES_SPEC) {
       this.modules.set(spec.id, {
@@ -111,7 +111,7 @@ export class HallaModuleRegistry {
         currentVersion: spec.version, supportedMobileAppMin: '3.0.0',
       });
     }
-  }
+  } syncRuntimeHealth({ dbConnected = null, outboxSnapshot = null, eventBusStatus = null } = {}) { this.runtimeHealth = { dbConnected, outbox: outboxSnapshot, dlq: { eventBusDeadLetters: eventBusStatus?.deadLetterCount ?? eventBusStatus?.dlqCount ?? 0, outboxDeadLetters: outboxSnapshot?.deadLetterCount ?? 0 }, updatedAt: new Date().toISOString() }; if (typeof dbConnected === 'boolean') { for (const mod of this.modules.values()) { mod.databaseStatus = dbConnected ? 'connected' : 'disconnected'; } } return this.runtimeHealth; }
   getModule(moduleId) { return this.modules.get(moduleId) || null; }
   getDependents(moduleId) {
     const out = [];
@@ -142,7 +142,7 @@ export class HallaModuleRegistry {
       activeModules: modules.filter((m) => m.status === 'active').length,
       maintenanceModules: modules.filter((m) => m.maintenanceMode).length,
       disabledModules: modules.filter((m) => !m.enabled).length,
-      domainsSummary, modules,
+      domainsSummary, modules, runtimeHealth: this.runtimeHealth,
     };
   }
   recordOperation(moduleId, { latencyMs = 0, error = null } = {}) {

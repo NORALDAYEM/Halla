@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { HALLA_DOMAIN_EVENTS } from '../../platform/event-bus.mjs';
 import { DynamicRulesEngine } from './dynamic-rules-engine.mjs';
 import { HallaGiftsStoreRepository } from './gifts-store.repository.mjs';
+import * as idriveStorage from '../../../idrive-storage.mjs';
 export const DEFAULT_GIFTS_CATALOG = Object.freeze([
   { giftId: 'rose_glass', name: 'Glass Rose', price: 10, currency: 'GOLD', category: 'classic' },
   { giftId: 'royal_crown', name: 'Royal Crown', price: 500, currency: 'GOLD', category: 'vip' },
@@ -33,10 +34,11 @@ function createHttpError(message, statusCode = 400, code = 'EFFECT_ERROR') {
 }
 
 export class HallaGiftsStoreService {
-  constructor({ communicationEngine = null, eventBus = null, rulesEngine = null, db = null, repository = null, strictPersistence = (process.env.NODE_ENV === 'production') } = {}) {
+  constructor({ communicationEngine = null, eventBus = null, rulesEngine = null, db = null, repository = null, idrive = idriveStorage, strictPersistence = (process.env.NODE_ENV === 'production') } = {}) {
     this.communicationEngine = communicationEngine;
     this.eventBus = eventBus;
-    this.repository = repository || new HallaGiftsStoreRepository({ db });
+    this.idrive = idrive;
+    this.repository = repository || new HallaGiftsStoreRepository({ db, idrive: this.idrive });
     this.db = db || repository?.db || this.repository?.db || null;
     this.strictPersistence = Boolean(strictPersistence);
     
@@ -300,6 +302,9 @@ export class HallaGiftsStoreService {
       previewUrl: payload.previewUrl ?? payload.preview_url ?? null,
       thumbnailUrl: payload.thumbnailUrl ?? payload.thumbnail_url ?? null,
       soundUrl: payload.soundUrl ?? payload.sound_url ?? null,
+      storageKey: payload.storageKey ?? payload.storage_key ?? null,
+      storageBucket: payload.storageBucket ?? payload.storage_bucket ?? null,
+      cdnUrl: payload.cdnUrl ?? payload.cdn_url ?? null,
       durationMs: Number(payload.durationMs ?? payload.duration_ms ?? 3000),
       fps: Number(payload.fps ?? 30),
       loopCount: Number(payload.loopCount ?? payload.loop_count ?? 1),
@@ -386,6 +391,9 @@ export class HallaGiftsStoreService {
       if (!immutableKeys.has(k) && v !== undefined) {
         next[k] = typeof v === 'object' && v !== null ? clone(v) : v;
       }
+    if (updates.storage_key !== undefined && updates.storageKey === undefined) next.storageKey = updates.storage_key;
+    if (updates.storage_bucket !== undefined && updates.storageBucket === undefined) next.storageBucket = updates.storage_bucket;
+    if (updates.cdn_url !== undefined && updates.cdnUrl === undefined) next.cdnUrl = updates.cdn_url;
     }
     if (next.category && !EFFECT_CATEGORIES.includes(next.category)) {
       throw createHttpError(`Invalid category: ${next.category}`, 400, 'INVALID_CATEGORY');
@@ -914,10 +922,30 @@ this._persistState();
     return receipt;
   }
 
-  uploadAsset({ filename, contentType = 'application/octet-stream', dataBase64 = '', sizeBytes = null, uploadedBy = 'system' } = {}) {
+  uploadAsset({ filename, contentType = 'application/octet-stream', dataBase64 = '', sizeBytes = null, uploadedBy = 'system', effectId = null } = {}) {
     if (!filename) throw createHttpError('filename is required', 400, 'INVALID_ASSET');
     const buffer = Buffer.from(String(dataBase64 || ''), 'base64');
     const assetId = crypto.randomUUID();
+    let storageKey = null;
+    let storageBucket = null;
+    let cdnUrl = null;
+    if (this.idrive?.isIdriveConfigured?.()) {
+      const cfg = this.idrive.getIdriveConfig?.() || {};
+      const safeName = String(filename).replace(/[^a-zA-Z0-9._-]/g, '_');
+      storageBucket = cfg.bucket || null;
+      storageKey = effectId ? `effects/${effectId}/${assetId}-${safeName}` : `effects/assets/${assetId}-${safeName}`;
+      cdnUrl = cfg.endpoint && storageBucket ? `${String(cfg.endpoint).replace(/\/+$/, '')}/${storageBucket}/${storageKey}` : null;
+      try {
+        const uploadPromise = this.idrive.uploadToIdrive({ key: storageKey, body: buffer, contentType: String(contentType) });
+        if (uploadPromise && typeof uploadPromise.then === 'function') {
+          uploadPromise.catch((err) => {
+            console.error('[gifts-store] IDrive upload failed:', err?.message || err);
+          });
+        }
+      } catch (err) {
+        console.error('[gifts-store] IDrive upload error:', err?.message || err);
+      }
+    }
     const asset = {
       assetId,
       filename: String(filename),
@@ -925,9 +953,23 @@ this._persistState();
       buffer,
       sizeBytes: sizeBytes !== null ? Number(sizeBytes) : buffer.length,
       uploadedBy,
+      storageKey,
+      storageBucket,
+      cdnUrl,
       createdAt: new Date().toISOString(),
     };
     this.assets.set(assetId, asset);
+    if (effectId && this.effects.has(effectId)) {
+      const eff = this.effects.get(effectId);
+      eff.storageKey = storageKey;
+      eff.storageBucket = storageBucket;
+      eff.cdnUrl = cdnUrl;
+      eff.updatedAt = new Date().toISOString();
+      if (this.repository?.updateEffectStorage) {
+        Promise.resolve(this.repository.updateEffectStorage(effectId, { storageKey, storageBucket, cdnUrl, assetUrl: `/api/v1/effects/assets/${assetId}` }))
+          .catch((err) => console.error('[gifts-store] repository.updateEffectStorage failed:', err?.message || err));
+      }
+    }
     this._persistState();
     return {
       assetId,
@@ -935,6 +977,69 @@ this._persistState();
       contentType: asset.contentType,
       sizeBytes: asset.sizeBytes,
       url: `/api/v1/effects/assets/${assetId}`,
+      storageKey,
+      storageBucket,
+      cdnUrl,
+      createdAt: asset.createdAt,
+    };
+  }
+
+  async uploadAssetToIdrive({ filename, contentType = 'application/octet-stream', dataBase64 = '', sizeBytes = null, uploadedBy = 'system', effectId = null } = {}) {
+    if (!filename) throw createHttpError('filename is required', 400, 'INVALID_ASSET');
+    const buffer = Buffer.from(String(dataBase64 || ''), 'base64');
+    const assetId = crypto.randomUUID();
+    let storageKey = null;
+    let storageBucket = null;
+    let cdnUrl = null;
+    if (this.idrive?.isIdriveConfigured?.()) {
+      const cfg = this.idrive.getIdriveConfig?.() || {};
+      const safeName = String(filename).replace(/[^a-zA-Z0-9._-]/g, '_');
+      storageBucket = cfg.bucket || null;
+      storageKey = effectId ? `effects/${effectId}/${assetId}-${safeName}` : `effects/assets/${assetId}-${safeName}`;
+      cdnUrl = cfg.endpoint && storageBucket ? `${String(cfg.endpoint).replace(/\/+$/, '')}/${storageBucket}/${storageKey}` : null;
+      try {
+        const uploadRes = await this.idrive.uploadToIdrive({ key: storageKey, body: buffer, contentType: String(contentType) });
+        if (uploadRes?.key) storageKey = uploadRes.key;
+        if (uploadRes?.bucket) storageBucket = uploadRes.bucket;
+        if (uploadRes?.cdnUrl) cdnUrl = uploadRes.cdnUrl;
+      } catch (err) {
+        console.error('[gifts-store] uploadAssetToIdrive failed:', err?.message || err);
+        throw err;
+      }
+    }
+    const asset = {
+      assetId,
+      filename: String(filename),
+      contentType: String(contentType),
+      buffer,
+      sizeBytes: sizeBytes !== null ? Number(sizeBytes) : buffer.length,
+      uploadedBy,
+      storageKey,
+      storageBucket,
+      cdnUrl,
+      createdAt: new Date().toISOString(),
+    };
+    this.assets.set(assetId, asset);
+    if (effectId && this.effects.has(effectId)) {
+      const eff = this.effects.get(effectId);
+      eff.storageKey = storageKey;
+      eff.storageBucket = storageBucket;
+      eff.cdnUrl = cdnUrl;
+      eff.updatedAt = new Date().toISOString();
+      if (this.repository?.updateEffectStorage) {
+        await this.repository.updateEffectStorage(effectId, { storageKey, storageBucket, cdnUrl, assetUrl: `/api/v1/effects/assets/${assetId}` });
+      }
+    }
+    this._persistState();
+    return {
+      assetId,
+      filename: asset.filename,
+      contentType: asset.contentType,
+      sizeBytes: asset.sizeBytes,
+      url: `/api/v1/effects/assets/${assetId}`,
+      storageKey,
+      storageBucket,
+      cdnUrl,
       createdAt: asset.createdAt,
     };
   }

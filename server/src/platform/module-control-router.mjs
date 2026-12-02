@@ -14,7 +14,7 @@ import { HallaGiftsStoreService } from '../modules/gifts-store/gifts-store.servi
 import { HallaLevelsVipService } from '../modules/levels-vip/levels-vip.service.mjs';
 import { HallaSchemaSyncVerifier } from './schema-sync-verifier.mjs';
 
-export function createHallaModularPlatform({ sendJson, readJsonBody, authenticateAdminRequest, auditService = null, storageDriver = null, authorize = null, getCommerce = null, identity = null, commerceHealth = null } = {}) {
+export function createHallaModularPlatform({ sendJson, financialOutbox = null, db = null, readJsonBody, authenticateAdminRequest, auditService = null, storageDriver = null, authorize = null, getCommerce = null, identity = null, commerceHealth = null } = {}) {
   const moduleRegistry = new HallaModuleRegistry();
   const faultIsolation = new HallaFaultIsolationSystem();
   const eventBus = new HallaEventBus();
@@ -115,8 +115,8 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
         return true;
       }
       if (method === 'GET' && pathname === '/api/v1/admin/modules/health') {
-        const checks = await faultIsolation.runHealthChecks();
-        sendJson(res, 200, { ok: true, health: checks, source:'module-registry:registered-checks',observedAt:new Date().toISOString(),commerce:commerceHealth?.(),robot:{status:'unverified',source:'no live room gateway'} });
+        const checks = await faultIsolation.runHealthChecks(); const outboxSnapshot = financialOutbox?.getSnapshot?.() || null; const eventBusStatus = eventBus?.getStatus?.() || null; const dbConnected = db ? true : null; moduleRegistry?.syncRuntimeHealth?.({ dbConnected, outboxSnapshot, eventBusStatus });
+        sendJson(res, 200, { ok: true, database: { connected: dbConnected }, outbox: outboxSnapshot, dlq: { eventBus: eventBusStatus, outboxDeadLetters: outboxSnapshot?.deadLetterCount ?? 0 }, health: checks, source:'module-registry:registered-checks',observedAt:new Date().toISOString(),commerce:commerceHealth?.(),robot:{status:'unverified',source:'no live room gateway'} });
         return true;
       }
       const modActionMatch = pathname.match(/^\/api\/v1\/admin\/modules\/([a-z0-9_]+)\/action$/);
@@ -152,12 +152,12 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
         return true;
       }
       if (method === 'GET' && pathname === '/api/v1/admin/events/dlq') {
-        sendJson(res, 200, { ok: true, eventBus: eventBus.getStatus() });
+        sendJson(res, 200, { ok: true, outbox: financialOutbox ? financialOutbox.getSnapshot() : null, eventBus: eventBus.getStatus() });
         return true;
       }
       if (method === 'POST' && pathname === '/api/v1/admin/events/dlq/replay') {
-        const summary = await eventBus.replayDeadLetters();
-        sendJson(res, 200, { ok: true, replay: summary });
+        const summary = await eventBus.replayDeadLetters(); const outboxReplay = financialOutbox ? await financialOutbox.replayDeadLetterQueue({ eventBus }) : null;
+        sendJson(res, 200, { ok: true, outboxReplay, replay: summary });
         return true;
       }
       const gameStatusMatch = pathname.match(/^\/api\/v1\/admin\/games\/([a-z0-9_-]+)\/status$/);
