@@ -98,8 +98,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1)
-          aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n1)
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | grep -E '/build-tools/[0-9]+(\.[0-9]+)+/apksigner$' | sort -V | tail -n1)
+          aapt2=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | grep -E '/build-tools/[0-9]+(\.[0-9]+)+/aapt2$' | sort -V | tail -n1)
           expected_sha=$(cat .github/android-release-cert.sha256 | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
           [ -n "$expected_sha" ] || { echo "Missing .github/android-release-cert.sha256"; exit 1; }
 
@@ -114,8 +114,9 @@ jobs:
             local expected_pkg="$2"
 
             [ -f "$apk" ] || { echo "Missing APK: $apk"; exit 1; }
-            local new_sha
-            new_sha=$("$signer" verify --print-certs "$apk" | grep -m1 "Signer #1 certificate SHA-256 digest:" | awk '{print $NF}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+            local new_sha cert_out
+            cert_out=$("$signer" verify --print-certs "$apk")
+            new_sha=$(echo "$cert_out" | grep -im1 "SHA-256 digest:" | awk '{print $NF}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
             if [ "$new_sha" != "$expected_sha" ]; then
               echo "Certificate mismatch for $apk: got=$new_sha expected=$expected_sha"
               exit 1
