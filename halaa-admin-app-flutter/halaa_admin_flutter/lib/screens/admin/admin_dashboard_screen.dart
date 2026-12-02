@@ -15,6 +15,7 @@ import '../../widgets/admin_live_rooms_monitor.dart';
 import '../../widgets/admin_media_vault_tab.dart';
 import '../../widgets/commerce_catalog_panel.dart';
 import '../../widgets/admin_room_theme_studio_tab.dart';
+import '../../modules/robot/admin_robot_control_tab.dart';
 /// Exact 14-tab Admin Dashboard matching `admin/index.html`:
 /// 1. 🎨 الثيمات والتصميم
 /// 2. 📱 ضبط التطبيق
@@ -79,7 +80,7 @@ List<dynamic> _roomLevels = const [];
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 15, vsync: this);
+    _tabs = TabController(length: 16, vsync: this);
     _cfg = widget.initialConfig;
     _serverCtrl = TextEditingController(text: _cfg.serverEndpoint);
     _tokenCtrl = TextEditingController();
@@ -396,6 +397,7 @@ icon: const Icon(Icons.security_rounded, color: Colors.white),
                     Tab(text: '✨ استوديو الغرف'),
                   Tab(text: '🧩 الوحدات'),
 Tab(icon: Icon(Icons.verified_user_rounded), text: 'الحسابات والمصادقة'),
+Tab(icon: Icon(Icons.smart_toy_outlined), text: 'الروبوت'),
                   ],
                 ),
               ),
@@ -418,6 +420,7 @@ Tab(icon: Icon(Icons.verified_user_rounded), text: 'الحسابات والمص�
                     AdminRoomThemeStudioTab(serverEndpoint: _cfg.serverEndpoint),
                   AdminModuleControlCenterScreen(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _cfg.serverEndpoint == _centralApi.serverBaseUrl ? (_centralApi.accessToken ?? '') : ''),
 AdminAuthControlTab(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _cfg.serverEndpoint == _centralApi.serverBaseUrl ? (_centralApi.accessToken ?? '') : ''),
+AdminRobotControlTab(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _cfg.serverEndpoint == _centralApi.serverBaseUrl ? (_centralApi.accessToken ?? '') : ''),
                   ],
                 ),
               ),
