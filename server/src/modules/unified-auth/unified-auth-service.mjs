@@ -217,11 +217,12 @@ export function assertUserNotRestricted(db, userId) {
     )
     .get(String(userId), nowStr);
 
-  if (row) {
+  const account = db.prepare('SELECT status FROM users WHERE id=?').get(String(userId));
+  if (row || (account && ['banned','suspended','blocked','disabled','frozen'].includes(account.status))) {
     throw createAuthError('USER_RESTRICTED', 'User account is currently restricted.', {
-      restrictionType: row.restriction_type,
-      reason: row.reason || null,
-      expiresAt: row.expires_at || null
+      status:403,restrictionType:row?.restriction_type || account.status,
+      reason:row?.reason || null,
+      expiresAt:row?.expires_at || null
     });
   }
   return { allowed: true };
@@ -253,7 +254,7 @@ export function createAuthSession(
          user_id = excluded.user_id,
          platform = COALESCE(excluded.platform, auth_devices.platform),
          device_name = COALESCE(excluded.device_name, auth_devices.device_name),
-         is_trusted = CASE WHEN excluded.is_trusted = 1 THEN 1 ELSE auth_devices.is_trusted END,
+         is_trusted = CASE WHEN excluded.is_trusted = 1 THEN 1 WHEN auth_devices.user_id = excluded.user_id THEN auth_devices.is_trusted ELSE 0 END,
          last_ip = COALESCE(excluded.last_ip, auth_devices.last_ip),
          last_seen_at = excluded.last_seen_at`
     ).run(resolvedDeviceId, String(userId), platform, deviceName, isTrusted ? 1 : 0, ipAddress, nowStr, nowStr);
@@ -912,5 +913,3 @@ export function adminGetLoginStats(db, { hours = 24, recentLimit = 50 } = {}) {
 
   return { windowHours, since: sinceStr, summary, recentEvents };
 }
-
-
