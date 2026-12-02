@@ -109,6 +109,12 @@ jobs:
             mkdir -p "$RUNNER_TEMP/previous"
           fi
 
+
+          
+          parse_badging_field() {
+            python3 -c "import re, sys; line, field = sys.argv[1], sys.argv[2]; pat = r'^package:\s+name=\x27([^\x27]+)\x27' if field == 'name' else r'(?:^|\s)' + re.escape(field) + r'=\x27([^\x27]+)\x27'; m = re.search(pat, line); print(m.group(1) if m else '')" "$1" "$2"
+            }
+        
           verify_apk() {
             local apk="$1"
             local expected_pkg="$2"
@@ -124,8 +130,8 @@ jobs:
 
             local new_badging new_pkg new_vc
             new_badging=$("$aapt2" dump badging "$apk" | head -n 1)
-            new_pkg=$(echo "$new_badging" | sed -n "s/.*name='\([^']*\)'.*/\1/p")
-            new_vc=$(echo "$new_badging" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")
+            new_pkg=$(parse_badging_field "$new_badging" "name")
+            new_vc=$(parse_badging_field "$new_badging" "versionCode")
             if [ "$new_pkg" != "$expected_pkg" ]; then
               echo "Package name mismatch for $apk: got=$new_pkg expected=$expected_pkg"
               exit 1
@@ -138,8 +144,8 @@ jobs:
               local old_sha old_badging old_pkg old_vc
               old_sha=$("$signer" verify --print-certs "$old_apk" | grep -m1 "Signer #1 certificate SHA-256 digest:" | awk '{print $NF}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
               old_badging=$("$aapt2" dump badging "$old_apk" | head -n 1)
-              old_pkg=$(echo "$old_badging" | sed -n "s/.*name='\([^']*\)'.*/\1/p")
-              old_vc=$(echo "$old_badging" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")
+              old_pkg=$(parse_badging_field "$old_badging" "name")
+              old_vc=$(parse_badging_field "$old_badging" "versionCode")
 
               if [ "$new_sha" != "$old_sha" ]; then
                 echo "SHA mismatch vs latest for $apk: new=$new_sha old=$old_sha"
