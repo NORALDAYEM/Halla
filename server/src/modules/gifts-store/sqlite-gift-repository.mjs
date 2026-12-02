@@ -16,7 +16,7 @@ const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 export class SqliteGiftRepository extends HallaGiftsStoreRepository {
   constructor(options) {
     super(options);
-    this.db.exec('PRAGMA busy_timeout=5000');
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 10000; PRAGMA synchronous = NORMAL;');
     this.atomic(() => {
       this.db.exec(migration);
       for (const [code, name, price, diamonds, xpValue] of builtins) {

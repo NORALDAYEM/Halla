@@ -11,6 +11,7 @@ import {CommerceDelivery} from '../../platform/sqlite-commerce-delivery.mjs';
 import {HallaEventBus} from '../../platform/event-bus.mjs';
 import {rehearse} from '../../../scripts/rehearse-gift-migration.mjs';
 
+import { HallaGiftsStoreService } from './gifts-store.service.mjs';
 function files(t) {
   const dir=mkdtempSync(path.join(os.tmpdir(),'halla-recovery-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
@@ -120,4 +121,82 @@ test('migration copies and restores legacy ledger, immutable gift history and re
   assert.ok(!restore.prepare("SELECT 1 FROM sqlite_master WHERE name='gift_inventory'").get());
   assert.equal(JSON.parse(restore.prepare("SELECT value FROM settings WHERE key='finance:ledger'").get().value).entries[0].amount,1000);
   restore.close();assert.deepEqual(readFileSync(source),before);
+});
+test('HallaGiftsStoreService persists state and DynamicRulesEngine db across restart', async (t) => {
+  const file = files(t);
+  const location = file('gifts-store.sqlite');
+  let debitCount = 0;
+  const communicationEngine = {
+    async invoke({ contractName }) {
+      if (contractName === 'debit') debitCount += 1;
+      return { ok: true };
+    },
+  };
+  const db = new DatabaseSync(location);
+  const service = new HallaGiftsStoreService({ db, communicationEngine });
+  assert.equal(service.rulesEngine.db, db);
+  const fx = service.createEffect({
+    code: 'fx_rose',
+    name: 'Rose',
+    priceCoins: 100,
+    isActive: true,
+    isPurchasable: true,
+    currencyType: 'coins',
+  });
+  service.rulesEngine.createRule({
+    code: 'rule_vip',
+    name: 'VIP Rule',
+    trigger_event: 'user.level_up',
+    conditions: {},
+    actions: [],
+  });
+  await service.buyEffect({ userId: 'u1', effectId: fx.id, quantity: 1, idempotencyKey: 'buy-1' });
+  assert.equal(debitCount, 1);
+  db.close();
+
+  const db2 = new DatabaseSync(location);
+  const service2 = new HallaGiftsStoreService({ db: db2, communicationEngine });
+  assert.equal(service2.getEffect(fx.id).code, 'fx_rose');
+  assert.ok(service2.getDynamicInventory('u1').some((i) => i.effectId === fx.id && i.quantity === 1));
+  assert.ok(service2.rulesEngine.listRules().some((r) => r.code === 'rule_vip'));
+  const replay = await service2.buyEffect({ userId: 'u1', effectId: fx.id, quantity: 1, idempotencyKey: 'buy-1' });
+  assert.equal(replay.idempotentReplay, true);
+  assert.equal(debitCount, 1);
+  db2.close();
+
+  assert.throws(() => new HallaGiftsStoreService({ strictPersistence: true }), { code: 'PERSISTENT_STORE_REQUIRED' });
+});
+
+test('HallaGiftsStoreService prevents concurrent double debit with same idempotencyKey', async () => {
+  const db = new DatabaseSync(':memory:');
+  let debitCount = 0;
+  const communicationEngine = {
+    async invoke({ contractName }) {
+      if (contractName === 'debit') {
+        debitCount += 1;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      return { ok: true };
+    },
+  };
+  const service = new HallaGiftsStoreService({ db, communicationEngine });
+  const fx = service.createEffect({
+    code: 'fx_star',
+    name: 'Star',
+    priceCoins: 50,
+    isActive: true,
+    isPurchasable: true,
+    currencyType: 'coins',
+  });
+  const results = await Promise.allSettled([
+    service.buyEffect({ userId: 'u2', effectId: fx.id, quantity: 1, idempotencyKey: 'same-key' }),
+    service.buyEffect({ userId: 'u2', effectId: fx.id, quantity: 1, idempotencyKey: 'same-key' }),
+  ]);
+  assert.equal(debitCount, 1);
+  const fulfilled = results.filter((r) => r.status === 'fulfilled');
+  const rejected = results.filter((r) => r.status === 'rejected');
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].reason?.code, 'IDEMPOTENCY_IN_PROGRESS');
+  db.close();
 });

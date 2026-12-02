@@ -63,7 +63,7 @@ test('two real HTTP routes share one funded account, replay, grant, XP, outbox a
   ];
   for(const [body,code] of invalid) assert.equal((await app.call('/api/v1/gifts/send',{key:'fixture-rejected',body})).body.code,code);
   assert.equal((await app.call('/api/v1/gifts/send',{token:null,key,body:store})).status,401);
-  const count=table=>db.prepare('SELECT count(*) AS n FROM '+table).get().n;
+  const count=table=>{const qdb=new DatabaseSync(path.join(dir,'test.sqlite'));qdb.exec('PRAGMA busy_timeout = 10000;');try{return qdb.prepare('SELECT count(*) AS n FROM '+table).get().n;}finally{qdb.close();}};
   assert.equal(count('gift_operations'),1);assert.equal(count('gift_events'),1);
   await app.stop();app=null;app=await start(dir);
   assert.equal((await app.call('/api/gifts',{body:room})).body.transactionId,first.body.transactionId);
