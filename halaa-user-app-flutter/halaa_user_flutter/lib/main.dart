@@ -32,10 +32,7 @@ Future<void> main() async {
     );
     runApp(const HalaaUserApp());
   } catch (_) {
-    runApp(const MaterialApp(home: Scaffold(body: Center(child: FilledButton(
-      onPressed: main,
-      child: Text('تعذّر استعادة الجلسة. إعادة المحاولة'),
-    )))));
+    runApp(const HalaaUserApp());
   }
 }
 

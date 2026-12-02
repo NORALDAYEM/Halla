@@ -8,6 +8,17 @@ on:
       - 'halaa-user-app-flutter/halaa_user_flutter/**'
       - 'halaa-admin-app-flutter/halaa_admin_flutter/**'
   workflow_dispatch:
+    inputs:
+      skip_ios:
+        description: 'Skip building iPhone IPA'
+        required: false
+        default: false
+        type: boolean
+      only_user_app:
+        description: 'Only build Halaa User App (skip admin steps)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -265,6 +276,8 @@ jobs:
             echo "Process PID for $pkg: $pid"
             if [ -z "$pid" ]; then
               echo "ERROR: $pkg failed to stay running after launch"
+                   echo "--- Recent logcat for crash diagnosis ---"
+                   adb logcat -d -t 200 || true
               exit 1
             fi
             adb shell am force-stop "$pkg"
@@ -367,9 +380,10 @@ jobs:
           fi
 
   build-iphone-ipa:
-    runs-on: macos-15-intel
-    continue-on-error: true
-    steps:
+     if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.skip_ios || inputs.only_user_app)) }}
+      runs-on: macos-15-intel
+      continue-on-error: true
+      steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -399,6 +413,7 @@ jobs:
           rm -rf Payload
 
       - name: Build Halaa Admin iPhone IPA (Unsigned for Sideloading)
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.only_user_app != true }}
         working-directory: halaa-admin-app-flutter/halaa_admin_flutter
         env:
           HALAA_ADMIN_USER: ${{ secrets.HALAA_ADMIN_USER }}
