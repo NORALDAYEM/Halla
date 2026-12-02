@@ -9,7 +9,7 @@ Future<void> showHalaaGiftsSheet({
   required HalaaRoomApiService api,
   required List<HalaaRoomMemberInfo> recipients,
   String? preselectedRecipientId,
-  required Future<void> Function(List<String> recipientIds, Map<String, dynamic> gift, int quantity) onSendGift,
+  required Future<void> Function(String recipientId, Map<String, dynamic> gift, int quantity) onSendGift,
   bool lowQualityMode = false,
 }) {
   return HalaaGlassSheetGuard.show<void>(
@@ -27,7 +27,7 @@ class _GiftsSheetBody extends StatefulWidget {
   final HalaaRoomApiService api;
   final List<HalaaRoomMemberInfo> recipients;
   final String? preselectedRecipientId;
-  final Future<void> Function(List<String>, Map<String, dynamic>, int) onSendGift;
+  final Future<void> Function(String, Map<String, dynamic>, int) onSendGift;
   const _GiftsSheetBody({required this.theme, required this.api, required this.recipients, this.preselectedRecipientId, required this.onSendGift});
 
   @override
@@ -36,6 +36,7 @@ class _GiftsSheetBody extends StatefulWidget {
 
 class _GiftsSheetBodyState extends State<_GiftsSheetBody> {
   String _cat = 'all';
+  String? _error;
   int _qty = 1;
   int _balance = 0;
   int _combo = 0;
@@ -49,13 +50,12 @@ class _GiftsSheetBodyState extends State<_GiftsSheetBody> {
     super.initState();
     if (widget.preselectedRecipientId != null && widget.preselectedRecipientId!.isNotEmpty) {
       _selected.add(widget.preselectedRecipientId!);
-    } else if (widget.recipients.isNotEmpty) {
-      _selected.add(widget.recipients.first.id);
     }
     _load();
   }
 
   Future<void> _load() async {
+    try {
     final catalog = await widget.api.fetchGiftCatalog();
     final bal = await widget.api.fetchCoinBalance();
     if (!mounted) return;
@@ -64,15 +64,28 @@ class _GiftsSheetBodyState extends State<_GiftsSheetBody> {
       _balance = bal;
       if (_gifts.isNotEmpty) _activeGift = _gifts.first;
     });
+    } catch (error) { if (mounted) setState(() => _error = error.toString()); }
   }
 
   Future<void> _send({bool combo = false}) async {
     if (_sending || _activeGift == null || _selected.isEmpty) return;
-    setState(() { _sending = true; if (combo) _combo += 1; });
-    await widget.onSendGift(_selected.toList(), _activeGift!, _qty);
-    final bal = await widget.api.fetchCoinBalance();
-    if (!mounted) return;
-    setState(() { _sending = false; _balance = bal; });
+    final recipients = _selected.toList();
+    final gift = _activeGift!;
+    final quantity = _qty;
+    setState(() { _sending = true; _error = null; });
+    try {
+      for (final id in recipients) {
+        await widget.onSendGift(id, gift, quantity);
+        if (!mounted) return;
+        setState(() => _selected.remove(id));
+      }
+      final balance = await widget.api.fetchCoinBalance();
+      if (mounted) setState(() { _balance = balance; if (combo) _combo++; });
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   @override
@@ -83,6 +96,8 @@ class _GiftsSheetBodyState extends State<_GiftsSheetBody> {
     final onMic = widget.recipients.where((r) => r.onMic).map((r) => r.id).toList();
     return Column(
       children: [
+        if (_sending) const LinearProgressIndicator(),
+        if (_error != null) TextButton(onPressed: _load, child: Text(_error!)),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),

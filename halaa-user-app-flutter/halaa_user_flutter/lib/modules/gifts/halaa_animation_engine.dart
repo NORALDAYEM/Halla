@@ -495,7 +495,11 @@ class HalaaAnimationOverlay extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Icon(event.icon, color: Colors.white, size: 22),
+                      if (event.assetUrl != null && !lowEnd)
+                        Image.network(event.assetUrl!, width: 64, height: 64, fit: BoxFit.contain,
+                            errorBuilder: (_, error, stack) => Icon(event.icon, color: Colors.white))
+                      else
+                        Icon(event.icon, color: Colors.white, size: 22),
                       const SizedBox(width: 10),
                       Flexible(
                         child: Column(

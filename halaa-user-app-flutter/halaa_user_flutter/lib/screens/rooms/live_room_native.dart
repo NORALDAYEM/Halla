@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../modules/gifts/halaa_animation_engine.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zego_uikit/zego_uikit.dart';
 import 'package:zego_uikit_prebuilt_live_audio_room/zego_uikit_prebuilt_live_audio_room.dart';
@@ -14,7 +15,7 @@ class HalaaRoomKit extends StatefulWidget {
   final Map<String, dynamic> session;
   final Future<Map<String, dynamic>> Function() renew;
   final Future<Map<String, dynamic>> Function(int? index) updateSeat;
-  final Future<void> Function(String recipientId) sendGift;
+  final Future<void> Function(String recipientId, String giftId, int quantity) sendGift;
   final String serverEndpoint;
   final Future<String> Function()? accessToken;
   final String roomTitle;
@@ -194,10 +195,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
 
   void _openGifts({String? preselectedId}) => showHalaaGiftsSheet(
     context: context, theme: _theme, api: _api, recipients: _members(), preselectedRecipientId: preselectedId, lowQualityMode: _lowQ,
-    onSendGift: (ids, gift, qty) async {
-      for (final rid in ids) { await widget.sendGift(rid); }
-      if (!_disableGifts && mounted) _sendChat('أرسل ${gift['emoji'] ?? '🎁'} ${gift['name'] ?? 'هدية'} x$qty', type: 'gift');
-    },
+    onSendGift: (id, gift, qty) => widget.sendGift(id, gift['id'] as String, qty),
   );
 
   void _openMembers() => showHalaaMembersSheet(
@@ -209,12 +207,12 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   );
 
   void _onTool(HalaaDynamicButtonConfig tool) {
-    if (tool.actionKey == 'open_themes') _openThemes();
-    else if (tool.actionKey == 'open_room_admin') _openAdmin();
-    else if (tool.actionKey == 'open_friends') _openMembers();
-    else if (tool.actionKey == 'open_events') showHalaaChampionSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ);
-    else if (tool.actionKey == 'open_tasks') showHalaaLuckyTreasureSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ);
-    else ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تم فتح ${tool.sheetTitle} داخل الغرفة')));
+    if (tool.actionKey == 'open_themes') { _openThemes(); }
+    else if (tool.actionKey == 'open_room_admin') { _openAdmin(); }
+    else if (tool.actionKey == 'open_friends') { _openMembers(); }
+    else if (tool.actionKey == 'open_events') { showHalaaChampionSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ); }
+    else if (tool.actionKey == 'open_tasks') { showHalaaLuckyTreasureSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ); }
+    else { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذّر فتح هذا الخيار'))); }
   }
 
   void _minimize() {
@@ -347,6 +345,10 @@ config.seat.backgroundBuilder = (ctx, size, user, extraInfo) => const SizedBox.s
       onTapQuickSettings: () => showHalaaQuickSettingsSheet(
         context: context, theme: _theme, hideChat: _hideChat, disableGiftEffects: _disableGifts, disableEntryEffects: _disableEntry, hideAnnouncements: _hideAnns, muteMinorAlerts: _muteMinor, visualQuality: _quality, canManageRoom: _canManage,
         onUpdatePersonal: ({hideChat, disableGiftEffects, disableEntryEffects, hideAnnouncements, muteMinorAlerts, visualQuality}) {
+          final engine = HalaaAnimationEngine.instance;
+          if (disableGiftEffects != null) unawaited(engine.setAnimationsEnabled(!disableGiftEffects));
+          if (muteMinorAlerts != null) unawaited(engine.setSoundEffectsEnabled(!muteMinorAlerts));
+          if (visualQuality != null) unawaited(engine.setLowEndDeviceMode(visualQuality == 'low'));
           setState(() {
             if (hideChat != null) _hideChat = hideChat;
             if (disableGiftEffects != null) _disableGifts = disableGiftEffects;

@@ -261,7 +261,7 @@ class _HalaaRoomAdminPanelBodyState extends State<_HalaaRoomAdminPanelBody> {
                   min: 20,
                   max: 500,
                   divisions: 24,
-                  activeThumbColor: t.purpleGlow,
+                  activeColor: t.purpleGlow,
                   onChanged: (v) => setState(() => _maxMembers = v.round()),
                 ),
               ),

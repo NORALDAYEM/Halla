@@ -228,7 +228,7 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
     }
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HalaaLiveRoomScreen(
       roomId: id, title: title, serverEndpoint: widget.config.serverEndpoint,
-      accessToken: widget.authService.accessToken,
+      accessToken: widget.authService.auth.currentSession == null ? null : widget.authService.accessToken,
       onSignIn: widget.authService.auth.currentSession == null ? widget.onLogout : null,
     )));
   }

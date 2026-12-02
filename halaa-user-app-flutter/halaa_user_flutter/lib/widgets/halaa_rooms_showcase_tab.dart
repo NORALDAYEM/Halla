@@ -609,10 +609,10 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
                     const Icon(Icons.workspace_premium_rounded,
-                        color: const Color(0xFFFFD700), size: 18),
+                        color: Color(0xFFFFD700), size: 18),
                     const SizedBox(width: 5),
                     Text(
                       'ملياردير',
@@ -625,9 +625,9 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                   ],
                 ),
                 const SizedBox(height: 10),
-                Row(
+                const Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: const [
+                  children: [
                     _GoldAvatar(label: '1', size: 32),
                     _GoldAvatar(label: '2', size: 36),
                     _GoldAvatar(label: '3', size: 32),

@@ -361,7 +361,7 @@ class _RoomActivityTile extends StatelessWidget {
                           end: Alignment.bottomCenter,
                           colors: [
                             Colors.transparent,
-                            const Color(0xB3071B21),
+                            Color(0xB3071B21),
                           ],
                         ),
                       ),

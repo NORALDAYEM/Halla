@@ -21,7 +21,7 @@ class HalaaAdminStandaloneApp extends StatefulWidget {
 }
 
 class _HalaaAdminStandaloneAppState extends State<HalaaAdminStandaloneApp> {
-  final _storage = HalaaStorage();
+  final _storage = const HalaaStorage();
   HalaaConfig _cfg = HalaaConfig.defaults();
   String? _adminUser;
   bool _ready = false;

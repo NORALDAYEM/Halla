@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../modules/gifts/gift_commerce_client.dart';
 import 'package:http/http.dart' as http;
 import 'halaa_room_theme_engine.dart';
 
@@ -75,13 +76,8 @@ class HalaaRoomApiService {
     return const [];
   }
 
-  Future<List<Map<String, dynamic>>> fetchGiftCatalog() async {
-    final res = await _get('/api/v1/voice-rooms/gifts/catalog');
-    if (res['gifts'] is List) {
-      return (res['gifts'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-    }
-    return const [];
-  }
+  Future<List<Map<String, dynamic>>> fetchGiftCatalog() =>
+      GiftCommerceClient(Uri.parse(serverEndpoint)).catalog();
 
   Future<List<Map<String, dynamic>>> fetchEmojiPacks() async {
     final res = await _get('/api/v1/voice-rooms/emojis');

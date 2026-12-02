@@ -238,9 +238,11 @@ class HalaaUiRegistry extends ChangeNotifier {
       final data = (res['data'] is Map<String, dynamic>)
           ? res['data'] as Map<String, dynamic>
           : res;
-      final gold = _asInt(data['gold'] ?? data['balance'] ?? data['coins']);
-      final diamond = _asInt(data['diamond'] ?? data['diamonds']);
-      _walletBalance = WalletBalanceState(gold: gold, diamond: diamond);
+      final wallet = data['wallet'];
+      if (wallet is! Map || wallet['currency'] != 'COINS') return;
+      _walletBalance = WalletBalanceState(
+        coins: _asInt(wallet['balance']), diamond: _asInt(wallet['diamonds']), gold: _walletBalance.gold,
+      );
       notifyListeners();
     } catch (_) {}
   }
@@ -253,9 +255,11 @@ class HalaaUiRegistry extends ChangeNotifier {
       final data = (res['data'] is Map<String, dynamic>)
           ? res['data'] as Map<String, dynamic>
           : res;
-      final level = _asInt(data['level'] ?? data['currentLevel'], fallback: 1);
-      final xp = _asInt(data['xp'] ?? data['currentXp']);
-      final vipTier = _asInt(data['vipTier'] ?? data['vip_tier']);
+      final progress = data['progress'];
+      if (progress is! Map) return;
+      final level = _asInt(progress['level'] ?? data['currentLevel'], fallback: 1);
+      final xp = _asInt(progress['xp'] ?? data['currentXp']);
+      final vipTier = _asInt(progress['vipTier'] ?? data['vip_tier'], fallback: _levelState.vipTier);
       _levelState = UserLevelState(level: level, xp: xp, vipTier: vipTier);
       notifyListeners();
     } catch (_) {}
@@ -276,8 +280,24 @@ class HalaaUiRegistry extends ChangeNotifier {
     } catch (_) {}
   }
 
+  void applyGiftReceipt(Map<String, dynamic> receipt) {
+    if (receipt['status'] != 'sent') return;
+    final wallet = receipt['wallet'];
+    if (wallet is Map && wallet['currency'] == 'COINS') {
+      _walletBalance = WalletBalanceState(coins: _asInt(wallet['balance']),
+          diamond: _asInt(wallet['diamonds'], fallback: _walletBalance.diamond), gold: _walletBalance.gold);
+    }
+    final progress = receipt['levelProgress'];
+    if (progress is Map) {
+      _levelState = UserLevelState(level: _asInt(progress['level'], fallback: _levelState.level),
+          xp: _asInt(progress['xp'], fallback: _levelState.xp), vipTier: _levelState.vipTier);
+    }
+    notifyListeners();
+  }
+
   void updateWalletBalance({int? gold, int? diamond}) {
     _walletBalance = WalletBalanceState(
+      coins: _walletBalance.coins,
       gold: gold ?? _walletBalance.gold,
       diamond: diamond ?? _walletBalance.diamond,
     );

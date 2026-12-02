@@ -1,5 +1,7 @@
 name: Review ZEGO integration (no publishing)
 on:
+  push:
+    branches: ['integration/flutter-room-store-release']
   pull_request:
     branches: [main, feat/flutter-ui-ci-release-sync]
     paths:
@@ -8,7 +10,7 @@ on:
       - 'server/**'
       - '.github/workflows/review-zego.yml'
 concurrency:
-  group: mobile-compatibility-${{ github.event.pull_request.number }}
+  group: mobile-compatibility-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -21,6 +23,8 @@ jobs:
         app: [user, admin]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -79,6 +83,8 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.1'

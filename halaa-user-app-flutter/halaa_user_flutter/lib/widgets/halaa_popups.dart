@@ -322,12 +322,40 @@ Future<void> showEmailAccessPopup({
                       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تحقّق من بريدك لتأكيد الحساب ثم سجّل الدخول.')));
                     }
                   } else {
-                    final idType = AuthI18n.detectIdentifierType(email); if (idType == 'email') { await authService.auth.signInWithPassword(email: email, password: pass); await authService.syncCurrentUserToServer(); final u = authService.displayName ?? email; if (ctx.mounted) Navigator.of(ctx).pop(); onLoggedIn?.call(u); return; } else { final cfg = await HalaaStorage().loadConfig(); final uri = Uri.parse('${cfg.serverEndpoint}/api/auth/unified-login'); final resp = await http.post(uri, headers: {'Content-Type': 'application/json'}, body: jsonEncode({'identifier': email, 'password': pass, 'rememberMe': rememberMe})).timeout(const Duration(seconds: 15)); if (resp.statusCode >= 200 && resp.statusCode < 300) { final data = jsonDecode(resp.body) as Map<String, dynamic>; final returnedId = (data['identifier'] ?? data['email'] ?? data['username'] ?? data['user']?['email'] ?? data['user']?['username'] ?? email).toString(); if (ctx.mounted) Navigator.of(ctx).pop(); onLoggedIn?.call(returnedId); return; } else if (resp.statusCode == 429) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('too_many_attempts')); return; } else if (resp.statusCode == 403) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('account_restricted')); return; } else { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('invalid_credentials')); return; } }
+                    final kind = AuthI18n.detectIdentifierType(email);
+                    if (kind == 'email') {
+                      await authService.auth.signInWithPassword(email: email, password: pass);
+                    } else if (kind == 'phone') {
+                      await authService.auth.signInWithPassword(phone: email, password: pass);
+                    } else {
+                      final cfg = await HalaaStorage().loadConfig();
+                      final response = await http.post(
+                        Uri.parse('${cfg.serverEndpoint}/api/auth/unified-login'),
+                        headers: {'Content-Type': 'application/json'},
+                        body: jsonEncode({'identifier': email, 'password': pass, 'rememberMe': rememberMe}),
+                      ).timeout(const Duration(seconds: 15));
+                      if (response.statusCode != 200) {
+                        if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr(response.statusCode == 429 ? 'too_many_attempts' : 'invalid_credentials'));
+                        return;
+                      }
+                      final result = jsonDecode(response.body);
+                      final refresh = result is Map ? result['supabaseRefreshToken'] : null;
+                      if (refresh is! String || refresh.isEmpty) {
+                        if (ctx.mounted) setState(() => errorMsg = 'استخدم البريد أو الهاتف الموثّق لإكمال الدخول إلى حسابك');
+                        return;
+                      }
+                      await authService.auth.setSession(refresh);
+                    }
+                    if (authService.auth.currentSession == null) throw StateError('تعذّر استعادة الجلسة');
+                    await authService.syncCurrentUserToServer();
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    onLoggedIn?.call(authService.displayName ?? email);
+                    return;
                   }
                   if (ctx.mounted) Navigator.of(ctx).pop();
                 } on AuthException catch (e) {
-                  if (ctx.mounted) setState(() => errorMsg = isSignup && e.code == 'email_not_confirmed'
-                      ? 'أكّد بريدك الإلكتروني أولاً.' : isSignup ? 'تعذّر إنشاء الحساب. راجع البريد وقوة كلمة المرور.' : AuthI18n.tr('invalid_credentials'));
+                  if (ctx.mounted) { setState(() => errorMsg = isSignup && e.code == 'email_not_confirmed'
+                      ? 'أكّد بريدك الإلكتروني أولاً.' : isSignup ? 'تعذّر إنشاء الحساب. راجع البريد وقوة كلمة المرور.' : AuthI18n.tr('invalid_credentials')); }
                 } on SocketException catch (_) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('check_internet')); } on TimeoutException catch (_) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('server_unreachable')); } catch (_) {
                   if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('generic_error'));
                 } finally {

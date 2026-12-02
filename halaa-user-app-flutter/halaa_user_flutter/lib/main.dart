@@ -7,6 +7,7 @@ import 'models/halaa_models.dart';
 import 'screens/app/app_login_screen.dart';
 import 'screens/app/member_home_screen.dart';
 import 'services/halaa_storage.dart';
+import 'services/member_session_storage.dart';
 import 'services/supabase_auth_service.dart';
 import 'theme/halaa_themes.dart';
 import 'widgets/app_update_gate.dart';
@@ -21,12 +22,21 @@ final GlobalKey<NavigatorState> halaaNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-try {
-  await Supabase.initialize(url: SupabaseAuthService.endpoint, publishableKey: SupabaseAuthService.publicKey);
-  } catch (e) {
-  debugPrint('Supabase init failed: $e');
-}  
-  runApp(const HalaaUserApp());
+  try {
+    await Supabase.initialize(
+      url: SupabaseAuthService.endpoint,
+      publishableKey: SupabaseAuthService.publicKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: MemberSessionStorage(SupabaseAuthService.endpoint),
+      ),
+    );
+    runApp(const HalaaUserApp());
+  } catch (_) {
+    runApp(MaterialApp(home: Scaffold(body: Center(child: FilledButton(
+      onPressed: main,
+      child: const Text('تعذّر استعادة الجلسة. إعادة المحاولة'),
+    )))));
+  }
 }
 
 class HalaaUserApp extends StatefulWidget {
