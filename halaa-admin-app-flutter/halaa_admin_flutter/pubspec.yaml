@@ -4,15 +4,18 @@ publish_to: 'none'
 version: 3.2.1+11
 
 environment:
-  sdk: '>=3.2.0 <4.0.0'
+  sdk: '>=3.13.0 <4.0.0'
 
 dependencies:
+  material_ui: ^1.11.1
+  cupertino_ui: ^1.1.7
   package_info_plus: ^9.0.1
   flutter:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
   http: ^1.2.2
+  flutter_secure_storage: ^9.2.2
   shared_preferences: ^2.3.2
   url_launcher: ^6.3.1
   file_picker: ^8.1.2
