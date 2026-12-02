@@ -5,7 +5,7 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../models/halaa_models.dart';
 import '../../services/auth_i18n.dart';
@@ -78,14 +78,14 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
     if (_resolvedToken != null && _resolvedToken!.isNotEmpty) {
       return _resolvedToken;
     }
-    final prefs = await SharedPreferences.getInstance();
+    const storage = FlutterSecureStorage();
     for (final key in const [
       'halaa_auth_token',
       'auth_token',
       'access_token',
       'token',
     ]) {
-      final val = prefs.getString(key);
+      final val = await storage.read(key: key);
       if (val != null && val.trim().isNotEmpty) {
         _resolvedToken = val.trim();
         return _resolvedToken;
