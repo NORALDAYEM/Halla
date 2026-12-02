@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
+import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'models/halaa_models.dart';
 import 'screens/app/app_login_screen.dart';
 import 'screens/app/member_home_screen.dart';
 import 'services/halaa_storage.dart';
+import 'services/member_session_storage.dart';
 import 'services/supabase_auth_service.dart';
 import 'theme/halaa_themes.dart';
 import 'widgets/app_update_gate.dart';
@@ -14,12 +16,27 @@ import 'core/realtime_sync/halaa_realtime_sync_client.dart';
 import 'core/remote_config/halaa_remote_config_controller.dart';
 import 'screens/rooms/room_mini_overlay_host.dart';
 import 'core/sync/halaa_module_sync_coordinator.dart';
+import 'core/ui_registry/halaa_ui_registry.dart';
+import 'modules/gifts/halaa_animation_engine.dart';
 final GlobalKey<NavigatorState> halaaNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: SupabaseAuthService.endpoint, anonKey: SupabaseAuthService.publicKey);
-  runApp(const HalaaUserApp());
+  try {
+    await Supabase.initialize(
+      url: SupabaseAuthService.endpoint,
+      publishableKey: SupabaseAuthService.publicKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: MemberSessionStorage(SupabaseAuthService.endpoint),
+      ),
+    );
+    runApp(const HalaaUserApp());
+  } catch (_) {
+    runApp(const MaterialApp(home: Scaffold(body: Center(child: FilledButton(
+      onPressed: main,
+      child: Text('تعذّر استعادة الجلسة. إعادة المحاولة'),
+    )))));
+  }
 }
 
 class HalaaUserApp extends StatefulWidget {
@@ -125,7 +142,13 @@ _ready = true;
 try {
     final c = await _storage.loadConfig();
     final saved = await _storage.getMemberUser();
-    final m = _auth.displayName ?? (saved == 'وضع الضيف' ? saved : null);
+    String? guest;
+    if (saved == 'وضع الضيف' || saved == 'دخول زائر') {
+      final registry = HalaaUiRegistry.instance;
+      await registry.initialize(serverUrl: c.serverEndpoint);
+      if (registry.canShowButton('guest_login')) guest = 'دخول زائر';
+    }
+    final m = _auth.displayName ?? guest;
 final session = _auth.auth.currentSession;
 var resolvedMember = m;
 if (session != null) {
@@ -149,6 +172,8 @@ _ready = true;
 });
 }
     unawaited(HalaaModuleSyncCoordinator.instance.syncFromServer(serverBaseUrl: kHalaaCentralServerUrl, userId: _auth.auth.currentUser?.id));
+    unawaited(HalaaAnimationEngine.instance.loadPreferences());
+    unawaited(HalaaUiRegistry.instance.initialize(serverUrl: _cfg.serverEndpoint));
   }
 
   Future<void> _updateConfig(HalaaConfig next) async {
@@ -185,7 +210,7 @@ _ready = true;
       home: AppUpdateGate(
         appKey: 'user_app',
         currentVersion: '3.2.1',
-        currentBuild: const int.fromEnvironment('HALAA_BUILD_NUMBER', defaultValue: 11),
+        currentBuild: const int.fromEnvironment('HALAA_BUILD_NUMBER', defaultValue: 188),
         child: !_ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _recovering ? _PasswordRecovery(auth: _auth, onDone: () => setState(() => _recovering = false))
@@ -195,6 +220,7 @@ _ready = true;
                   authService: _auth,
                   onLoggedIn: (u) async {
                     await _storage.setMemberUser(u);
+                    unawaited(HalaaUiRegistry.instance.initialize(serverUrl: _cfg.serverEndpoint));
                     if (!mounted) return;
                     setState(() => _memberUser = u);
                   },

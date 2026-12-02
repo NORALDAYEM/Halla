@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:ui';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/ui_registry/halaa_ui_registry.dart';
 import '../../modules/gifts/gifts_module.dart';
+import '../../modules/gifts/gift_commerce_client.dart';
+import '../../services/supabase_auth_service.dart';
 
 class _GlassPanel extends StatelessWidget {
   const _GlassPanel({
@@ -23,10 +25,10 @@ class _GlassPanel extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.10),
+            color: Colors.white.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: Colors.white.withOpacity(0.18),
+              color: Colors.white.withValues(alpha: 0.18),
               width: 1,
             ),
           ),
@@ -103,39 +105,14 @@ class _HalaaGiftsWalletScreenState extends State<HalaaGiftsWalletScreen> {
     }
   }
 
-  Future<void> _fetchBalance() async {
-    final uri = Uri.parse('${_registry.serverUrl}/api/v1/wallet/balance');
-    final res = await http.get(uri, headers: _headers()).timeout(const Duration(seconds: 12));
-    if (res.statusCode >= 200 && res.statusCode < 300) {
-      final decoded = jsonDecode(res.body);
-      final data = (decoded is Map && decoded['data'] is Map)
-          ? Map<String, dynamic>.from(decoded['data'] as Map)
-          : (decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{});
-      final gold = int.tryParse((data['gold'] ?? data['balance'] ?? data['coins'] ?? 0).toString()) ?? 0;
-      final diamond = int.tryParse((data['diamond'] ?? data['diamonds'] ?? 0).toString()) ?? 0;
-      _registry.updateWalletBalance(gold: gold, diamond: diamond);
-    }
-  }
+  Future<void> _fetchBalance() => _registry.refreshWalletBalance();
+
+  GiftCommerceClient get _commerce => GiftCommerceClient(Uri.parse(_registry.serverUrl));
 
   Future<void> _fetchCatalog() async {
-    final uri = Uri.parse('${_registry.serverUrl}/api/v1/gifts/catalog');
-    final res = await http.get(uri, headers: _headers()).timeout(const Duration(seconds: 12));
-    if (res.statusCode >= 200 && res.statusCode < 300) {
-      final decoded = jsonDecode(res.body);
-      final list = (decoded is List)
-          ? decoded
-          : (decoded is Map
-              ? (decoded['gifts'] ?? decoded['catalog'] ?? decoded['data'] ?? <dynamic>[])
-              : <dynamic>[]);
-      _catalog = list.whereType<Map>().map((raw) {
-        final m = Map<String, dynamic>.from(raw);
-        return GiftCatalogItem(
-          giftId: (m['id'] ?? m['_id'] ?? '').toString(),
-          name: (m['name'] ?? m['title'] ?? 'هدية').toString(),
-          price: int.tryParse((m['priceGold'] ?? m['price'] ?? m['cost'] ?? 0).toString()) ?? 0,
-        );
-      }).toList();
-    }
+    final gifts = await _commerce.catalog();
+    _catalog = gifts.map((g) => GiftCatalogItem(giftId: g['id'] as String,
+        name: g['name'] as String, price: g['price'] as int)).toList();
   }
 
   Future<void> _fetchTransactions() async {
@@ -157,14 +134,14 @@ class _HalaaGiftsWalletScreenState extends State<HalaaGiftsWalletScreen> {
 
   Future<void> _sendGift(GiftCatalogItem gift) async {
     if (_submitting) return;
-    final receiverCtrl = TextEditingController();
+    var typedRecipient = '';
     final receiverId = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF071B21),
         title: Text('إرسال ${gift.name}', style: const TextStyle(color: Colors.white)),
         content: TextField(
-          controller: receiverCtrl,
+          onChanged: (value) => typedRecipient = value,
           style: const TextStyle(color: Colors.white),
           decoration: const InputDecoration(
             hintText: 'معرّف المستلم (User ID)',
@@ -178,45 +155,27 @@ class _HalaaGiftsWalletScreenState extends State<HalaaGiftsWalletScreen> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF14B8A6)),
-            onPressed: () => Navigator.pop(ctx, receiverCtrl.text.trim()),
+            onPressed: () => Navigator.pop(ctx, typedRecipient.trim()),
             child: const Text('إرسال'),
           ),
         ],
       ),
     );
-    receiverCtrl.dispose();
 
-    if (receiverId == null || receiverId.isEmpty) return;
+
+    if (!mounted || receiverId == null || receiverId.isEmpty) return;
 
     setState(() => _submitting = true);
     try {
-      final uri = Uri.parse('${_registry.serverUrl}/api/v1/gifts/send');
-      final res = await http
-          .post(
-            uri,
-            headers: _headers(),
-            body: jsonEncode(<String, dynamic>{
-              'giftId': gift.giftId,
-              'receiverId': receiverId,
-              'toUserId': receiverId,
-              'quantity': 1,
-            }),
-          )
-          .timeout(const Duration(seconds: 12));
-
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        await Future.wait(<Future<void>>[
-          _registry.refreshUserProgress(),
-          _fetchBalance(),
-          _fetchTransactions(),
-        ]);
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تم إرسال ${gift.name} بنجاح')),
-        );
-      } else {
-        throw Exception('فشل إرسال الهدية (${res.statusCode})');
-      }
+      final auth = SupabaseAuthService.instance;
+      final token = await auth.accessToken();
+      final receipt = await _commerce.send(actorId: auth.auth.currentUser?.id ?? '',
+          token: token, recipientId: receiverId, giftId: gift.giftId);
+      if (!mounted) return;
+      _registry.applyGiftReceipt(receipt);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('وصلت ${gift.name} إلى ${receipt['recipientId']}')));
+      await Future.wait([_registry.refreshUserProgress(), _fetchTransactions()]);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -324,6 +283,7 @@ class _HalaaGiftsWalletScreenState extends State<HalaaGiftsWalletScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: <Widget>[
+                if (_submitting) const LinearProgressIndicator(),
                 if (showWallet)
                   _GlassPanel(
                     child: Row(
@@ -331,10 +291,10 @@ class _HalaaGiftsWalletScreenState extends State<HalaaGiftsWalletScreen> {
                       children: <Widget>[
                         Column(
                           children: <Widget>[
-                            const Text('الذهب', style: TextStyle(color: Colors.white70)),
+                            const Text('عملات الهدايا', style: TextStyle(color: Colors.white70)),
                             const SizedBox(height: 4),
                             Text(
-                              '${_registry.walletBalance.gold}',
+                              '${_registry.walletBalance.coins}',
                               style: const TextStyle(
                                 color: Color(0xFFF5BD20),
                                 fontSize: 22,
@@ -447,7 +407,7 @@ class _HalaaGiftsWalletScreenState extends State<HalaaGiftsWalletScreen> {
                                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                               ),
                               Text(
-                                '${gift.price} ذهب',
+                                '${gift.price} 🪙',
                                 style: const TextStyle(color: Color(0xFF14B8A6), fontSize: 12),
                               ),
                               const SizedBox(height: 6),
@@ -665,7 +625,7 @@ class _HalaaLevelsBadgesScreenState extends State<HalaaLevelsBadgesScreen> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF14B8A6).withOpacity(0.25),
+                                color: const Color(0xFF14B8A6).withValues(alpha: 0.25),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Text(

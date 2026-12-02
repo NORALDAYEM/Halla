@@ -7,8 +7,8 @@
     (function () {
       var hash = window.location.hash || '';
       var search = window.location.search || '';
-      var target = '/Halla/halla-web/' + search + hash;
-      window.location.replace(target);
+      var target = '/Halla/halaa-web/' + search + hash;
+      if (window.location.pathname !== '/Halla/halaa-web/') window.location.replace(target);
     })();
   </script>
 </head>

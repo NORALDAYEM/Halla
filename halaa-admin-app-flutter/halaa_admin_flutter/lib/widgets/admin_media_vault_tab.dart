@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -677,14 +677,14 @@ class _AdminMediaVaultTabState extends State<AdminMediaVaultTab> {
                                 errorBuilder: (_, __, ___) => Container(
                                   width: 52,
                                   height: 52,
-                                  color: catMeta.color.withOpacity(0.12),
+                                  color: catMeta.color.withValues(alpha: 0.12),
                                   child: Icon(catMeta.icon, color: catMeta.color),
                                 ),
                               )
                             : Container(
                                 width: 52,
                                 height: 52,
-                                color: catMeta.color.withOpacity(0.12),
+                                color: catMeta.color.withValues(alpha: 0.12),
                                 child: Icon(catMeta.icon, color: catMeta.color),
                               ),
                       ), */
@@ -715,7 +715,7 @@ class _AdminMediaVaultTabState extends State<AdminMediaVaultTab> {
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: catMeta.color.withOpacity(0.15),
+                                  color: catMeta.color.withValues(alpha: 0.15),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
@@ -775,7 +775,7 @@ class _AdminMediaVaultTabState extends State<AdminMediaVaultTab> {
       ),
     );
   }
-  Widget _buildAdaptiveMediaPreview(String url, String catId, _MediaCategoryMeta catMeta, String name) { final isCircular = catId == 'mic-backgrounds' || catId == 'avatars'; final isContain = catId == 'mic-shapes' || catId == 'badges' || catId == 'gifts'; final isPortrait = catId == 'backgrounds' || catId == 'rooms'; final double w = isPortrait ? 44 : 52; final double h = isPortrait ? 60 : 52; final fallback = Container(width: w, height: h, decoration: BoxDecoration(color: catMeta.color.withOpacity(0.12), borderRadius: BorderRadius.circular(10)), child: Icon(catMeta.icon, color: catMeta.color)); if (!_isImageName(name) || url.isEmpty) return fallback; final img = Image.network(url, width: w, height: h, fit: isContain ? BoxFit.contain : BoxFit.cover, alignment: catId == 'avatars' ? Alignment.topCenter : Alignment.center, filterQuality: FilterQuality.high, isAntiAlias: true, gaplessPlayback: true, errorBuilder: (_, __, ___) => fallback); if (isCircular) return ClipOval(child: img); if (isContain) return Container(width: w, height: h, color: Colors.transparent, child: img); return ClipRRect(borderRadius: BorderRadius.circular(8), child: img); }
+  Widget _buildAdaptiveMediaPreview(String url, String catId, _MediaCategoryMeta catMeta, String name) { final isCircular = catId == 'mic-backgrounds' || catId == 'avatars'; final isContain = catId == 'mic-shapes' || catId == 'badges' || catId == 'gifts'; final isPortrait = catId == 'backgrounds' || catId == 'rooms'; final double w = isPortrait ? 44 : 52; final double h = isPortrait ? 60 : 52; final fallback = Container(width: w, height: h, decoration: BoxDecoration(color: catMeta.color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)), child: Icon(catMeta.icon, color: catMeta.color)); if (!_isImageName(name) || url.isEmpty) return fallback; final img = Image.network(url, width: w, height: h, fit: isContain ? BoxFit.contain : BoxFit.cover, alignment: catId == 'avatars' ? Alignment.topCenter : Alignment.center, filterQuality: FilterQuality.high, isAntiAlias: true, gaplessPlayback: true, errorBuilder: (_, __, ___) => fallback); if (isCircular) return ClipOval(child: img); if (isContain) return Container(width: w, height: h, color: Colors.transparent, child: img); return ClipRRect(borderRadius: BorderRadius.circular(8), child: img); }
   
   @override
   Widget build(BuildContext context) {

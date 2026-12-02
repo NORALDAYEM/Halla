@@ -56,7 +56,7 @@ jobs:
           flutter build web --release --base-href "/Halla/halaa-web/" --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
           flutter build apk --release --build-number=${{ github.run_number }} --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk ../../Halaa-App-Android.apk
-          ORG_GRADLE_PROJECT_halaaRoomsSideBySide=true flutter build apk --release --build-number=${{ github.run_number }} --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
+          rm -f build/app/outputs/flutter-apk/app-release.apk && (cd android && ./gradlew --stop) || true && HALAA_ROOMS_SIDE_BY_SIDE=true ORG_GRADLE_PROJECT_halaaRoomsSideBySide=true flutter build apk --release --build-number=${{ github.run_number }} --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk ../../Halaa-Rooms-Android.apk
 
       - name: Build Halaa Admin App (Web + Android APK)
@@ -341,8 +341,8 @@ jobs:
           fi
 
   build-iphone-ipa:
-    runs-on: macos-latest
-
+    runs-on: macos-15-intel
+    continue-on-error: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -352,11 +352,19 @@ jobs:
         with:
           channel: 'stable'
           cache: true
-
+      - name: Select latest Xcode 26 if available
+        run: |
+          LATEST_XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | (sort -V 2>/dev/null || sort) | tail -n 1 || true)
+          if [ -n "$LATEST_XCODE" ]; then
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+            fi
+            xcodebuild -version
+            
       - name: Build Halaa User iPhone IPA (Unsigned for Sideloading)
         working-directory: halaa-user-app-flutter/halaa_user_flutter
         run: |
           flutter create --platforms=ios --org com.halla --project-name halaa_user_app .
+          flutter config --no-enable-swift-package-manager
           flutter pub get
           flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
           mkdir -p Payload
@@ -371,6 +379,7 @@ jobs:
           HALAA_ADMIN_PASS: ${{ secrets.HALAA_ADMIN_PASS }}
         run: |
           flutter create --platforms=ios --org com.halla --project-name halaa_admin_app .
+          flutter config --no-enable-swift-package-manager
           flutter pub get
           flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
           mkdir -p Payload

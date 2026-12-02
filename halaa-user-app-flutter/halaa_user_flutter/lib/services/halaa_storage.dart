@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/halaa_models.dart';
 
 class HalaaStorage {
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
   static const _cfgKey = 'halla.exact.flutter.config.v3';
   static const _memberAuthKey = 'halla.exact.flutter.member.v3';
   static const _logsKey = 'halla.exact.flutter.logs.v3';
@@ -26,17 +28,30 @@ class HalaaStorage {
     await prefs.setString(_cfgKey, jsonEncode(cfg.toJson()));
   }
 
-  Future<String?> getMemberUser() async =>
-      (await SharedPreferences.getInstance()).getString(_memberAuthKey);
+  Future<String?> getMemberUser() async {
+final secure = await _secureStorage.read(key: _memberAuthKey);
+if (secure != null && secure.isNotEmpty) {
+return secure;
+}
+final p = await SharedPreferences.getInstance();
+final legacy = p.getString(_memberAuthKey);
+if (legacy != null && legacy.isNotEmpty) {
+await _secureStorage.write(key: _memberAuthKey, value: legacy);
+await p.remove(_memberAuthKey);
+return legacy;
+}
+return null;
+}
 
-  Future<void> setMemberUser(String? u) async {
-    final p = await SharedPreferences.getInstance();
-    if (u == null) {
-      await p.remove(_memberAuthKey);
-    } else {
-      await p.setString(_memberAuthKey, u);
-    }
-  }
+Future<void> setMemberUser(String? u) async {
+final p = await SharedPreferences.getInstance();
+await p.remove(_memberAuthKey);
+if (u == null) {
+await _secureStorage.delete(key: _memberAuthKey);
+} else {
+await _secureStorage.write(key: _memberAuthKey, value: u);
+}
+}
 
   Future<List<String>> loadLogs() async {
     final p = await SharedPreferences.getInstance();

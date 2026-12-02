@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:ui';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -340,7 +340,7 @@ class _AdminUpdateMessageStudioState extends State<AdminUpdateMessageStudio> {
                           : 'تحديث إجباري — لا يمكن التجاوز',
                     ),
                     value: _allowSkip,
-                    activeColor: accentColor,
+                    activeThumbColor: accentColor,
                     onChanged: (val) {
                       setState(() => _allowSkip = val);
                       _saveSettings();
@@ -425,20 +425,22 @@ class _AdminUpdateMessageStudioState extends State<AdminUpdateMessageStudio> {
             const SizedBox(height: 16),
             _buildSectionCard(
               title: 'وقت الرسالة والجدولة (scheduled_at)',
-              child: Column(
+              child: RadioGroup<bool>(
+                groupValue: _isImmediate,
+                onChanged: (val) {
+                      if (val == null) return;
+                      setState(() => _isImmediate = val);
+                      _saveSettings();
+                    },
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   RadioListTile<bool>(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('إرسال فوري'),
                     value: true,
-                    groupValue: _isImmediate,
                     activeColor: accentColor,
-                    onChanged: (val) {
-                      if (val == null) return;
-                      setState(() => _isImmediate = val);
-                      _saveSettings();
-                    },
+
                   ),
                   RadioListTile<bool>(
                     contentPadding: EdgeInsets.zero,
@@ -450,13 +452,8 @@ class _AdminUpdateMessageStudioState extends State<AdminUpdateMessageStudio> {
                           )
                         : null,
                     value: false,
-                    groupValue: _isImmediate,
                     activeColor: accentColor,
-                    onChanged: (val) {
-                      if (val == null) return;
-                      setState(() => _isImmediate = val);
-                      _saveSettings();
-                    },
+
                   ),
                   if (!_isImmediate)
                     OutlinedButton.icon(
@@ -465,7 +462,7 @@ class _AdminUpdateMessageStudioState extends State<AdminUpdateMessageStudio> {
                       label: const Text('اختيار التاريخ والساعة'),
                     ),
                 ],
-              ),
+              )),
             ),
             const SizedBox(height: 16),
             _buildSectionCard(

@@ -1,7 +1,7 @@
 import 'dart:ui';
 import '../rooms/halaa_live_room_screen.dart';
 import '../../services/supabase_auth_service.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../models/halaa_models.dart';
 import '../../theme/halaa_themes.dart';
@@ -228,7 +228,7 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
     }
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HalaaLiveRoomScreen(
       roomId: id, title: title, serverEndpoint: widget.config.serverEndpoint,
-      accessToken: widget.authService.accessToken,
+      accessToken: widget.authService.auth.currentSession == null ? null : widget.authService.accessToken,
       onSignIn: widget.authService.auth.currentSession == null ? widget.onLogout : null,
     )));
   }

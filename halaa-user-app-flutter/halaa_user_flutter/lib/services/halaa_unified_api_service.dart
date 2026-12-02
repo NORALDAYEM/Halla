@@ -6,13 +6,12 @@ class HalaaUnifiedApiService {
   final String baseUrl;
   String? _accessToken;
 
-  HalaaUnifiedApiService({String? serverUrl, String? accessToken})
+  HalaaUnifiedApiService({String? serverUrl, this._accessToken})
       : baseUrl = _normalizeBaseUrl(
           (serverUrl != null && serverUrl.trim().isNotEmpty)
               ? serverUrl
               : HalaaConfig.defaults().serverEndpoint,
-        ),
-        _accessToken = accessToken;
+        );
 
   static String _normalizeBaseUrl(String raw) {
     final trimmed = raw.trim();
@@ -100,7 +99,7 @@ class HalaaUnifiedApiService {
       _buildUri('/auth/login'),
       headers: _buildHeaders(),
       body: jsonEncode(payload),
-    );
+    ).timeout(const Duration(seconds: 20));
     final data = _decodeResponse(res);
     final newToken = data['token'] ?? data['accessToken'];
     if (newToken is String && newToken.isNotEmpty) {
@@ -126,7 +125,7 @@ class HalaaUnifiedApiService {
       _buildUri('/auth/link-account'),
       headers: _buildHeaders(authToken: authToken),
       body: jsonEncode(payload),
-    );
+    ).timeout(const Duration(seconds: 20));
     return _decodeResponse(res);
   }
 
@@ -138,7 +137,7 @@ class HalaaUnifiedApiService {
       _buildUri('/auth/unlink-account'),
       headers: _buildHeaders(authToken: authToken),
       body: jsonEncode(<String, dynamic>{'provider': provider}),
-    );
+    ).timeout(const Duration(seconds: 20));
     return _decodeResponse(res);
   }
 
@@ -146,15 +145,15 @@ class HalaaUnifiedApiService {
     final res = await http.get(
       _buildUri('/users/me'),
       headers: _buildHeaders(authToken: authToken),
-    );
+    ).timeout(const Duration(seconds: 20));
     return _decodeResponse(res);
   }
 
   Future<Map<String, dynamic>> getWalletBalance({String? authToken}) async {
     final res = await http.get(
-      _buildUri('/wallet/balance'),
+      _buildUri('/api/v1/wallet/balance'),
       headers: _buildHeaders(authToken: authToken),
-    );
+    ).timeout(const Duration(seconds: 20));
     return _decodeResponse(res);
   }
 
@@ -169,7 +168,7 @@ class HalaaUnifiedApiService {
         'offset': offset.toString(),
       }),
       headers: _buildHeaders(authToken: authToken),
-    );
+    ).timeout(const Duration(seconds: 20));
     return _decodeResponse(res);
   }
 
@@ -196,23 +195,23 @@ class HalaaUnifiedApiService {
         idempotencyKey: effectiveKey,
       ),
       body: jsonEncode(payload),
-    );
+    ).timeout(const Duration(seconds: 20));
     return _decodeResponse(res);
   }
 
   Future<Map<String, dynamic>> getLevelProgress({String? authToken}) async {
     final res = await http.get(
-      _buildUri('/levels/progress'),
+      _buildUri('/api/v1/levels/progress'),
       headers: _buildHeaders(authToken: authToken),
-    );
+    ).timeout(const Duration(seconds: 20));
     return _decodeResponse(res);
   }
 
   Future<Map<String, dynamic>> getMyBadges({String? authToken}) async {
     final res = await http.get(
-      _buildUri('/badges/my'),
+      _buildUri('/api/v1/badges/my'),
       headers: _buildHeaders(authToken: authToken),
-    );
+    ).timeout(const Duration(seconds: 20));
     return _decodeResponse(res);
   }
 
@@ -234,7 +233,7 @@ class HalaaUnifiedApiService {
         'badgeId': badgeId,
         'idempotencyKey': effectiveKey,
       }),
-    );
+    ).timeout(const Duration(seconds: 20));
     return _decodeResponse(res);
   }
 
@@ -242,7 +241,7 @@ class HalaaUnifiedApiService {
     final res = await http.get(
       _buildUri('/rooms/my'),
       headers: _buildHeaders(authToken: authToken),
-    );
+    ).timeout(const Duration(seconds: 20));
     return _decodeResponse(res);
   }
 
@@ -262,7 +261,7 @@ class HalaaUnifiedApiService {
       _buildUri('/rooms/private'),
       headers: _buildHeaders(authToken: authToken),
       body: jsonEncode(payload),
-    );
+    ).timeout(const Duration(seconds: 20));
     return _decodeResponse(res);
   }
 }

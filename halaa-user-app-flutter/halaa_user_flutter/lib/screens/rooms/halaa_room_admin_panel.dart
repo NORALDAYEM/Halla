@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'halaa_room_api_service.dart';
 import 'halaa_room_theme_engine.dart';
 
@@ -317,14 +317,14 @@ class _HalaaRoomAdminPanelBodyState extends State<_HalaaRoomAdminPanelBody> {
             contentPadding: EdgeInsets.zero,
             title: Text('السماح بالجلوس المباشر على المايك', style: TextStyle(color: t.textPrimary, fontSize: 14)),
             value: _directSeat,
-            activeColor: t.speaking,
+            activeThumbColor: t.speaking,
             onChanged: (v) => setState(() => _directSeat = v),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text('اشتراط موافقة الإدارة للجلوس', style: TextStyle(color: t.textPrimary, fontSize: 14)),
             value: _requireApproval,
-            activeColor: t.purpleGlow,
+            activeThumbColor: t.purpleGlow,
             onChanged: (v) => setState(() => _requireApproval = v),
           ),
           const SizedBox(height: 10),
@@ -361,7 +361,7 @@ class _HalaaRoomAdminPanelBodyState extends State<_HalaaRoomAdminPanelBody> {
             contentPadding: EdgeInsets.zero,
             title: Text('السماح بالصور والملصقات', style: TextStyle(color: t.textPrimary, fontSize: 14)),
             value: _allowStickers,
-            activeColor: t.speaking,
+            activeThumbColor: t.speaking,
             onChanged: (v) => setState(() => _allowStickers = v),
           ),
           _field('الكلمات المحظورة (افصل بينها بفاصلة)', _bannedWordsCtrl, maxLines: 2),

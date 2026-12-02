@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../core/api/halaa_central_admin_api.dart';
 class AdminRbacControlScreen extends StatefulWidget {
   final HalaaCentralAdminApi api;
@@ -463,7 +463,7 @@ class _AdminRbacControlScreenState extends State<AdminRbacControlScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     DropdownButtonFormField<String>(
-                      value: roleA,
+                      initialValue: roleA,
                       decoration: const InputDecoration(labelText: 'الدور الأول', border: OutlineInputBorder()),
                       items: _roles.map((r) {
                         final k = _roleKeyOf(r);
@@ -473,7 +473,7 @@ class _AdminRbacControlScreenState extends State<AdminRbacControlScreen> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      value: roleB,
+                      initialValue: roleB,
                       decoration: const InputDecoration(labelText: 'الدور الثاني', border: OutlineInputBorder()),
                       items: _roles.map((r) {
                         final k = _roleKeyOf(r);
@@ -544,7 +544,7 @@ class _AdminRbacControlScreenState extends State<AdminRbacControlScreen> {
                   ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
-                    value: roleKey.isEmpty ? null : roleKey,
+                    initialValue: roleKey.isEmpty ? null : roleKey,
                     decoration: const InputDecoration(labelText: 'الدور', border: OutlineInputBorder()),
                     items: _roles.map((r) {
                       final k = _roleKeyOf(r);
@@ -554,7 +554,7 @@ class _AdminRbacControlScreenState extends State<AdminRbacControlScreen> {
                   ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
-                    value: scopeType,
+                    initialValue: scopeType,
                     decoration: const InputDecoration(labelText: 'نوع النطاق المكاني', border: OutlineInputBorder()),
                     items: const [
                       DropdownMenuItem(value: 'global', child: Text('شامل (global)')),

@@ -8,7 +8,8 @@ class WalletModuleManifest {
 }
 
 class WalletBalanceState {
+  final int coins;
   final int gold;
   final int diamond;
-  const WalletBalanceState({this.gold = 0, this.diamond = 0});
+  const WalletBalanceState({this.coins = 0, this.gold = 0, this.diamond = 0});
 }

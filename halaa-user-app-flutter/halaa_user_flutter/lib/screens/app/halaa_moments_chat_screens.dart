@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:ui';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/ui_registry/halaa_ui_registry.dart';
@@ -24,10 +24,10 @@ class _HalaaGlassCard extends StatelessWidget {
         child: Container(
           padding: padding,
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.10),
+            color: Colors.white.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: Colors.white.withOpacity(0.18),
+              color: Colors.white.withValues(alpha: 0.18),
               width: 1,
             ),
           ),
@@ -206,7 +206,7 @@ class _HalaaMomentsTabState extends State<HalaaMomentsTab> {
                     style: const TextStyle(color: Colors.white),
                     decoration: InputDecoration(
                       hintText: 'شارك لحظتك مع مجتمع هلا...',
-                      hintStyle: TextStyle(color: Colors.white.withOpacity(0.6)),
+                      hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
                       border: InputBorder.none,
                     ),
                   ),
@@ -326,7 +326,7 @@ class _HalaaMomentsTabState extends State<HalaaMomentsTab> {
                                   Text(
                                     timeLabel,
                                     style: TextStyle(
-                                      color: Colors.white.withOpacity(0.6),
+                                      color: Colors.white.withValues(alpha: 0.6),
                                       fontSize: 11,
                                     ),
                                   ),
@@ -609,8 +609,8 @@ class _HalaaDirectChatTabState extends State<HalaaDirectChatTab> {
                               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                               decoration: BoxDecoration(
                                 color: isMine
-                                    ? const Color(0xFF14B8A6).withOpacity(0.85)
-                                    : Colors.white.withOpacity(0.14),
+                                    ? const Color(0xFF14B8A6).withValues(alpha: 0.85)
+                                    : Colors.white.withValues(alpha: 0.14),
                                 borderRadius: BorderRadius.circular(14),
                               ),
                               child: Text(
@@ -635,7 +635,7 @@ class _HalaaDirectChatTabState extends State<HalaaDirectChatTab> {
                         style: const TextStyle(color: Colors.white),
                         decoration: InputDecoration(
                           hintText: 'اكتب رسالتك...',
-                          hintStyle: TextStyle(color: Colors.white.withOpacity(0.6)),
+                          hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
                           border: InputBorder.none,
                         ),
                         onSubmitted: (_) => _sendMessage(),
@@ -747,7 +747,7 @@ class _HalaaDirectChatTabState extends State<HalaaDirectChatTab> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: Colors.white.withOpacity(0.7),
+                                    color: Colors.white.withValues(alpha: 0.7),
                                     fontSize: 12,
                                   ),
                                 ),

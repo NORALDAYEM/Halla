@@ -1,5 +1,4 @@
-import 'package:flutter/material.dart';
-import 'dart:convert';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../../models/halaa_models.dart';
 import '../../services/halaa_storage.dart';
@@ -14,6 +13,7 @@ import 'admin_module_control_center_screen.dart';
 import '../../widgets/admin_update_message_studio.dart';
 import '../../widgets/admin_live_rooms_monitor.dart';
 import '../../widgets/admin_media_vault_tab.dart';
+import '../../widgets/commerce_catalog_panel.dart';
 import '../../widgets/admin_room_theme_studio_tab.dart';
 /// Exact 14-tab Admin Dashboard matching `admin/index.html`:
 /// 1. 🎨 الثيمات والتصميم
@@ -26,6 +26,7 @@ import '../../widgets/admin_room_theme_studio_tab.dart';
 /// 8. 💻 التعديلات البرمجية (قوائم سهلة بدون كود)
 /// 9. 🛡️ الأمان وكلمة المرور
 class AdminDashboardScreen extends StatefulWidget {
+  final HalaaCentralAdminApi api;
   final String username;
   final HalaaConfig initialConfig;
   final HalaaStorage storage;
@@ -35,6 +36,7 @@ class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({
     super.key,
     required this.username,
+    required this.api,
     required this.initialConfig,
     required this.storage,
     required this.onConfigUpdated,
@@ -47,7 +49,7 @@ class AdminDashboardScreen extends StatefulWidget {
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     with SingleTickerProviderStateMixin {
-  final HalaaCentralAdminApi _centralApi = HalaaCentralAdminApi();
+  HalaaCentralAdminApi get _centralApi => widget.api;
   late TabController _tabs;
   late HalaaConfig _cfg;
   late TextEditingController _serverCtrl;
@@ -245,7 +247,7 @@ body: CentralControlPanelWidget(api: _centralApi),
                             'إدارة هلاا',
                         maxLines: isCompact ? 1 : null,
                         overflow: isCompact ? TextOverflow.ellipsis : null,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
                             ),
@@ -392,8 +394,8 @@ icon: const Icon(Icons.security_rounded, color: Colors.white),
                     Tab(text: '🎙️ الغرف الحية والمستويات'),
                   Tab(text: '☁️ مستودع الملفات والرفع'),
                     Tab(text: '✨ استوديو الغرف'),
-                  const Tab(text: '🧩 الوحدات'),
-const Tab(icon: Icon(Icons.verified_user_rounded), text: 'الحسابات والمصادقة'),
+                  Tab(text: '🧩 الوحدات'),
+Tab(icon: Icon(Icons.verified_user_rounded), text: 'الحسابات والمصادقة'),
                   ],
                 ),
               ),
@@ -414,8 +416,8 @@ const Tab(icon: Icon(Icons.verified_user_rounded), text: 'الحسابات وا�
                     AdminLiveRoomsMonitor(serverEndpoint: _cfg.serverEndpoint),
                   const AdminMediaVaultTab(),
                     AdminRoomThemeStudioTab(serverEndpoint: _cfg.serverEndpoint),
-                  AdminModuleControlCenterScreen(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _tokenCtrl.text),
-AdminAuthControlTab(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _tokenCtrl.text),
+                  AdminModuleControlCenterScreen(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _cfg.serverEndpoint == _centralApi.serverBaseUrl ? (_centralApi.accessToken ?? '') : ''),
+AdminAuthControlTab(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _cfg.serverEndpoint == _centralApi.serverBaseUrl ? (_centralApi.accessToken ?? '') : ''),
                   ],
                 ),
               ),
@@ -510,7 +512,7 @@ AdminAuthControlTab(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _tokenCtr
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      value: _imgCat,
+                      initialValue: _imgCat,
                       decoration: const InputDecoration(
                         labelText: 'التصنيف',
                         border: OutlineInputBorder(),
@@ -947,6 +949,10 @@ label: const Text('حفظ وتطبيق إعدادات الغرف'),
       padding: const EdgeInsets.all(14),
       children: [
         _card(
+          title: 'كتالوج الهدايا',
+          child: CommerceCatalogPanel(api: _centralApi),
+        ),
+        _card(
           title: 'الهدايا والعملات (الذهب والكريستال)',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1034,7 +1040,7 @@ label: const Text('حفظ وتطبيق إعدادات الغرف'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               DropdownButtonFormField<String>(
-                value: _cfg.buttonPosition,
+                initialValue: _cfg.buttonPosition,
                 decoration: const InputDecoration(
                   labelText: 'موضع أزرار الدخول',
                   border: OutlineInputBorder(),
@@ -1050,7 +1056,7 @@ label: const Text('حفظ وتطبيق إعدادات الغرف'),
               ),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
-                value: _cfg.animationSpeed,
+                initialValue: _cfg.animationSpeed,
                 decoration: const InputDecoration(
                   labelText: 'سرعة الحركات',
                   border: OutlineInputBorder(),
@@ -1069,7 +1075,7 @@ label: const Text('حفظ وتطبيق إعدادات الغرف'),
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      value: _ruleTarget,
+                      initialValue: _ruleTarget,
                       decoration: const InputDecoration(
                         labelText: 'العنصر',
                         border: OutlineInputBorder(),
@@ -1090,7 +1096,7 @@ label: const Text('حفظ وتطبيق إعدادات الغرف'),
                   const SizedBox(width: 8),
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      value: _ruleAction,
+                      initialValue: _ruleAction,
                       decoration: const InputDecoration(
                         labelText: 'الإجراء',
                         border: OutlineInputBorder(),
@@ -1325,7 +1331,7 @@ children: [
 SizedBox(
 width: 145,
 child: DropdownButtonFormField<String?>(
-value: _role,
+initialValue: _role,
 isDense: true,
 decoration: const InputDecoration(labelText: 'الدور', border: OutlineInputBorder()),
 items: const [
@@ -1342,7 +1348,7 @@ onChanged: (v) { setState(() => _role = v); _loadUsers(); },
 SizedBox(
 width: 145,
 child: DropdownButtonFormField<String?>(
-value: _status,
+initialValue: _status,
 isDense: true,
 decoration: const InputDecoration(labelText: 'الحالة', border: OutlineInputBorder()),
 items: const [
@@ -1357,7 +1363,7 @@ onChanged: (v) { setState(() => _status = v); _loadUsers(); },
 SizedBox(
 width: 130,
 child: DropdownButtonFormField<String?>(
-value: _gender,
+initialValue: _gender,
 isDense: true,
 decoration: const InputDecoration(labelText: 'الجنس', border: OutlineInputBorder()),
 items: const [
@@ -1372,7 +1378,7 @@ onChanged: (v) { setState(() => _gender = v); _loadUsers(); },
 SizedBox(
 width: 130,
 child: DropdownButtonFormField<int?>(
-value: _level,
+initialValue: _level,
 isDense: true,
 decoration: const InputDecoration(labelText: 'المستوى', border: OutlineInputBorder()),
 items: [
@@ -1563,7 +1569,7 @@ const SizedBox(height: 8),
 Row(children: [
 Expanded(
 child: DropdownButtonFormField<String>(
-value: _gender,
+initialValue: _gender,
 isDense: true,
 decoration: const InputDecoration(labelText: 'الجنس', border: OutlineInputBorder()),
 items: const [
@@ -1577,7 +1583,7 @@ onChanged: (v) => setState(() => _gender = v ?? 'male'),
 const SizedBox(width: 8),
 Expanded(
 child: DropdownButtonFormField<int>(
-value: _level,
+initialValue: _level,
 isDense: true,
 decoration: const InputDecoration(labelText: 'المستوى', border: OutlineInputBorder()),
 items: [for (int i = 1; i <= 10; i++) DropdownMenuItem(value: i, child: Text('المستوى $i'))],
@@ -1589,7 +1595,7 @@ const SizedBox(height: 8),
 Row(children: [
 Expanded(
 child: DropdownButtonFormField<String>(
-value: _role,
+initialValue: _role,
 isDense: true,
 decoration: const InputDecoration(labelText: 'الدور', border: OutlineInputBorder()),
 items: const [
@@ -1605,7 +1611,7 @@ onChanged: (v) => setState(() => _role = v ?? 'user'),
 const SizedBox(width: 8),
 Expanded(
 child: DropdownButtonFormField<String>(
-value: _status,
+initialValue: _status,
 isDense: true,
 decoration: const InputDecoration(labelText: 'الحالة', border: OutlineInputBorder()),
 items: const [
@@ -1768,7 +1774,7 @@ const SizedBox(height: 8),
 Row(children: [
 Expanded(
 child: DropdownButtonFormField<int>(
-value: _level,
+initialValue: _level,
 isDense: true,
 decoration: const InputDecoration(labelText: 'المستوى (1-10)', border: OutlineInputBorder()),
 items: [
@@ -1796,7 +1802,7 @@ const SizedBox(height: 8),
 Row(children: [
 Expanded(
 child: DropdownButtonFormField<String>(
-value: ['user', 'vip', 'moderator', 'admin', 'super_admin'].contains(_role) ? _role : 'user',
+initialValue: ['user', 'vip', 'moderator', 'admin', 'super_admin'].contains(_role) ? _role : 'user',
 isDense: true,
 decoration: const InputDecoration(labelText: 'الدور', border: OutlineInputBorder()),
 items: const [
@@ -1812,7 +1818,7 @@ onChanged: (v) => setState(() => _role = v ?? 'user'),
 const SizedBox(width: 8),
 Expanded(
 child: DropdownButtonFormField<String>(
-value: ['active', 'suspended', 'banned'].contains(_status) ? _status : 'active',
+initialValue: ['active', 'suspended', 'banned'].contains(_status) ? _status : 'active',
 isDense: true,
 decoration: const InputDecoration(labelText: 'الحالة', border: OutlineInputBorder()),
 items: const [

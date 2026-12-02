@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -93,11 +93,11 @@ class _AppUpdateGateState extends State<AppUpdateGate>
       final liveConfig = section['live_config'];
       if (remoteCfgVer > 0) {
         final prefs = await SharedPreferences.getInstance();
-        final verKey = 'halaa_remote_cfg_ver_' + widget.appKey;
+        final verKey = 'halaa_remote_cfg_ver_${widget.appKey}';
         final lastVer = prefs.getInt(verKey) ?? 0;
         if (remoteCfgVer > lastVer) {
           if (liveConfig != null) {
-            await prefs.setString('halaa_live_config_' + widget.appKey, jsonEncode(liveConfig));
+            await prefs.setString('halaa_live_config_${widget.appKey}', jsonEncode(liveConfig));
           }
           await prefs.setInt(verKey, remoteCfgVer);
           if (mounted) {
@@ -295,7 +295,7 @@ class _AppUpdateGateState extends State<AppUpdateGate>
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: accentColor.withOpacity(isDark ? 0.25 : 0.14),
+                  color: accentColor.withValues(alpha: isDark ? 0.25 : 0.14),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
@@ -332,10 +332,10 @@ class _AppUpdateGateState extends State<AppUpdateGate>
                   child: Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.88),
+                      color: Colors.white.withValues(alpha: 0.88),
                       borderRadius: BorderRadius.circular(24),
                       border: Border.all(
-                        color: accentColor.withOpacity(0.65),
+                        color: accentColor.withValues(alpha: 0.65),
                         width: 1.5,
                       ),
                     ),
@@ -380,7 +380,7 @@ class _AppUpdateGateState extends State<AppUpdateGate>
                   border: Border.all(color: accentColor, width: 1.8),
                   boxShadow: [
                     BoxShadow(
-                      color: accentColor.withOpacity(0.35),
+                      color: accentColor.withValues(alpha: 0.35),
                       blurRadius: 20,
                       spreadRadius: 1,
                     ),
@@ -458,7 +458,7 @@ class _AppUpdateGateState extends State<AppUpdateGate>
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),
                 side: BorderSide(
-                  color: accentColor.withOpacity(0.45),
+                  color: accentColor.withValues(alpha: 0.45),
                   width: 1.5,
                 ),
               ),
