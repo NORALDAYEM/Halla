@@ -222,7 +222,60 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Write Android Upgrade Verification Script
+        run: |
+          cat <<'EOF' > /tmp/verify_upgrade.sh
+          #!/usr/bin/env bash
+          set -e
+          adb wait-for-device
+          boot_completed=""
+          for i in $(seq 1 60); do
+            boot_completed=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            if [ "$boot_completed" = "1" ]; then
+              break
+            fi
+            sleep 2
+          done
+          if [ "$boot_completed" != "1" ]; then
+            echo "ERROR: Android emulator failed to complete boot within 120 seconds"
+            exit 1
+          fi
 
+          verify_upgrade() {
+            local apk="$1"
+            local pkg="$2"
+            local old_apk="prev_apks/$apk"
+            local new_apk="new_apks/$apk"
+
+            if [ -f "$old_apk" ]; then
+              echo "Installing previous $apk..."
+              adb install -g "$old_apk"
+              echo "Upgrading $apk without uninstalling..."
+              adb install -r -g "$new_apk"
+            else
+              echo "No previous $apk found in latest; installing new $apk..."
+              adb install -g "$new_apk"
+            fi
+
+            echo "Launching $pkg..."
+            adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+            sleep 5
+            local pid
+            pid=$(adb shell pidof "$pkg" 2>/dev/null  tr -d '\r' || true)
+            echo "Process PID for $pkg: $pid"
+            if [ -z "$pid" ]; then
+              echo "ERROR: $pkg failed to stay running after launch"
+              exit 1
+            fi
+            adb shell am force-stop "$pkg"
+          }
+
+          verify_upgrade "Halaa-App-Android.apk" "com.halla.halaa_user_app"
+          verify_upgrade "Halaa-Rooms-Android.apk" "com.halla.halaa_user_app.rooms"
+          verify_upgrade "Halaa-Admin-Android.apk" "com.halla.halaa_admin_app"
+          EOF
+          chmod +x /tmp/verify_upgrade.sh
+          
       - name: Verify Android Upgrade and Launch on Emulator
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -232,42 +285,8 @@ jobs:
           profile: pixel_6
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            set -e
-            adb wait-for-device
-            verify_upgrade() {
-              local apk="$1"
-              local pkg="$2"
-              local old_apk="prev_apks/$apk"
-              local new_apk="new_apks/$apk"
-
-              if [ -f "$old_apk" ]; then
-                echo "Installing previous $apk..."
-                adb install -g "$old_apk"
-                echo "Upgrading $apk without uninstalling..."
-                adb install -r -g "$new_apk"
-              else
-                echo "No previous $apk found in latest; installing new $apk..."
-                adb install -g "$new_apk"
-              fi
-
-              echo "Launching $pkg..."
-              adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
-              sleep 5
-              local pid
-              pid=$(adb shell pidof "$pkg" | tr -d '\r')
-              echo "Process PID for $pkg: $pid"
-              if [ -z "$pid" ]; then
-                echo "ERROR: $pkg failed to stay running after launch"
-                exit 1
-              fi
-              adb shell am force-stop "$pkg"
-            }
-
-            verify_upgrade "Halaa-App-Android.apk" "com.halla.halaa_user_app"
-            verify_upgrade "Halaa-Rooms-Android.apk" "com.halla.halaa_user_app.rooms"
-            verify_upgrade "Halaa-Admin-Android.apk" "com.halla.halaa_admin_app"
-
+          script: bash /tmp/verify_upgrade.sh
+          
   publish-release-and-web:
     needs: [build-web-and-android, verify-android-upgrade]
     runs-on: ubuntu-latest
