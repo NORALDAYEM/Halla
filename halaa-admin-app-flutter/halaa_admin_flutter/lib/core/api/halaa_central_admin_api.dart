@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import '../../services/halaa_storage.dart';
 import 'package:http/http.dart' as http;
 
 const String kHalaaCentralServerUrl = String.fromEnvironment('HALAA_SERVER_URL', defaultValue: 'https://halla.onrender.com');
@@ -12,6 +13,10 @@ class HalaaCentralAdminApi {
   final String serverBaseUrl;
   String? _accessToken;
   String? _refreshToken;
+  String? _sessionId;
+  final _storage = const HalaaStorage();
+  Future<bool>? _refreshing;
+  String? get accessToken => _accessToken;
 
 
     HalaaCentralAdminApi({this.serverBaseUrl = kHalaaCentralServerUrl});
@@ -52,11 +57,36 @@ class HalaaCentralAdminApi {
     if (res.statusCode != 200 || body['ok'] != true) {
       throw Exception(body['error'] ?? 'فشل تسجيل الدخول الإداري');
     }
+    _sessionId = body['sessionId']?.toString();
     _accessToken = body['accessToken']?.toString();
     _refreshToken = body['refreshToken']?.toString();
 
+    await _saveSession();
     return body;
   }
+
+  Future<void> _saveSession() => _storage.saveAdminSessionTokens(
+      accessToken: _accessToken!, refreshToken: _refreshToken, sessionId: _sessionId);
+
+  Future<bool> restoreSession() async {
+    _accessToken = await _storage.getAdminAccessToken();
+    _refreshToken = await _storage.getAdminRefreshToken();
+    _sessionId = await _storage.getAdminSessionId();
+    if (!isAuthenticated) return false;
+    try { await fetchPermissions(); return true; } catch (_) { return false; }
+  }
+
+  Future<void> logout() async {
+    _sessionId = _accessToken = _refreshToken = null;
+    await _storage.clearAdminSession();
+  }
+
+  Future<List<Map<String, dynamic>>> commerceCatalog() async =>
+      ((await _get('/api/v1/gifts/catalog'))['gifts'] as List).cast<Map<String, dynamic>>();
+  Future<Map<String, dynamic>> commerceRead(String section, [String? code]) =>
+      _get('/api/v1/admin/commerce/$section${code == null ? '' : '?code=${Uri.encodeQueryComponent(code)}'}');
+  Future<Map<String, dynamic>> commerceWrite(String section, Map<String, dynamic> data) =>
+      _send('POST', '/api/v1/admin/commerce/$section', data);
 
   Future<Map<String, dynamic>> fetchSyncStatus() => _get('/api/v1/admin/sync/status');
   Future<Map<String, dynamic>> fetchPermissions() => _get('/api/v1/admin/permissions');
@@ -175,12 +205,13 @@ return _get(p.isEmpty ? '/api/users' : '/api/users?${p.join('&')}');
   Future<Map<String, dynamic>> upsertLevelRule(Map<String, dynamic> rule) => _send('POST', '/admin/levels', rule);
   Future<Map<String, dynamic>> getUnifiedAuditLogs({int limit = 50}) => _get('/admin/audit-logs?limit=$limit'); Future<Map<String, dynamic>> getRbacCatalog() => _get('/admin/rbac/catalog'); Future<Map<String, dynamic>> listRbacRoles() => _get('/admin/rbac/roles'); Future<Map<String, dynamic>> saveRbacRole(Map<String, dynamic> role) => _send('POST', '/admin/rbac/roles', role); Future<Map<String, dynamic>> cloneRbacRole(Map<String, dynamic> body) => _send('POST', '/admin/rbac/roles/clone', body); Future<Map<String, dynamic>> compareRbacRoles(String roleA, String roleB) => _get('/admin/rbac/roles/compare?roleA=${Uri.encodeQueryComponent(roleA)}&roleB=${Uri.encodeQueryComponent(roleB)}'); Future<Map<String, dynamic>> deleteRbacRole(String roleCode) => _send('DELETE', '/admin/rbac/roles/${Uri.encodeComponent(roleCode)}', {}); Future<Map<String, dynamic>> assignRbacScope(Map<String, dynamic> scope) => _send('POST', '/admin/rbac/scopes', scope); Future<Map<String, dynamic>> listFeatureFlags() => _get('/admin/feature-flags'); Future<Map<String, dynamic>> setFeatureFlag({required String flagKey, required bool enabled, required String reason}) => _send('POST', '/admin/feature-flags', {'flagKey': flagKey, 'enabled': enabled, 'reason': reason});
  static const Duration _requestTimeout = Duration(seconds: 20);
- Future<bool> _tryRefreshToken() async {
+ Future<bool> _tryRefreshToken() => _refreshing ??= _rotate().whenComplete(() { _refreshing = null; });
+ Future<bool> _rotate() async {
    final refreshToken = _refreshToken;
    if (refreshToken == null || refreshToken.isEmpty) return false;
    try {
-      final res = await http.post(_secureUri('/api/v1/auth/admin/refresh'), headers: const {'Content-Type': 'application/json'}, body: jsonEncode({'refreshToken': refreshToken})).timeout(_requestTimeout);
-     if (res.statusCode >= 400) return false; final body = jsonDecode(res.body) as Map<String, dynamic>; final nextAccess = body['accessToken']?.toString(); if (body['ok'] != true || nextAccess == null || nextAccess.isEmpty) return false; _accessToken = nextAccess; final nextRefresh = body['refreshToken']?.toString(); if (nextRefresh != null && nextRefresh.isNotEmpty) _refreshToken = nextRefresh; return true; } catch (_) { return false; } }
+      final res = await http.post(_secureUri('/api/v1/auth/admin/refresh'), headers: const {'Content-Type': 'application/json'}, body: jsonEncode({'refreshToken': refreshToken, 'sessionId': _sessionId})).timeout(_requestTimeout);
+     if (res.statusCode >= 400) return false; final body = jsonDecode(res.body) as Map<String, dynamic>; final nextAccess = body['accessToken']?.toString(); if (body['ok'] != true || nextAccess == null || nextAccess.isEmpty) return false; _accessToken = nextAccess; final nextRefresh = body['refreshToken']?.toString(); if (nextRefresh != null && nextRefresh.isNotEmpty) _refreshToken = nextRefresh; await _saveSession(); return true; } catch (_) { return false; } }
   Future<Map<String, dynamic>> _get(String path, {bool retried = false}) async {
     final res = await http.get(_secureUri(path), headers: _headers()).timeout(_requestTimeout);
       if (res.statusCode == 401 && !retried && await _tryRefreshToken()) {

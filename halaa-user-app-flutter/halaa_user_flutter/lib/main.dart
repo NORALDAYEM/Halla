@@ -142,7 +142,13 @@ _ready = true;
 try {
     final c = await _storage.loadConfig();
     final saved = await _storage.getMemberUser();
-    final m = _auth.displayName ?? (saved == 'وضع الضيف' ? saved : null);
+    String? guest;
+    if (saved == 'وضع الضيف' || saved == 'دخول زائر') {
+      final registry = HalaaUiRegistry.instance;
+      await registry.initialize(serverUrl: c.serverEndpoint);
+      if (registry.canShowButton('guest_login')) guest = 'دخول زائر';
+    }
+    final m = _auth.displayName ?? guest;
 final session = _auth.auth.currentSession;
 var resolvedMember = m;
 if (session != null) {
@@ -204,7 +210,7 @@ _ready = true;
       home: AppUpdateGate(
         appKey: 'user_app',
         currentVersion: '3.2.1',
-        currentBuild: const int.fromEnvironment('HALAA_BUILD_NUMBER', defaultValue: 11),
+        currentBuild: const int.fromEnvironment('HALAA_BUILD_NUMBER', defaultValue: 188),
         child: !_ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _recovering ? _PasswordRecovery(auth: _auth, onDone: () => setState(() => _recovering = false))

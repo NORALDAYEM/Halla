@@ -107,7 +107,8 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     if (mounted) setState(() => _theme = cached);
     await _syncState();
     final tools = await _api.fetchDynamicMenus();
-    if (mounted) setState(() => _tools = tools);
+    const actions = {'open_themes', 'open_room_admin', 'open_friends', 'open_events', 'open_tasks'};
+    if (mounted) setState(() => _tools = tools.where((tool) => actions.contains(tool.actionKey) && (tool.actionKey != 'open_room_admin' || _canManage)).toList());
   }
 
   Future<void> _syncState() async {
@@ -194,7 +195,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   void _openAdmin() => showHalaaRoomAdminPanel(context: context, theme: _theme, api: _api, roomState: _roomState, onSettingsSaved: _syncState, lowQualityMode: _lowQ);
 
   void _openGifts({String? preselectedId}) => showHalaaGiftsSheet(
-    context: context, theme: _theme, api: _api, recipients: _members(), preselectedRecipientId: preselectedId, lowQualityMode: _lowQ,
+    context: context, theme: _theme, api: _api, recipients: _members().where((m) => m.id != _userId).toList(), preselectedRecipientId: preselectedId, lowQualityMode: _lowQ,
     onSendGift: (id, gift, qty) => widget.sendGift(id, gift['id'] as String, qty),
   );
 

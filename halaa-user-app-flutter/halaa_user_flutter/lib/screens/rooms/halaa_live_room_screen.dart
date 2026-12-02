@@ -81,7 +81,9 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     while (_seenGifts.length > 256) { _seenGifts.remove(_seenGifts.first); }
     final effect = receipt['effect']?.toString() ?? '';
     final engine = HalaaAnimationEngine.instance;
-    final asset = Uri.tryParse(receipt['assetUrl']?.toString() ?? '');
+    final path = receipt['assetUrl'];
+    final asset = path is String && path.startsWith('/api/v1/gifts/assets/')
+        ? Uri.parse(widget.serverEndpoint).resolve(path) : null;
     engine.enqueue(HalaaAnimationEvent(
       id: group, assetId: '$effect:${receipt['assetVersion']}',
       title: const {'rose': '🌹 وردة', 'crown': '👑 تاج', 'falcon': '🦅 صقر'}[effect] ?? '🎁 هدية',

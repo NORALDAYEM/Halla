@@ -48,7 +48,7 @@ class _GiftsSheetBodyState extends State<_GiftsSheetBody> {
   @override
   void initState() {
     super.initState();
-    if (widget.preselectedRecipientId != null && widget.preselectedRecipientId!.isNotEmpty) {
+    if (widget.preselectedRecipientId != null && widget.recipients.any((r) => r.id == widget.preselectedRecipientId)) {
       _selected.add(widget.preselectedRecipientId!);
     }
     _load();

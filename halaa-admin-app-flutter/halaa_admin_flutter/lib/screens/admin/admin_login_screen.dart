@@ -14,12 +14,14 @@ import '../../widgets/halaa_animated_logo.dart';
 /// - Exact 3 frosted white-mint circular bottom icons: `نسيان الكلمة`, `شروط التطبيق`, `الدعم الفني`
 class AdminLoginScreen extends StatefulWidget {
   final HalaaConfig config;
+  final HalaaCentralAdminApi api;
   final ValueChanged<String> onAuthenticated;
   final ValueChanged<SupportTicket> onTicketCreated;
 
   const AdminLoginScreen({
     super.key,
     required this.config,
+    required this.api,
     required this.onAuthenticated,
     required this.onTicketCreated,
   });
@@ -34,12 +36,13 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   bool _obscure = true;
   String? _error;
 
-final HalaaCentralAdminApi _adminApi = HalaaCentralAdminApi();
+  final _totp = TextEditingController();
   
   @override
   void dispose() {
     _userCtrl.dispose();
     _passCtrl.dispose();
+    _totp.dispose();
     super.dispose();
   }
 
@@ -50,7 +53,7 @@ if (user.isEmpty || pass.isEmpty) {
 setState(() => _error = 'يرجى إدخال اسم المستخدم وكلمة المرور');
 return;
 }
-    try { await _adminApi.login(username: user, password: pass, totpCode: ''); if (!mounted) return; setState(() => _error = null); widget.onAuthenticated(user); } catch (e) { if (!mounted) return; setState(() => _error = e.toString().replaceFirst('Exception: ', '')); }
+    try { await widget.api.login(username: user, password: pass, totpCode: _totp.text.trim()); if (!mounted) return; setState(() => _error = null); widget.onAuthenticated(user); } catch (e) { if (!mounted) return; setState(() => _error = e.toString().replaceFirst('Exception: ', '')); }
 }
 
   Widget _cardCircleOption({
@@ -282,6 +285,7 @@ return;
                                       ),
                                     ),
                                   ),
+                                  TextField(controller: _totp, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'رمز التحقق عند تفعيله')),
                                   if (_error != null) ...[
                                     const SizedBox(height: 8),
                                     Text(

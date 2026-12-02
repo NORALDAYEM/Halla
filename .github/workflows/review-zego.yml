@@ -35,6 +35,16 @@ jobs:
           flutter-version: '3.50.1'
           channel: stable
           cache: true
+      - uses: actions/setup-node@v4
+        if: github.event_name == 'push'
+        with:
+          node-version: '24'
+      - name: Prepare isolated commerce server
+        if: github.event_name == 'push'
+        working-directory: server
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          echo "HALAA_TEST_SERVER_DIR=$PWD" >> "$GITHUB_ENV"
       - name: Analyze and build review artifacts
         shell: bash
         working-directory: halaa-${{ matrix.app }}-app-flutter/halaa_${{ matrix.app }}_flutter
@@ -68,11 +78,14 @@ jobs:
           arch: x86_64
           profile: pixel_6
           working-directory: halaa-user-app-flutter/halaa_user_flutter
-          script: |
-            adb install build/app/outputs/flutter-apk/app-debug.apk
-            adb shell am start -W -n com.halla.halaa_user_app/.MainActivity
-            sleep 8
-            adb shell pidof com.halla.halaa_user_app || (adb logcat -b crash -d -t 100 && false)
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/review_android_startup.sh"
+      - name: Upload emulator evidence
+        if: always() && matrix.app == 'user'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-startup-evidence
+          if-no-files-found: ignore
+          path: halaa-user-app-flutter/halaa_user_flutter/build/startup-evidence
       - uses: actions/upload-artifact@v4
         with:
           name: halaa-${{ matrix.app }}-review

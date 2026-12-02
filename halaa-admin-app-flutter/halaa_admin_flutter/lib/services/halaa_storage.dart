@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../core/api/halaa_central_admin_api.dart' show kHalaaCentralServerUrl;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/halaa_models.dart';
@@ -55,7 +56,7 @@ class HalaaStorage {
     try {
       final resolvedToken = token.trim().isNotEmpty
           ? token.trim()
-          : (await getAdminAccessToken() ?? '');
+          : (Uri.tryParse(url)?.origin == Uri.parse(kHalaaCentralServerUrl).origin ? await getAdminAccessToken() ?? '' : '');
       final headers = <String, String>{'Content-Type': 'application/json'};
       if (resolvedToken.isNotEmpty) {
         headers['Authorization'] = 'Bearer $resolvedToken';

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class HalaaUserIdentity {
   final String userId;
@@ -314,7 +315,18 @@ class HalaaIdentityService {
 
   Future<List<HalaaUserIdentity>> getAllUsers() async {
     const storage = FlutterSecureStorage();
-    final raw = await storage.read(key: _storageKey);
+    var raw = await storage.read(key: _storageKey);
+    final prefs = await SharedPreferences.getInstance();
+    final old = prefs.getString(_storageKey);
+    if (old != null && old.isNotEmpty) {
+      if (raw == null) {
+        jsonDecode(old) as List<dynamic>;
+        await storage.write(key: _storageKey, value: old);
+        raw = await storage.read(key: _storageKey);
+        if (raw != old) throw StateError('تعذّر ترحيل ملف الحساب');
+      }
+      await prefs.remove(_storageKey);
+    }
     if (raw == null || raw.trim().isEmpty) {
       return [];
     }

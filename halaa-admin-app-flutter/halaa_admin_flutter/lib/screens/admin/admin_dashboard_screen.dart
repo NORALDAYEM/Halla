@@ -13,6 +13,7 @@ import 'admin_module_control_center_screen.dart';
 import '../../widgets/admin_update_message_studio.dart';
 import '../../widgets/admin_live_rooms_monitor.dart';
 import '../../widgets/admin_media_vault_tab.dart';
+import '../../widgets/commerce_catalog_panel.dart';
 import '../../widgets/admin_room_theme_studio_tab.dart';
 /// Exact 14-tab Admin Dashboard matching `admin/index.html`:
 /// 1. 🎨 الثيمات والتصميم
@@ -25,6 +26,7 @@ import '../../widgets/admin_room_theme_studio_tab.dart';
 /// 8. 💻 التعديلات البرمجية (قوائم سهلة بدون كود)
 /// 9. 🛡️ الأمان وكلمة المرور
 class AdminDashboardScreen extends StatefulWidget {
+  final HalaaCentralAdminApi api;
   final String username;
   final HalaaConfig initialConfig;
   final HalaaStorage storage;
@@ -34,6 +36,7 @@ class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({
     super.key,
     required this.username,
+    required this.api,
     required this.initialConfig,
     required this.storage,
     required this.onConfigUpdated,
@@ -46,7 +49,7 @@ class AdminDashboardScreen extends StatefulWidget {
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     with SingleTickerProviderStateMixin {
-  final HalaaCentralAdminApi _centralApi = HalaaCentralAdminApi();
+  HalaaCentralAdminApi get _centralApi => widget.api;
   late TabController _tabs;
   late HalaaConfig _cfg;
   late TextEditingController _serverCtrl;
@@ -413,8 +416,8 @@ Tab(icon: Icon(Icons.verified_user_rounded), text: 'الحسابات والمص�
                     AdminLiveRoomsMonitor(serverEndpoint: _cfg.serverEndpoint),
                   const AdminMediaVaultTab(),
                     AdminRoomThemeStudioTab(serverEndpoint: _cfg.serverEndpoint),
-                  AdminModuleControlCenterScreen(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _tokenCtrl.text),
-AdminAuthControlTab(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _tokenCtrl.text),
+                  AdminModuleControlCenterScreen(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _cfg.serverEndpoint == _centralApi.serverBaseUrl ? (_centralApi.accessToken ?? '') : ''),
+AdminAuthControlTab(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _cfg.serverEndpoint == _centralApi.serverBaseUrl ? (_centralApi.accessToken ?? '') : ''),
                   ],
                 ),
               ),
@@ -945,6 +948,10 @@ label: const Text('حفظ وتطبيق إعدادات الغرف'),
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
+        _card(
+          title: 'كتالوج الهدايا',
+          child: CommerceCatalogPanel(api: _centralApi),
+        ),
         _card(
           title: 'الهدايا والعملات (الذهب والكريستال)',
           child: Column(
