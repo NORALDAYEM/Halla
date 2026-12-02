@@ -212,7 +212,7 @@ outbox.executeAtomic({
 idempotencyKey: 'dlq-recover-1',
 fingerprintPayload: { amount: 150, currency: 'COINS' },
 ledgerPairs: [{ debitAccount: 'wallet:alice', creditAccount: 'platform:escrow', amount: 150, currency: 'COINS', reason: 'gift_purchase' }],
-outboxEvent: { topic: 'gifts.purchased', payload: { orderId: 'ord-1', amount: 150 }, idempotencyKey: 'dlq-recover-1' },
+outboxEvent: { type: 'gifts.purchased', payload: { orderId: 'ord-1', amount: 150 }, idempotencyKey: 'dlq-recover-1' },
 });
 let nowMs = Date.now();
   for (let i = 0; i < 10 && outbox.getSnapshot().deadLetterCount === 0; i += 1) {
