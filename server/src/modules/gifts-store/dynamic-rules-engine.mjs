@@ -17,7 +17,7 @@ this._rulesMemory = new Map();
     this.actionHandlers = new Map();
     this.registerDefaultActionHandlers();
     if (this._isSqliteDb(this.db)) {
-        this.db.exec('PRAGMA busy_timeout = 5000;');
+        this.db.exec('PRAGMA busy_timeout = 10000;');
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS dynamic_rules_store (
           id TEXT PRIMARY KEY,
