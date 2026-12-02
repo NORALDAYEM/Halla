@@ -612,7 +612,7 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
                 Row(
                   children: [
                     const Icon(Icons.workspace_premium_rounded,
-                        color: const Color(0xFFFFD700), size: 18),
+                        color: Color(0xFFFFD700), size: 18),
                     const SizedBox(width: 5),
                     Text(
                       'ملياردير',
