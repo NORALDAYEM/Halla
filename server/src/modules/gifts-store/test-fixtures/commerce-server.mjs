@@ -28,7 +28,7 @@ import {
   recordUserIp,
 } from '../../../users-db.mjs';
 import {
-  initHalaaCoreDB,
+  initHalaaCoreDb,
   loginWithIdentity,
   linkExternalAccount,
   transferGold,
@@ -62,7 +62,7 @@ db.exec('PRAGMA busy_timeout=5000');
 db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
 initUsersDb(db);
 initUnifiedAuthDb(db);
-initHalaaCoreDB(db);
+initHalaaCoreDb(db);
 initAdminRbacDb(db);
 
 function read(key) {
