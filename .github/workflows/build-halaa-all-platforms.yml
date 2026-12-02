@@ -269,15 +269,20 @@ jobs:
             fi
 
             echo "Launching $pkg..."
-            adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
-            sleep 5
+            adb logcat -c || true
+            adb shell am start -W -n "$pkg/.MainActivity" || adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+            sleep 10
             local pid
             pid=$(adb shell pidof "$pkg" 2>/dev/null  tr -d '\r' || true)
             echo "Process PID for $pkg: $pid"
             if [ -z "$pid" ]; then
               echo "ERROR: $pkg failed to stay running after launch"
-                   echo "--- Recent logcat for crash diagnosis ---"
-                   adb logcat -d -t 200 || true
+              echo "--- Crash logcat (-b crash) ---"
+              adb logcat -b crash -d || true
+              echo "--- Error logcat (*:E) ---"
+              adb logcat -d *:E | tail -n 150 || true
+              echo "--- Filtered app/flutter logcat ---"
+              adb logcat -d | grep -iE "halaa|flutter|AndroidRuntime|FATAL|Exception" | tail -n 120 || true
               exit 1
             fi
             adb shell am force-stop "$pkg"
