@@ -381,7 +381,7 @@ jobs:
 
   build-iphone-ipa:
      if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.skip_ios || inputs.only_user_app)) }}
-      runs-on: macos-15-intel
+     runs-on: macos-15-intel
       continue-on-error: true
       steps:
       - name: Checkout repository
