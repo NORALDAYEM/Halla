@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -588,11 +588,11 @@ class _AdminLiveRoomsMonitorState extends State<AdminLiveRoomsMonitor> {
                     fillColor: const Color(0xFF16172B),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.white.withOpacity(0.12)),
+                      borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.white.withOpacity(0.12)),
+                      borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
                     ),
                   ),
                 ),
@@ -659,7 +659,7 @@ class _AdminLiveRoomsMonitorState extends State<AdminLiveRoomsMonitor> {
       decoration: BoxDecoration(
         color: const Color(0xFF16172B),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: accent.withOpacity(0.45)),
+        border: Border.all(color: accent.withValues(alpha: 0.45)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -695,7 +695,7 @@ class _AdminLiveRoomsMonitorState extends State<AdminLiveRoomsMonitor> {
         color: const Color(0xFF16172B),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isLive ? const Color(0xFF22C55E).withOpacity(0.45) : Colors.white.withOpacity(0.1),
+          color: isLive ? const Color(0xFF22C55E).withValues(alpha: 0.45) : Colors.white.withValues(alpha: 0.1),
         ),
       ),
       child: Column(
@@ -706,9 +706,9 @@ class _AdminLiveRoomsMonitorState extends State<AdminLiveRoomsMonitor> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFD4AF37).withOpacity(0.18),
+                  color: const Color(0xFFD4AF37).withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFD4AF37).withOpacity(0.6)),
+                  border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.6)),
                 ),
                 child: Text(
                   'LV.${room.level}',
@@ -726,7 +726,7 @@ class _AdminLiveRoomsMonitorState extends State<AdminLiveRoomsMonitor> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: (isLive ? const Color(0xFF22C55E) : Colors.grey).withOpacity(0.18),
+                  color: (isLive ? const Color(0xFF22C55E) : Colors.grey).withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
@@ -794,7 +794,7 @@ class _AdminLiveRoomsMonitorState extends State<AdminLiveRoomsMonitor> {
               OutlinedButton.icon(
                 onPressed: () => _addPoints(room, 500),
                 style: OutlinedButton.styleFrom(
-                  side: BorderSide(color: const Color(0xFFD4AF37).withOpacity(0.6)),
+                  side: BorderSide(color: const Color(0xFFD4AF37).withValues(alpha: 0.6)),
                 ),
                 icon: const Icon(Icons.add, size: 15, color: Color(0xFFD4AF37)),
                 label: const Text('+500 نقطة', style: TextStyle(color: Color(0xFFD4AF37), fontSize: 12)),
@@ -802,7 +802,7 @@ class _AdminLiveRoomsMonitorState extends State<AdminLiveRoomsMonitor> {
               OutlinedButton.icon(
                 onPressed: () => _editPointsDialog(room),
                 style: OutlinedButton.styleFrom(
-                  side: BorderSide(color: Colors.white.withOpacity(0.25)),
+                  side: BorderSide(color: Colors.white.withValues(alpha: 0.25)),
                 ),
                 icon: const Icon(Icons.tune_rounded, size: 15, color: Colors.white70),
                 label: const Text('تعديل النقاط والمقاعد', style: TextStyle(color: Colors.white70, fontSize: 12)),
@@ -819,7 +819,7 @@ class _AdminLiveRoomsMonitorState extends State<AdminLiveRoomsMonitor> {
                     (p) => Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF7C3AED).withOpacity(0.16),
+                        color: const Color(0xFF7C3AED).withValues(alpha: 0.16),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(p, style: const TextStyle(color: Colors.white70, fontSize: 11)),

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Exact 5-color Gmail M logo from halla-web/index.html
 class GmailLogoIcon extends StatelessWidget {

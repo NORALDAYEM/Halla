@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -91,11 +91,11 @@ class _AppUpdateGateState extends State<AppUpdateGate>
       final liveConfig = section['live_config'];
 if (remoteCfgVer > 0) {
 final prefs = await SharedPreferences.getInstance();
-final verKey = 'halaa_remote_cfg_ver_' + widget.appKey;
+final verKey = 'halaa_remote_cfg_ver_${widget.appKey}';
 final lastVer = prefs.getInt(verKey) ?? 0;
 if (remoteCfgVer > lastVer) {
 if (liveConfig != null) {
-await prefs.setString('halaa_live_config_' + widget.appKey, jsonEncode(liveConfig));
+await prefs.setString('halaa_live_config_${widget.appKey}', jsonEncode(liveConfig));
 }
 await prefs.setInt(verKey, remoteCfgVer);
   if (mounted) {
@@ -133,18 +133,18 @@ duration: Duration(seconds: 3),
 
       if (!_validDownload(downloadUrl, platform)) return;
       final needsUpdate = latestBuild > installedBuild;
-      if (!needsUpdate) return;
+      if (!needsUpdate || (_dismissedBuild == latestBuild && !isMajor && !forceUpdate && installedBuild >= minRequiredBuild)) return;
 
       
 
       _showUpdateDialog(
-        title: 'يوجد تحديث',
-        message: 'يتوفر إصدار جديد من التطبيق.',
+        title: title,
+        message: message,
         latestVersion: latestVersion,
         installedVersion: installed.version,
         build: latestBuild,
         downloadUrl: downloadUrl,
-        isMandatory: (updateType == 'major') || forceUpdate || (minRequiredBuild > installedBuild),
+        isMandatory: isMajor || forceUpdate || (minRequiredBuild > installedBuild),
       );
     } finally {
       _checking = false;

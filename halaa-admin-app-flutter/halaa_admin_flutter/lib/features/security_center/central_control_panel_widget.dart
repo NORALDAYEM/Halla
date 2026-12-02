@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../core/api/halaa_central_admin_api.dart';
 
 /// Drop-in Central Control, Sync Monitor, Remote Feature Switches & Emergency Panel

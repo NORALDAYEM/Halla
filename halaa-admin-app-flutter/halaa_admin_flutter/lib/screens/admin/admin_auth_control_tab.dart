@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 
 class AdminAuthControlTab extends StatefulWidget {
@@ -344,7 +344,7 @@ class _AdminAuthControlTabState extends State<AdminAuthControlTab> {
                         [];
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
-                      color: cs.surfaceContainerHighest.withOpacity(0.4),
+                      color: cs.surfaceContainerHighest.withValues(alpha: 0.4),
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Column(
@@ -454,7 +454,7 @@ class _AdminAuthControlTabState extends State<AdminAuthControlTab> {
           child: Row(
             children: [
               CircleAvatar(
-                backgroundColor: color.withOpacity(0.15),
+                backgroundColor: color.withValues(alpha: 0.15),
                 child: Icon(icon, color: color),
               ),
               const SizedBox(width: 12),

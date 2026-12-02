@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class HalaaGamesShowcaseTab extends StatelessWidget {
   const HalaaGamesShowcaseTab({super.key, required this.openRoom, required this.showRooms});
@@ -354,7 +354,7 @@ class _RoomActivityTile extends StatelessWidget {
                       activity.imagePath,
                       fit: BoxFit.cover,
                     ),
-                    DecoratedBox(
+                    const DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,

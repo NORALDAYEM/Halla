@@ -1,6 +1,6 @@
 import 'dart:ui';
 import '../../core/api/halaa_central_admin_api.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../models/halaa_models.dart';
 import '../../widgets/halaa_popups.dart';
 import '../../widgets/welcome_gallery_bg.dart';
@@ -109,7 +109,7 @@ return;
           child: LayoutBuilder(
             builder: (context, constraints) {
               final w = constraints.maxWidth;
-              final h = constraints.maxHeight;
+
               final cardMaxW = w >= 1024 ? 410.0 : (w >= 600 ? 380.0 : 346.0);
               final logoH = (MediaQuery.of(context).size.width * 0.64).clamp(210.0, 285.0);
 

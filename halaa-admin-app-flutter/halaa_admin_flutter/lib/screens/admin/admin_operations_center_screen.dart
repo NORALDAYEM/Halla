@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../core/api/halaa_central_admin_api.dart';
 
 class AdminOperationsCenterScreen extends StatefulWidget {
@@ -650,7 +650,7 @@ class _AdminOperationsCenterScreenState
                     SizedBox(
                       width: 220,
                       child: DropdownButtonFormField<String>(
-                        value: _taskType,
+                        initialValue: _taskType,
                         decoration: const InputDecoration(
                           labelText: 'نوع المهمة',
                           border: OutlineInputBorder(),
@@ -835,7 +835,7 @@ class _AdminOperationsCenterScreenState
                     SizedBox(
                       width: 180,
                       child: DropdownButtonFormField<String>(
-                        value: _frameRarity,
+                        initialValue: _frameRarity,
                         decoration: const InputDecoration(
                           labelText: 'الندرة',
                           border: OutlineInputBorder(),
@@ -941,7 +941,7 @@ class _AdminOperationsCenterScreenState
                     SizedBox(
                       width: 220,
                       child: DropdownButtonFormField<String>(
-                        value: _restType,
+                        initialValue: _restType,
                         decoration: const InputDecoration(
                           labelText: 'نوع القيد',
                           border: OutlineInputBorder(),
@@ -1124,7 +1124,7 @@ class _AdminOperationsCenterScreenState
                     SizedBox(
                       width: 200,
                       child: DropdownButtonFormField<String>(
-                        value: _rcMembership,
+                        initialValue: _rcMembership,
                         decoration: const InputDecoration(
                           labelText: 'نوع العضوية',
                           border: OutlineInputBorder(),

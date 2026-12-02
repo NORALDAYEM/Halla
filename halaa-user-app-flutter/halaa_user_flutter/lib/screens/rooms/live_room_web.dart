@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 // The Flutter Live Audio Room Kit supports Android and iOS only.
 // Keep the existing web app buildable without importing native ZEGO plugins.

@@ -1,6 +1,6 @@
 import 'dart:math';
 import 'dart:ui';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../models/halaa_models.dart';
 
@@ -201,7 +201,7 @@ Future<void> showEmailAccessPopup({
             const SizedBox(height: 10),
             if (isSignup) ...[
               DropdownButtonFormField<String>(
-                value: gender.isEmpty ? null : gender,
+                initialValue: gender.isEmpty ? null : gender,
                 dropdownColor: const Color(0xFF0A242E),
                 style: const TextStyle(color: Colors.white),
                 decoration: _glassFieldDeco('الجنس', primary),
@@ -217,7 +217,7 @@ Future<void> showEmailAccessPopup({
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
-                value: country,
+                initialValue: country,
                 dropdownColor: const Color(0xFF0A242E),
                 style: const TextStyle(color: Colors.white),
                 decoration: _glassFieldDeco('الدولة', primary),
@@ -567,7 +567,7 @@ Future<void> showSupportPopup({
                 ),
               ] else ...[
                 DropdownButtonFormField<String>(
-                  value: reason.isEmpty ? null : reason,
+                  initialValue: reason.isEmpty ? null : reason,
                   dropdownColor: const Color(0xFF0A242E),
                   style: const TextStyle(color: Colors.white),
                   decoration: _glassFieldDeco('اختر سبب المشكلة...', primary),

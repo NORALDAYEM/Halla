@@ -1,11 +1,11 @@
-/// Data models for the Halaa Admin Robot (`robot`) control module.
-///
-/// Compatible with the `/api/v1/admin/robot/` REST contract:
-/// - `GET/POST /bots`
-/// - `PATCH /bots/:id`
-/// - `POST /bots/:id/action`
-/// - `GET/PUT /policy`
-/// - `GET /telemetry`
+// Data models for the Halaa Admin Robot (`robot`) control module.
+//
+// Compatible with the `/api/v1/admin/robot/` REST contract:
+// - `GET/POST /bots`
+// - `PATCH /bots/:id`
+// - `POST /bots/:id/action`
+// - `GET/PUT /policy`
+// - `GET /telemetry`
 
 String _readString(
   Map<String, dynamic> json,

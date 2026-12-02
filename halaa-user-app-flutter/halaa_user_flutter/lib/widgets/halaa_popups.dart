@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:ui';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import '../services/auth_i18n.dart';
@@ -199,7 +199,7 @@ Future<void> showEmailAccessPopup({
             const SizedBox(height: 10),
             if (isSignup) ...[
               DropdownButtonFormField<String>(
-                value: gender.isEmpty ? null : gender,
+                initialValue: gender.isEmpty ? null : gender,
                 dropdownColor: const Color(0xFF0A242E),
                 style: const TextStyle(color: Colors.white),
                 decoration: _glassFieldDeco('الجنس', primary),
@@ -215,7 +215,7 @@ Future<void> showEmailAccessPopup({
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
-                value: country,
+                initialValue: country,
                 dropdownColor: const Color(0xFF0A242E),
                 style: const TextStyle(color: Colors.white),
                 decoration: _glassFieldDeco('الدولة', primary),
@@ -694,7 +694,7 @@ Future<void> showSupportPopup({
                 ),
               ] else ...[ _SupportGuideBox(primary: primary, title: 'شروحات وإرشادات توضيحية', body: '1) اختر نوع المشكلة المناسب. 2) أدخل بريداً إلكترونياً أو رقم هاتف صحيحاً للرد. 3) وضّح تفاصيل المشكلة ووقتها أو رقم الغرفة/المعاملة. 4) احتفظ برقم التذكرة HLA- لمتابعتها لاحقاً.'), const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
-                  value: reason.isEmpty ? null : reason,
+                  initialValue: reason.isEmpty ? null : reason,
                   dropdownColor: Color.lerp(Theme.of(context).colorScheme.surface, primary, 0.25)!.withValues(alpha: 0.94),
                   style: const TextStyle(color: Colors.white),
                   decoration: _glassFieldDeco('اختر سبب المشكلة...', primary),

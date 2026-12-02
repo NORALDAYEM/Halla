@@ -1,5 +1,5 @@
 import 'dart:ui';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../core/config/remote_feature_flags_service.dart';
 import '../../core/ui_registry/halaa_ui_registry.dart';
 import '../../models/halaa_models.dart';

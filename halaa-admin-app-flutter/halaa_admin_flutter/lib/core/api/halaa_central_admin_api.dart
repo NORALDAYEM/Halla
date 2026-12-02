@@ -12,7 +12,7 @@ class HalaaCentralAdminApi {
   final String serverBaseUrl;
   String? _accessToken;
   String? _refreshToken;
-  String? _sessionId;
+
 
     HalaaCentralAdminApi({this.serverBaseUrl = kHalaaCentralServerUrl});
 
@@ -54,7 +54,7 @@ class HalaaCentralAdminApi {
     }
     _accessToken = body['accessToken']?.toString();
     _refreshToken = body['refreshToken']?.toString();
-    _sessionId = body['sessionId']?.toString();
+
     return body;
   }
 
