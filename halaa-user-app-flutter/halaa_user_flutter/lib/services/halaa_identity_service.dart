@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class HalaaUserIdentity {
   final String userId;
@@ -313,8 +313,8 @@ class HalaaIdentityService {
   }
 
   Future<List<HalaaUserIdentity>> getAllUsers() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_storageKey);
+    const storage = FlutterSecureStorage();
+    final raw = await storage.read(key: _storageKey);
     if (raw == null || raw.trim().isEmpty) {
       return [];
     }
@@ -327,9 +327,9 @@ class HalaaIdentityService {
   }
 
   Future<void> _saveUsers(List<HalaaUserIdentity> users) async {
-    final prefs = await SharedPreferences.getInstance();
+    const storage = FlutterSecureStorage();
     final encoded = jsonEncode(users.map((u) => u.toJson()).toList());
-    await prefs.setString(_storageKey, encoded);
+    await storage.write(key: _storageKey, value: encoded);
   }
 
   Future<HalaaUserIdentity> resolveOrCreateUser({
