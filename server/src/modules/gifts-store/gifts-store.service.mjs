@@ -97,7 +97,7 @@ export class HallaGiftsStoreService {
         state.dynamicInventories.map(([userId, entries]) => [userId, new Map(Array.isArray(entries) ? entries : [])])
       );
     }
-    if (Array.isArray(state.effectStats)) this.effectStats = new Map(state.effectStats);
+    if (Array.isArray(state.effectStats)) this.effectStats = new Map(state.effectStats.map(([k, v]) => [k, { ...v, uniqueUsers: new Set(Array.isArray(v?.uniqueUsers) ? v.uniqueUsers : []) }]));
     if (Array.isArray(state.idempotencyKeys)) this.idempotencyKeys = new Map(state.idempotencyKeys);
     if (Array.isArray(state.assets)) {
       this.assets = new Map(
@@ -131,7 +131,7 @@ export class HallaGiftsStoreService {
         userId,
         Array.from(innerMap.entries()),
       ]),
-      effectStats: Array.from(this.effectStats.entries()),
+      effectStats: Array.from(this.effectStats.entries()).map(([k, v]) => [k, { ...v, uniqueUsers: Array.from(v?.uniqueUsers || []) }]),
       idempotencyKeys: Array.from(this.idempotencyKeys.entries()),
       assets: Array.from(this.assets.entries()).map(([assetId, a]) => {
         const { buffer, ...rest } = a || {};
