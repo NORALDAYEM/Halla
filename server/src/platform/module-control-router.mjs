@@ -14,7 +14,7 @@ import { HallaGiftsStoreService } from '../modules/gifts-store/gifts-store.servi
 import { HallaLevelsVipService } from '../modules/levels-vip/levels-vip.service.mjs';
 import { HallaSchemaSyncVerifier } from './schema-sync-verifier.mjs';
 
-export function createHallaModularPlatform({ sendJson, readJsonBody, authenticateAdminRequest, auditService = null, storageDriver = null } = {}) {
+export function createHallaModularPlatform({ sendJson, readJsonBody, authenticateAdminRequest, auditService = null, storageDriver = null, authorize = null, getCommerce = null, identity = null, commerceHealth = null } = {}) {
   const moduleRegistry = new HallaModuleRegistry();
   const faultIsolation = new HallaFaultIsolationSystem();
   const eventBus = new HallaEventBus();
@@ -79,9 +79,10 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
       return true;
     }
     if (method === 'GET' && pathname === '/api/v1/app/modules-bootstrap') {
-      const userId = url.searchParams.get('userId') || '';
+      const userId = req.headers.authorization && identity ? (await identity(req)).id : '';
       const appVersion = url.searchParams.get('appVersion') || '';
-      sendJson(res, 200, { ok: true, ...featureFlagEngine.getSnapshot({ userId, appVersion }), themes: themeEngine.listThemes(), gifts: giftsStore.listGifts(), wallet: userId ? walletService.getWalletSummary(userId) : null, levelProfile: userId ? levelsVip.getProfile(userId) : null });
+      const commerce = getCommerce?.();
+      sendJson(res, 200, { ok: true, ...featureFlagEngine.getSnapshot({ userId, appVersion }), themes: themeEngine.listThemes(), gifts: commerce?.repo.catalog() ?? giftsStore.listGifts(), wallet: userId && commerce ? commerce.wallet(userId) : null, levelProfile: userId && commerce ? commerce.repo.progress(userId) : null });
       return true;
     }
     if (method === 'GET' && pathname === '/api/v1/wallet/balance') {
@@ -95,7 +96,8 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
       return true;
     }
     if (pathname.startsWith('/api/v1/admin/modules') || pathname.startsWith('/api/v1/admin/events') || pathname.startsWith('/api/v1/admin/games') || pathname.startsWith('/api/v1/admin/feature-flags') || pathname.startsWith('/api/v1/admin/backup') || pathname.startsWith('/api/v1/admin/database')) {
-      const admin = authenticateAdminRequest ? authenticateAdminRequest(req) : null;
+      const permission = method === 'GET' ? 'dashboard.read' : pathname.includes('/games/') ? 'games.config.update' : 'config.update';
+      const admin = authorize ? authorize(req,permission) : authenticateAdminRequest?.(req);
       if (authenticateAdminRequest && !admin) { sendJson(res, 401, { ok: false, error: 'Unauthorized admin request' }); return true; }
       if (method === 'GET' && pathname === '/api/v1/admin/database/sync-status') {
         sendJson(res, 200, { ok: true, jobs: Array.from(schemaSync.syncJobs.values()) });
@@ -114,7 +116,7 @@ export function createHallaModularPlatform({ sendJson, readJsonBody, authenticat
       }
       if (method === 'GET' && pathname === '/api/v1/admin/modules/health') {
         const checks = await faultIsolation.runHealthChecks();
-        sendJson(res, 200, { ok: true, health: checks });
+        sendJson(res, 200, { ok: true, health: checks, source:'module-registry:registered-checks',observedAt:new Date().toISOString(),commerce:commerceHealth?.(),robot:{status:'unverified',source:'no live room gateway'} });
         return true;
       }
       const modActionMatch = pathname.match(/^\/api\/v1\/admin\/modules\/([a-z0-9_]+)\/action$/);

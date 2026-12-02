@@ -105,7 +105,9 @@ export class FinancialLedgerService {
       };
     }
 
-    const op = operation === 'DEBIT' ? 'DEBIT' : 'CREDIT';
+    if (!['CREDIT','DEBIT'].includes(operation) || !['COINS','DIAMONDS'].includes(currency) || !targetUserId ||
+        !Number.isFinite(Number(amount)) || Number(amount)<=0 || !Number.isSafeInteger(Math.round(Number(amount)*100))) throw createError('Invalid adjustment',400);
+    const op = operation;
     const action = op === 'CREDIT' ? 'finance.wallet.credit' : 'finance.wallet.debit';
     const numericAmount = Number(amount);
 

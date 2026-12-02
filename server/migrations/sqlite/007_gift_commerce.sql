@@ -51,3 +51,15 @@ CREATE TABLE IF NOT EXISTS gift_audit (
 CREATE TABLE IF NOT EXISTS gift_usage (
   code TEXT NOT NULL, operation TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(code,operation)
 );
+
+CREATE TABLE IF NOT EXISTS gift_store_imports (
+  archive_id TEXT PRIMARY KEY, digest TEXT NOT NULL, imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS gift_store_archive (
+  source TEXT NOT NULL, id TEXT NOT NULL, owner TEXT NOT NULL, target TEXT, record TEXT NOT NULL,
+  PRIMARY KEY(source,id)
+);
+
+CREATE TABLE IF NOT EXISTS gift_badges (
+  user_id TEXT NOT NULL, code TEXT NOT NULL, PRIMARY KEY(user_id,code)
+);

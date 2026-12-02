@@ -13,6 +13,8 @@ export function createUiRegistryRouter({
   auditService = null,
   controlSync = null,
   handleCommerce = null,
+  identity = null,
+  manifestStore = null,
   authorizeConfig = null,
 } = {}) {
   const subscribers = new Set();
@@ -132,17 +134,9 @@ export function createUiRegistryRouter({
     return true;
   }
 
-  function resolveUserId(req, url, body = null) {
-    return (
-      body?.userId ||
-      body?.senderId ||
-      url.searchParams.get('userId') ||
-      req.headers['x-user-id'] ||
-      'user_default'
-    );
-  }
-
   function getEffectiveManifest(role = 'user') {
+    const saved=manifestStore?.load();
+    if (saved) Object.assign(manifest,saved);
     const isAdmin = role === 'admin' || role === 'super_admin';
     return {
       version: manifest.version,
@@ -172,7 +166,8 @@ export function createUiRegistryRouter({
     if (handleCommerce && await handleCommerce(req,res,url)) return true;
 
     if (method === 'GET' && pathname === '/api/v1/ui/manifest') {
-      const role = url.searchParams.get('role') || 'user';
+      let role = 'user';
+      if (['admin','super_admin'].includes(url.searchParams.get('role'))) { authenticateAdminRequest(req); role='admin'; }
       sendJson(res, 200, { ok: true, manifest: getEffectiveManifest(role) });
       return true;
     }
@@ -190,6 +185,8 @@ export function createUiRegistryRouter({
       }
 
       const body = await readJsonBody(req);
+      getEffectiveManifest();
+      const before=structuredClone(manifest);
       if (Array.isArray(body.screens)) manifest.screens = body.screens;
       if (Array.isArray(body.tabs)) manifest.tabs = body.tabs;
       if (body.features && typeof body.features === 'object') {
@@ -219,6 +216,7 @@ export function createUiRegistryRouter({
         });
       }
 
+      try { manifestStore?.save(manifest); } catch (err) {Object.assign(manifest,before);throw err;}
       const updatedManifest = getEffectiveManifest('admin');
       emitRealtimeEvent('ui_manifest_updated', { version: manifest.version, manifest: updatedManifest });
       sendJson(res, 200, { ok: true, event: 'ui_manifest_updated', manifest: updatedManifest });
@@ -245,7 +243,7 @@ export function createUiRegistryRouter({
       }
       const moment = {
         id: makeId('mom'),
-        authorId: resolveUserId(req, url, body),
+        authorId: (await identity(req)).id,
         authorName: body.authorName || 'مستخدم',
         content,
         mediaUrl: body.mediaUrl || null,
@@ -273,7 +271,7 @@ export function createUiRegistryRouter({
         return true;
       }
       const body = await readJsonBody(req);
-      const userId = resolveUserId(req, url, body);
+      const userId = (await identity(req)).id;
       const idx = moment.likedBy.indexOf(userId);
       if (idx === -1) {
         moment.likedBy.push(userId);
@@ -317,7 +315,7 @@ export function createUiRegistryRouter({
         const message = {
           id: makeId('msg'),
           chatId,
-          senderId: resolveUserId(req, url, body),
+          senderId: (await identity(req)).id,
           senderName: body.senderName || 'مستخدم',
           text,
           createdAt: nowIso(),

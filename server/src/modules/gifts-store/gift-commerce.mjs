@@ -28,9 +28,10 @@ export class GiftCommerce {
 
   history(userId) {
     this.ledger.reload();
-    return this.ledger.entries.filter(e => e.accountId === userId).map(e => ({
+    const archived = this.db.prepare('SELECT record FROM gift_store_archive WHERE owner=? OR target=? ORDER BY rowid').all(userId,userId).map(r=>JSON.parse(r.record));
+    return [...archived,...this.ledger.entries.filter(e => e.accountId === userId).map(e => ({
       ...e, type:e.reason, userId, amount:e.entryType === 'DEBIT' ? -e.amount : e.amount
-    })).reverse();
+    }))].reverse();
   }
 
   roomHistory(roomId) {
@@ -54,7 +55,7 @@ export class GiftCommerce {
     if (recipientId === user.id || (!(send || transfer) && recipientId)) throw commerceError('INVALID_RECIPIENT');
     if ((roomRequired && !roomId) || (!send && roomId)) throw commerceError('INVALID_ROOM');
     if (user.isGuest && !roomId) throw commerceError('UNAUTHORIZED',401);
-    const quantity = transfer ? body.amount : body.quantity ?? 1;
+    const quantity = transfer ? body.amount : body.quantity === undefined ? 1 : body.quantity;
     if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > (transfer ? 100000000 : 99) || (activate && quantity !== 1)) throw commerceError('INVALID_QUANTITY');
     if (body.currency !== undefined && !['COINS','HALLA_COIN'].includes(body.currency)) throw commerceError('INVALID_CURRENCY');
     const code = transfer ? null : typeof body.giftId === 'string' ? body.giftId.replace(/^gift_/,'') : '';
@@ -79,6 +80,13 @@ export class GiftCommerce {
       const guestPreview = this.policy({user,roomId,recipientId,operation});
       const item = transfer ? null : this.repo.catalog().find(g => g.code === code);
       if (!transfer && !item) throw commerceError('GIFT_NOT_FOUND',404);
+      if (item && !(activate && body.active===false)) {
+        const progress=this.repo.progress(user.id), claims=user.app_metadata || {};
+        const tier=Number(claims.halla_vip_tier ?? 0), expiry=Date.parse(claims.halla_plan_expires_at);
+        if (progress.level<(item.minLevel ?? 1) || (item.requiredBadge && !progress.badges.includes(item.requiredBadge)) ||
+            (item.minVipTier>0 && (!Number.isFinite(tier) || tier<item.minVipTier || !(expiry>Date.now()))) ||
+            (item.requiredPlan && (claims.halla_plan!==item.requiredPlan || !(expiry>Date.now())))) throw commerceError('ITEM_INELIGIBLE',403);
+      }
       const cost = guestPreview || activate ? 0 : transfer ? quantity : item.price * quantity;
       if (this.ledger.getBalance(user.id) < cost) throw commerceError('INSUFFICIENT_BALANCE',409);
       const tx = crypto.randomUUID(), eventId = guestPreview ? null : crypto.randomUUID(), createdAt = new Date().toISOString();
@@ -94,6 +102,7 @@ export class GiftCommerce {
       if (send && !guestPreview) {
         postPair('SYSTEM_TREASURY',recipientId,'DIAMONDS',item.diamonds*quantity);
         this.db.prepare('INSERT INTO gift_progress VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET xp=xp+excluded.xp').run(user.id,xpEarned);
+        this.db.prepare('INSERT OR IGNORE INTO gift_badges VALUES(?,?)').run(user.id,'first_gift');
         this.repo.applyRewards(user.id,tx);
       }
       if (!guestPreview && !activate && !transfer) this.repo.grant(send ? recipientId : user.id,code,quantity);

@@ -37,7 +37,9 @@ export function commerceRouter({service, delivery, identity, guestIdentity, room
       res.end(asset.body);
     } else if (method==='GET' && ['/api/v1/gifts/catalog','/api/v1/voice-rooms/gifts/catalog'].includes(path)) {
       if (manifest().features.gifts_store?.enabled===false) throw commerceError('FEATURE_DISABLED',503);
-      json(res,200,{ok:true,gifts:repo.catalog()});
+      const gifts=repo.catalog();
+      json(res,200,{ok:true,gifts:path.includes('/voice-rooms/')?gifts.map(g=>({...g,id:g.code,category:g.slot,animated:Boolean(g.assetUrl),
+        effectType:g.assetUrl?'asset':'float',mediaUrl:g.assetUrl || '',emoji:({rose:'🌹',crown:'👑',falcon:'🦅'})[g.code] || '🎁'})):gifts});
     } else if (method==='POST' && actions.has(path)) {
       const user=await (path==='/api/gifts'?guestIdentity:identity)(req);
       const result=service.execute({operation:actions.get(path),user,body:await readBody(req),keyHeader:req.headers['idempotency-key'],roomRequired:path==='/api/gifts'});
@@ -59,10 +61,10 @@ export function commerceRouter({service, delivery, identity, guestIdentity, room
       else if (path.endsWith('/progress')) data={progress:repo.progress(user.id)};
       else if (path.endsWith('/profile')) data=repo.progress(user.id);
       else if (path.endsWith('/leaderboard')) data={leaderboard:db.prepare('SELECT user_id FROM gift_progress ORDER BY xp DESC,user_id LIMIT 100').all().map((r,i)=>({...repo.progress(r.user_id),rank:i+1}))};
-      else if (path.endsWith('/my')) data={userId:user.id,badges:repo.inventory(user.id).items.filter(i=>repo.catalog().some(g=>g.code===i.giftId && g.slot==='badge')).map(i=>({id:i.giftId}))};
+      else if (path.endsWith('/my')) data={userId:user.id,badges:repo.badges(user.id).map(id=>({id,name:repo.catalog().find(g=>g.code===id)?.name || (id==='first_gift'?'أول هدية':id)}))};
       else {
         const wallet=service.wallet(user.id);
-        data=path==='/api/wallet'?{coins:wallet.balance,diamonds:wallet.diamonds}:{wallet};
+        data={coins:wallet.balance,diamonds:wallet.diamonds,...(path==='/api/wallet'?{}:{wallet,balance:wallet.balance})};
       }
       json(res,200,{ok:true,...data});
     } else return false;

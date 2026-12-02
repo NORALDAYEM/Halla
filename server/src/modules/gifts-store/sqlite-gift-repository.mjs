@@ -51,18 +51,29 @@ export class SqliteGiftRepository extends HallaGiftsStoreRepository {
 
   updateCatalog(input) {
     return this.atomic(() => {
-      const { code, name, price, diamonds, xpValue, slot, enabled = true, assetId } = input;
+      const { code, name, price, diamonds, xpValue, slot, enabled = true, assetId, minLevel=1, minVipTier=0, requiredPlan=null, requiredBadge=null } = input;
       if (!/^[a-z][a-z0-9_-]{0,48}$/.test(code ?? '') || typeof name !== 'string' || !name.trim() ||
           ![price, diamonds, xpValue].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 1000000) ||
-          typeof enabled !== 'boolean' || !['gift','badge','vehicle','entrance','chat','theme','mic'].includes(slot)) throw commerceError('INVALID_CATALOG');
+          typeof enabled !== 'boolean' || !['gift','badge','vehicle','entrance','chat','theme','mic','frame'].includes(slot) || !Number.isSafeInteger(minLevel) || minLevel<1 || !Number.isSafeInteger(minVipTier) || minVipTier<0 || [requiredPlan,requiredBadge].some(value=>value!==null && (typeof value!=='string' || !/^[a-zA-Z0-9_.-]{1,80}$/.test(value)))) throw commerceError('INVALID_CATALOG');
       const prev = this.db.prepare('SELECT MAX(version) AS n FROM gift_catalog_versions WHERE code=?').get(code).n ?? 0;
       if (input.previousVersion !== prev) throw commerceError('VERSION_CONFLICT',409);
       if (assetId && !this.db.prepare("SELECT 1 FROM gift_assets WHERE id=? AND state='verified'").get(assetId)) throw commerceError('ASSET_UNVERIFIED',409);
       const item = { code, id: 'gift_' + code, name, price, diamonds, xpValue, slot, enabled, effect: code, icon: code,
-        assetVersion: prev + 1, currency:'COINS', assetId: assetId || null, assetUrl: assetId ? '/api/v1/gifts/assets/' + assetId : null };
+        minLevel,minVipTier,requiredPlan,requiredBadge,assetVersion: prev + 1, currency:'COINS', assetId: assetId || null, assetUrl: assetId ? '/api/v1/gifts/assets/' + assetId : null };
       this.db.prepare('INSERT INTO gift_catalog_versions VALUES (?,?,?)').run(code, item.assetVersion, JSON.stringify(item));
       return item;
     });
+  }
+
+  roomRankings(roomId,tab,period) {
+    const days={day:1,week:7,month:30}[period];
+    const since=days?new Date(Date.now()-days*86400000).toISOString():'';
+    const global=tab==='global' || tab==='rooms';
+    const column=global?'room_id':tab==='receivers'?"json_extract(result,'$.recipientId')":'actor';
+    const rows=this.db.prepare(`SELECT ${column} AS id,SUM(json_extract(result,'$.giftRecord.totalCost')) AS points
+      FROM gift_operations WHERE room_id IS NOT NULL AND (? OR room_id=?) AND json_extract(result,'$.status')='sent'
+      AND json_extract(result,'$.createdAt')>=? GROUP BY 1 ORDER BY points DESC,id LIMIT 20`).all(Number(global),roomId,since);
+    return rows.map(r=>({...r,name:r.id,avatarUrl:''}));
   }
 
   setRule({id, minLevel, rewardCode, enabled = true}) {
@@ -73,10 +84,17 @@ export class SqliteGiftRepository extends HallaGiftsStoreRepository {
     return {id,minLevel,rewardCode,enabled};
   }
 
+  badges(userId) {
+    const awarded=this.db.prepare('SELECT code FROM gift_badges WHERE user_id=?').all(userId).map(r=>r.code);
+    const owned=this.inventory(userId).items.map(i=>i.giftId);
+    const items=this.catalog().filter(g=>g.slot==='badge' && owned.includes(g.code));
+    return [...new Set([...awarded,...items.map(g=>g.code)])];
+  }
+
   progress(userId) {
     const xp = this.db.prepare('SELECT xp FROM gift_progress WHERE user_id=?').get(userId)?.xp ?? 0;
     const level = Math.floor(xp / 400) + 1;
-    return {userId,xp,level,nextLevelXp:level*400,progressPercent:Math.round((xp%400)/4)};
+    return {userId,xp,level,badges:this.badges(userId),nextLevelXp:level*400,progressPercent:Math.round((xp%400)/4)};
   }
 
   grant(userId,code,quantity) {
@@ -112,10 +130,7 @@ export class SqliteGiftRepository extends HallaGiftsStoreRepository {
     if (!row) throw commerceError('ASSET_NOT_FOUND',404);
     if (row.state === 'verified') return { assetId:id, state:'verified' };
     try {
-      if (!this.idrive.isIdriveConfigured() || this.idrive.getIdriveConfig().bucket !== row.bucket) throw new Error('Storage unavailable');
-      await this.idrive.uploadToIdrive({key:row.storage_key,body:Buffer.from(row.content),contentType:row.mime});
-      const {body} = await this.idrive.getFromIdrive(row.storage_key);
-      if (hash(body) !== row.digest) throw new Error('Read-back mismatch');
+      await this.putVerifiedObject(row.storage_key,Buffer.from(row.content),row.mime,row.bucket);
       this.db.prepare("UPDATE gift_assets SET state='verified',content=NULL WHERE id=?").run(id);
       return {assetId:id,state:'verified'};
     } catch {

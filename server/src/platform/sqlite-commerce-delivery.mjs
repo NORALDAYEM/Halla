@@ -47,6 +47,7 @@ export class CommerceDelivery {
     this.running = true;
     try {
       for (let i=0;i<limit;i++) {
+        if (!this.db.prepare("SELECT 1 FROM gift_delivery WHERE state IN ('pending','retry','working') AND due<=? LIMIT 1").get(this.now())) break;
         const row = this.repo.atomic(() => {
           const job = this.db.prepare("SELECT d.*, e.envelope FROM gift_delivery d JOIN gift_events e ON e.id=d.event_id WHERE state IN ('pending','retry','working') AND due<=? ORDER BY due,d.rowid LIMIT 1").get(this.now());
           if (!job) return;
@@ -73,6 +74,10 @@ export class CommerceDelivery {
         }
       }
       this.lastPoll = new Date(this.now()).toISOString();
+      this.lastErrorAt = null;
+    } catch (err) {
+      this.lastErrorAt = new Date(this.now()).toISOString();
+      throw err;
     } finally { this.running = false; }
   }
 
@@ -85,7 +90,8 @@ export class CommerceDelivery {
   }
 
   health() {
-    return {source:'sqlite:gift_delivery',observedAt:new Date(this.now()).toISOString(),lastPoll:this.lastPoll ?? null,
+    const dbFile=this.db.prepare('PRAGMA database_list').all().find(r=>r.name==='main')?.file;
+    return {database:dbFile?'sqlite_file':'sqlite_memory',hostVolume:'unverified',source:'sqlite:gift_delivery',observedAt:new Date(this.now()).toISOString(),lastPoll:this.lastPoll ?? null,lastErrorAt:this.lastErrorAt ?? null,
       deliveries:this.db.prepare('SELECT state,count(*) AS count FROM gift_delivery GROUP BY state').all()};
   }
 }

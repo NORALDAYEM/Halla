@@ -166,26 +166,24 @@ export class HallaGiftsStoreRepository {
     return res?.rows?.[0] || rec;
   }
 
-  async uploadEffectAsset({ assetId = crypto.randomUUID(), filename, contentType = 'application/octet-stream', buffer, prefix = 'effects', effectId = null } = {}) {
-    const cleanName = safeName(filename);
-    const storageKey = `${prefix}/${assetId}-${cleanName}`;
-    const cfg = typeof this.idrive?.getIdriveConfig === 'function' ? this.idrive.getIdriveConfig() : {};
-    const storageBucket = cfg.bucket || process.env.IDRIVE_BUCKET || 'halla';
-    const endpoint = String(cfg.endpoint || process.env.IDRIVE_ENDPOINT || 'https://s3.us-west-4.idrivee2.com').replace(/\/$/, '');
-    let cdnUrl = `${endpoint}/${storageBucket}/${storageKey}`;
-    let storedInIdrive = false;
-    if (typeof this.idrive?.isIdriveConfigured === 'function' && this.idrive.isIdriveConfigured()) {
-      try {
-        const up = await this.idrive.uploadToIdrive(storageKey, buffer, contentType);
-        cdnUrl = up?.url || up?.cdnUrl || cdnUrl;
-        storedInIdrive = true;
-      } catch (err) {
-        this.logger.warn('[HallaGiftsStoreRepository] IDrive upload fallback:', err?.message || err);
-      }
-    }
-    const record = { assetId, filename: cleanName, contentType, storageKey, storageBucket, cdnUrl, storedInIdrive };
-    this.memory.assets.set(assetId, record);
-    if (effectId) await this.updateEffectStorage(effectId, { storageKey, storageBucket, cdnUrl, assetUrl: cdnUrl });
+  async putVerifiedObject(key, bytes, contentType, bucket) {
+    if (!this.idrive.isIdriveConfigured() || this.idrive.getIdriveConfig().bucket !== bucket) throw new Error('Storage unavailable');
+    await this.idrive.uploadToIdrive({key,body:bytes,contentType});
+    const restored = await this.idrive.getFromIdrive(key);
+    if (!Buffer.from(restored.body).equals(bytes)) throw new Error('Asset read-back mismatch');
+  }
+
+  async uploadEffectAsset({assetId = crypto.randomUUID(),filename,contentType='application/octet-stream',buffer,prefix='effects',effectId=null} = {}) {
+    const name=safeName(filename), storageKey=prefix+'/'+assetId+'-'+name;
+    const cfg=this.idrive.getIdriveConfig();
+    const record={assetId,filename:name,contentType,storageKey,storageBucket:cfg.bucket,cdnUrl:null,storedInIdrive:false,state:'pending'};
+    try {
+      await this.putVerifiedObject(storageKey,Buffer.from(buffer),contentType,cfg.bucket);
+      const cdnUrl=cfg.endpoint.replace(/\/$/,'')+'/'+cfg.bucket+'/'+storageKey;
+      if (effectId) await this.updateEffectStorage(effectId,{storageKey,storageBucket:cfg.bucket,cdnUrl,assetUrl:cdnUrl});
+      Object.assign(record,{cdnUrl,storedInIdrive:true,state:'verified'});
+    } catch { record.retryable=true; }
+    this.memory.assets.set(assetId,record);
     return record;
   }
 }

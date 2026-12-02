@@ -10,7 +10,7 @@ import { initUsersDb, upsertUser, getUserFullProfile, listUsers, updateUser, set
 import { isIdriveConfigured, getIdriveConfig, uploadToIdrive, getFromIdrive, deleteFromIdrive, listFromIdrive } from './idrive-storage.mjs';
 import { initHalaaCoreDb, loginWithIdentity, linkExternalAccount, unlinkExternalAccount, getMeProfile, getWalletBalance, getWalletTransactions, transferGold, adminAdjustGold, getLevelProgress, addUserXp, upsertLevelRule, listBadges, getUserBadges, purchaseBadge, adminGrantBadge, adminRevokeBadge, upsertBadge, createOrUpdatePrivateRoom, getUserRooms, manageRoomMember, getAdminDashboardSummary, getAuditLogs } from './src/halaa-core-db.mjs';
 import { initAdminRbacDb, getRbacCatalog, listRoles, createOrUpdateRole, cloneRole, compareRoles, deleteRole, assignScopedRole, checkAdminPermission, freezeAdminAccount, listFeatureFlags, setFeatureFlag, getEconomySettings, updateEconomySettings, listTasks, upsertTask, listFrames, upsertFrame, addUserRestriction, listUserRestrictions, setRoomPermission, getRemoteConfig, setRemoteConfig } from './src/halaa-admin-rbac-db.mjs';
-import { initUnifiedAuthDb, assertUserNotRestricted, syncVerifiedIdentity, loginUnified, listUserSessions, revokeAuthSession, revokeAllUserSessions, issueVerificationCode, completeAccountRecovery, adminGetAuthOverview, adminSearchUsersByAnyIdentifier, adminSetAuthSetting, adminRestrictUser, adminGetLoginStats } from './src/modules/unified-auth/unified-auth-service.mjs';
+import { detectIdentifierType, initUnifiedAuthDb, assertUserNotRestricted, syncVerifiedIdentity, loginUnified, listUserSessions, revokeAuthSession, revokeAllUserSessions, issueVerificationCode, completeAccountRecovery, adminGetAuthOverview, adminSearchUsersByAnyIdentifier, adminSetAuthSetting, adminRestrictUser, adminGetLoginStats } from './src/modules/unified-auth/unified-auth-service.mjs';
 const env = process.env;
 const zegoAppId = Number(env.ZEGO_APP_ID || 828861219);
 const zegoServerSecret = (env.ZEGO_SERVER_SECRET || '').trim();
@@ -46,6 +46,7 @@ export function generateZegoToken04(appId, userId, secret, effectiveTimeInSecond
 }
 
 const db = new DatabaseSync(env.HALAA_DB || 'halaa.sqlite');
+db.exec('PRAGMA busy_timeout=5000');
 db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
 initUsersDb(db); initUnifiedAuthDb(db);
 initHalaaCoreDb(db);
@@ -75,7 +76,7 @@ async function identity(req) {
   const result = await fetch(new URL('/auth/v1/user',env.SUPABASE_URL), {headers:{authorization,apikey:env.SUPABASE_PUBLISHABLE_KEY},signal:AbortSignal.timeout(8000)});
   if (!result.ok) fail(401,'انتهت جلسة الدخول');
   const user = await result.json();
-  if (!user.id || !user.email_confirmed_at) fail(403,'أكّد بريدك أولاً');
+  if (!user.id || (!user.email_confirmed_at && !user.phone_confirmed_at)) fail(403,'أكّد بريدك أولاً');
   try { assertUserNotRestricted(db,user.id); } catch { throw commerceError('USER_RESTRICTED',403); }
   db.prepare('INSERT OR IGNORE INTO commerce_accounts VALUES(?)').run(user.id);
   return user;
@@ -90,6 +91,18 @@ async function body(req) {
   const chunks=[]; let bytes=0;
   for await (const c of req) { bytes+=c.length; if(bytes>16384) fail(413,'الطلب كبير'); chunks.push(c); }
   try { return JSON.parse(Buffer.concat(chunks).toString()); } catch { fail(400,'بيانات غير صالحة'); }
+}
+function publicProfilePatch(input) {
+  return Object.fromEntries(['username','display_name','gender','country_code','country_name'].filter(k=>input[k]!==undefined).map(k=>[k,input[k]]));
+}
+function verifiedLink(user,data) {
+  const provider=data.provider || user.app_metadata?.provider;
+  const match=(user.identities || []).find(i=>i.provider===provider);
+  if (!match) throw commerceError('IDENTITY_NOT_VERIFIED',403);
+  const providerUid=match.identity_data?.sub || match.id;
+  const requested=data.providerUid || data.provider_account_id;
+  if (!providerUid || (requested && requested!==providerUid)) throw commerceError('IDENTITY_NOT_VERIFIED',403);
+  return {provider,providerUid,identifier:match.identity_data?.email || match.identity_data?.phone || null};
 }
 function roomRole(user,room) {
   if (user.app_metadata?.halaa_admin === true || read('room:'+room)?.owner===user.id) return 'owner';
@@ -121,6 +134,10 @@ function checkRoom(user,room) {
   if (read('zego-ban:'+room+':'+user.id) || roomBan(room,user.id)) throw commerceError('ROOM_FORBIDDEN',403);
   if (user.isGuest && !getRoomConfig(room).allowGuestEntry) throw commerceError('GUEST_ENTRY_DISABLED',403);
 }
+function requireAdmission(user,room) {
+  checkRoom(user,room);
+  if (!db.prepare('SELECT 1 FROM gift_admissions WHERE room_id=? AND user_id=? AND expires_at>?').get(room,user.id,Date.now())) throw commerceError('ROOM_ADMISSION_REQUIRED',403);
+}
 function roomBan(room,id) {
   const ban=centralAdmin.voiceRoom(room).bannedUsers[id];
   return ban && Date.parse(ban.until)>Date.now();
@@ -147,7 +164,8 @@ function commercePolicy({user,recipientId,roomId,operation}) {
   return guest;
 }
 const centralAdmin = createCentralAdminSystem({
-  repository, read, identity, guestIdentity, roomCheck:checkRoom, policy:commercePolicy,
+  manifestStore:{load:()=>read('ui:manifest'),save:value=>write('ui:manifest',value)},
+  repository, read, identity, guestIdentity, roomCheck:requireAdmission, policy:commercePolicy,
   roomOwner:room=>read('room:'+room)?.owner || null, dataDir:env.HALAA_DATA_DIR,
   ledgerStorage:{atomic:fn=>repository.atomic(fn),load:()=>read('finance:ledger'),save:value=>write('finance:ledger',value)},
   manageVoiceRoom(data) {
@@ -174,10 +192,11 @@ export const server=createServer(async(req,res)=>{
       res.setHeader('Access-Control-Allow-Origin',req.headers.origin);
       res.setHeader('Vary','Origin');
       if(req.method==='OPTIONS'){
-        res.writeHead(204,{'Access-Control-Allow-Methods':'GET, POST, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, x-guest-id, Idempotency-Key'});
+        res.writeHead(204,{'Access-Control-Allow-Methods':'GET, POST, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, x-guest-id, Idempotency-Key, X-Admin-Reason'});
         return res.end();
       }
     }
+    const requireCoreAdmin = async () => { if ((req.headers.authorization || '').startsWith('Bearer ') && authReady) { const u = await identity(req); if (u.app_metadata?.halaa_admin !== true) fail(403, 'Forbidden'); return u.id; } const sec = env.HALAA_ADMIN_SECRET; if (sec && req.headers['x-admin-secret'] === sec) return String(req.headers['x-admin-id'] || 'admin'); fail(403, 'Forbidden'); };
     if (await centralAdmin.handleRequest(req,res)) return;
     const MEDIA_CATEGORIES = ['badges', 'gifts', 'mic-shapes', 'mic-backgrounds', 'rooms', 'backgrounds', 'avatars', 'moments', 'files'];
     const isSafeMediaKey = (key) => typeof key === 'string' && key.startsWith('app-media/') && key.length > 10 && !key.includes('..') && !key.includes('\\') && !key.includes('\0');
@@ -191,7 +210,7 @@ export const server=createServer(async(req,res)=>{
       const content=await readFile(new URL('../'+file,import.meta.url));
       res.writeHead(200,{'content-type':'text/html; charset=utf-8','referrer-policy':'no-referrer'});return res.end(content);
     } if(req.method==='GET' && path==='/api/rooms/config'){const room=new URL(req.url,'http://localhost').searchParams.get('room')||'';if(room&&!validRoom(room))fail(404,'Room not found');const cfg=getRoomConfig(room);return json(res,200,{ok:true,room:room||'global',...cfg,config:cfg});}
-    if(req.method==='POST' && path==='/api/rooms/config'){const data=await body(req);const room=typeof data.room==='string'?data.room:(typeof data.roomId==='string'?data.roomId:'');if(room&&!validRoom(room))fail(404,'Room not found');const patch=(data.config&&typeof data.config==='object')?data.config:data;if(patch.micCount!==undefined){const m=Number(patch.micCount);if(!Number.isInteger(m)||m<2||m>16)fail(400,'micCount must be between 2 and 16');}if(patch.roomLevel!==undefined){const l=Number(patch.roomLevel);if(!Number.isInteger(l)||l<1||l>10)fail(400,'roomLevel must be between 1 and 10');}const key=room?'rooms-config:'+room:'rooms-config:global';const prev=read(key)||(room?{}:DEFAULT_ROOM_CONFIG);const allowed=['micCount','roomLevel','levels','allowGuestMic','allowGuestEntry','allowGuestGifts','allowGifts','allowChat','welcomeMessage','roomTitleArabic'];const next={...prev};for(const k of allowed)if(patch[k]!==undefined)next[k]=patch[k];write(key,room?next:normalizeRoomConfig(next));const cfg=getRoomConfig(room);return json(res,200,{ok:true,room:room||'global',...cfg,config:cfg});}
+    if(req.method==='POST' && path==='/api/rooms/config'){const data=await body(req);const room=typeof data.room==='string'?data.room:(typeof data.roomId==='string'?data.roomId:'');if(room&&!validRoom(room))fail(404,'Room not found');const actor=await identity(req);if(actor.app_metadata?.halaa_admin!==true && (!room || read('room:'+room)?.owner!==actor.id)) fail(403,'Forbidden');const patch=(data.config&&typeof data.config==='object')?data.config:data;if(patch.micCount!==undefined){const m=Number(patch.micCount);if(!Number.isInteger(m)||m<2||m>16)fail(400,'micCount must be between 2 and 16');}if(patch.roomLevel!==undefined){const l=Number(patch.roomLevel);if(!Number.isInteger(l)||l<1||l>10)fail(400,'roomLevel must be between 1 and 10');}const key=room?'rooms-config:'+room:'rooms-config:global';const prev=read(key)||(room?{}:DEFAULT_ROOM_CONFIG);const allowed=['micCount','roomLevel','levels','allowGuestMic','allowGuestEntry','allowGuestGifts','allowGifts','allowChat','welcomeMessage','roomTitleArabic'];const next={...prev};for(const k of allowed)if(patch[k]!==undefined)next[k]=patch[k];write(key,room?next:normalizeRoomConfig(next));const cfg=getRoomConfig(room);return json(res,200,{ok:true,room:room||'global',...cfg,config:cfg});}
     if(req.method==='GET' && path==='/api/presence')return json(res,200,await presence());
     if(req.method==='GET' && path==='/api/config') return json(res,200,{authUrl:env.SUPABASE_URL||'',publicKey:env.SUPABASE_PUBLISHABLE_KEY||'',voiceReady:voiceReady||zegoReady,zegoAppId,zegoReady,ad:read('homeAd'),rooms:db.prepare("SELECT value FROM settings WHERE key LIKE 'room:%' ORDER BY rowid DESC LIMIT 200").all().map(row=>{const {id,title,category}=JSON.parse(row.value);return {id,title,category};})});
     if(req.method==='GET' && path==='/api/zego/token') return json(res,405,{error:'Use authenticated POST'});
@@ -202,6 +221,7 @@ export const server=createServer(async(req,res)=>{
       const data=await body(req);
       const room=data.room ?? (typeof data.roomID==='string' ? data.roomID.replace(/^halaa_/,'') : '');
       if(typeof room!=='string'||!room||(!roomIds.has(room)&&!read('room:'+room))) fail(404,'الغرفة غير موجودة');
+      checkRoom(user,room);
       const roomID='halaa_'+room, userID=user.id, role=user.isGuest&&read('role:'+room+':'+userID)!=='listener'?'speaker':roomRole(user,room);
       if(read('zego-ban:'+room+':'+userID)) fail(403,'تم منع الدخول لهذه الغرفة'); try { assertUserNotRestricted(db, userID); } catch (err) { fail(403, err?.message || 'User is restricted'); }
 const roomCfg=getRoomConfig(room); if(user.isGuest && roomCfg.allowGuestEntry===false) return json(res, 403, { error: 'دخول الزائر للغرفة متوقف حالياً من الإدارة', code: 'GUEST_ENTRY_DISABLED' });
@@ -222,12 +242,16 @@ const roomCfg=getRoomConfig(room); if(user.isGuest && roomCfg.allowGuestEntry===
       if(read('zego-ban:'+data.room+':'+user.id)) fail(403,'الدخول ممنوع');
       if(!['take','release'].includes(data.action)) fail(400,'عملية غير مدعومة');
     if(user.isGuest) write('member:'+user.id,{id:user.id});
+      checkRoom(user,data.room);
       const seats=read('seats:'+data.room)||{};
       for(const [index,seat] of Object.entries(seats)) if(seat.expires<=Date.now()||seat.userID===user.id) delete seats[index];
       if(data.action==='take') {
         if(!Number.isInteger(data.index)||data.index<0||data.index>=getRoomConfig(data.room).micCount/*8 */)fail(400,'المقعد غير صالح');
+        const controls=centralAdmin.voiceRoom(data.room);
+        if (controls.lockedSeats.includes(data.index) || controls.mutedMicUsers.includes(user.id) || (user.isGuest && !getRoomConfig(data.room).allowGuestMic)) fail(403,'Microphone restricted');
         if(data.index===0&&roomRole(user,data.room)!=='owner') fail(403,'مقعد المضيف محجوز');
         if(seats[data.index]) fail(409,'المقعد مشغول');
+        requireAdmission(user,data.room);
         if(read('role:'+data.room+':'+user.id)==='listener') fail(403,'الميكروفون مقفل من الإدارة');
         seats[data.index]={userID:user.id,expires:Date.now()+60000};
       }
@@ -236,36 +260,50 @@ const roomCfg=getRoomConfig(room); if(user.isGuest && roomCfg.allowGuestEntry===
     }
 
   if(req.method==='GET' && path==='/api/users/levels') return json(res, 200, getLevelsAndPermissions(db));
-  if(req.method==='GET' && path==='/api/users') { const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, listUsers(db, { search: q.get('search') || q.get('q') || q.get('username') || q.get('email') || q.get('phone') || undefined, ip: q.get('ip') || undefined, country_code: q.get('country_code') || q.get('country') || undefined, gender: q.get('gender') || undefined, level: q.get('level') ? Number(q.get('level')) : undefined, role: q.get('role') || undefined, status: q.get('status') || undefined, limit: q.get('limit') ? Number(q.get('limit')) : undefined, offset: q.get('offset') ? Number(q.get('offset')) : undefined })); }
-  if(req.method==='POST' && path==='/api/users') { const data = await body(req); const ip = data.last_ip || data.ip || clientIp(req); const saved = upsertUser(db, { ...data, last_ip: ip }); if (saved?.id && ip) recordUserIp(db, saved.id, ip, data.action || 'register', req.headers['user-agent'] || null, data.country_code || null); return json(res, 200, getUserFullProfile(db, saved.id) || saved); }
+  if(req.method==='GET' && path==='/api/users') { await requireCoreAdmin(); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, listUsers(db, { search: q.get('search') || q.get('q') || q.get('username') || q.get('email') || q.get('phone') || undefined, ip: q.get('ip') || undefined, country_code: q.get('country_code') || q.get('country') || undefined, gender: q.get('gender') || undefined, level: q.get('level') ? Number(q.get('level')) : undefined, role: q.get('role') || undefined, status: q.get('status') || undefined, limit: q.get('limit') ? Number(q.get('limit')) : undefined, offset: q.get('offset') ? Number(q.get('offset')) : undefined })); }
+  if(req.method==='POST' && path==='/api/users') { const user=await identity(req); const input=await body(req); if(input.id && input.id!==user.id) fail(403,'Forbidden'); const data={...publicProfilePatch(input),id:user.id,email:user.email,phone:user.phone}; const ip=clientIp(req); const saved = upsertUser(db, { ...data, last_ip: ip }); if (saved?.id && ip) recordUserIp(db, saved.id, ip, data.action || 'register', req.headers['user-agent'] || null, data.country_code || null); return json(res, 200, getUserFullProfile(db, saved.id) || saved); }
   const permMatch = path.match(/^\/api\/users\/([^/]+)\/permissions$/);
-  if(req.method==='POST' && permMatch) { const id = decodeURIComponent(permMatch[1]); const data = await body(req); const code = data.code || data.permission; if(!code) fail(400, 'Permission code required'); const granted = data.granted !== undefined ? Boolean(data.granted) : true; setUserPermission(db, id, code, granted, data.by || data.granted_by || null); return json(res, 200, { ok: true, profile: getUserFullProfile(db, id) }); }
+  if(req.method==='POST' && permMatch) { const adminId=await requireCoreAdmin(); const id = decodeURIComponent(permMatch[1]); const data = await body(req); const code = data.code || data.permission; if(!code) fail(400, 'Permission code required'); const granted = data.granted !== undefined ? Boolean(data.granted) : true; setUserPermission(db, id, code, granted, adminId); return json(res, 200, { ok: true, profile: getUserFullProfile(db, id) }); }
   const userMatch = path.match(/^\/api\/users\/([^/]+)$/);
-  if(req.method==='GET' && userMatch) { const profile = getUserFullProfile(db, decodeURIComponent(userMatch[1])); if(!profile) fail(404, 'User not found'); return json(res, 200, profile); }
-  if(req.method==='PATCH' && userMatch) { const id = decodeURIComponent(userMatch[1]); const updated = updateUser(db, id, await body(req)); if(!updated) fail(404, 'User not found'); return json(res, 200, getUserFullProfile(db, id) || updated); }
- const resolveCoreUserId = async (data = {}, q = null) => { if ((req.headers.authorization || '').startsWith('Bearer ') && authReady) return (await identity(req)).id; const hid = req.headers['x-user-id']; if (typeof hid === 'string' && hid.trim()) return hid.trim(); const qid = q?.get('user_id'); if (typeof qid === 'string' && qid.trim()) return qid.trim(); if (typeof data?.user_id === 'string' && data.user_id.trim()) return data.user_id.trim(); fail(401, 'Unauthorized'); };
-const requireCoreAdmin = async () => { if ((req.headers.authorization || '').startsWith('Bearer ') && authReady) { const u = await identity(req); if (u.app_metadata?.halaa_admin !== true) fail(403, 'Forbidden'); return u.id; } const sec = env.HALAA_ADMIN_SECRET; if (sec && req.headers['x-admin-secret'] === sec) return String(req.headers['x-admin-id'] || 'admin'); if (!authReady && !sec && req.headers['x-admin-id']) return String(req.headers['x-admin-id']); fail(403, 'Forbidden'); };
-try { if (req.method === 'POST' && path === '/api/auth/session/sync') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, await withUnifiedAuth(() => syncVerifiedIdentity(db, { ...data, user_id: userId, ip_address: clientIp(req), user_agent: req.headers['user-agent'] || '' }))); } if (req.method === 'POST' && path === '/api/auth/unified-login') { const data = await body(req); return json(res, 200, await withUnifiedAuth(() => loginUnified(db, { ...data, ip_address: clientIp(req), user_agent: req.headers['user-agent'] || '' }))); } if (req.method === 'GET' && path === '/api/auth/account-security') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, await withUnifiedAuth(() => ({ sessions: listUserSessions(db, userId) }))); } if (req.method === 'POST' && path === '/api/auth/sessions/revoke') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, await withUnifiedAuth(() => revokeAuthSession(db, { ...data, user_id: userId, ip_address: clientIp(req) }))); } if (req.method === 'POST' && path === '/api/auth/sessions/revoke-all') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, await withUnifiedAuth(() => revokeAllUserSessions(db, { ...data, user_id: userId, ip_address: clientIp(req) }))); } if (req.method === 'POST' && path === '/api/auth/recovery/request') { const data = await body(req); return json(res, 200, await withUnifiedAuth(() => issueVerificationCode(db, { ...data, ip_address: clientIp(req) }))); } if (req.method === 'POST' && path === '/api/auth/recovery/complete') { const data = await body(req); return json(res, 200, await withUnifiedAuth(() => completeAccountRecovery(db, { ...data, ip_address: clientIp(req) }))); }
-  if (req.method === 'POST' && path === '/auth/login') { const data = await body(req); return json(res, 200, loginWithIdentity(db, { ...data, ip_address: clientIp(req) })); }
-  if (req.method === 'POST' && path === '/auth/link-account') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, linkExternalAccount(db, { ...data, user_id: userId })); }
+  if(req.method==='GET' && userMatch) { if((await identity(req)).id!==decodeURIComponent(userMatch[1])) await requireCoreAdmin(); const profile = getUserFullProfile(db, decodeURIComponent(userMatch[1])); if(!profile) fail(404, 'User not found'); return json(res, 200, profile); }
+  if(req.method==='PATCH' && userMatch) { const id=decodeURIComponent(userMatch[1]); if((await identity(req)).id!==id) fail(403,'Forbidden'); const updated=updateUser(db,id,publicProfilePatch(await body(req))); if(!updated) fail(404, 'User not found'); return json(res, 200, getUserFullProfile(db, id) || updated); }
+ const resolveCoreUserId = async () => (await identity(req)).id;
+try { if (req.method === 'POST' && path === '/api/auth/session/sync') { const data = await body(req); const user=await identity(req); return json(res,200,await withUnifiedAuth(()=>syncVerifiedIdentity(db,{...verifiedLink(user,data),userId:user.id,isVerified:true}))); } if (req.method === 'POST' && path === '/api/auth/unified-login') { const data = await body(req); const provider=data.provider || detectIdentifierType(data.identifier);
+    if (!['email','username'].includes(provider)) {
+      const user=await identity(req);
+      const link=verifiedLink(user,{...data,provider});
+      const verified=db.prepare('SELECT user_id FROM auth_linked_accounts WHERE provider=? AND provider_uid=? AND is_verified=1').get(link.provider,link.providerUid);
+      if (verified?.user_id!==user.id) fail(403,'Identity not linked');
+      data.providerUid=link.providerUid; data.identifier=link.identifier;
+    }
+    return json(res,200,await withUnifiedAuth(()=>loginUnified(db,{...data,provider,ipAddress:clientIp(req),userAgent:req.headers['user-agent'] || ''}))); } if (req.method === 'GET' && path === '/api/auth/account-security') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, await withUnifiedAuth(() => ({ sessions: listUserSessions(db, userId) }))); } if (req.method === 'POST' && path === '/api/auth/sessions/revoke') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, await withUnifiedAuth(() => revokeAuthSession(db,{sessionId:data.sessionId || data.session_id,userId}))); } if (req.method === 'POST' && path === '/api/auth/sessions/revoke-all') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, await withUnifiedAuth(() => revokeAllUserSessions(db, { ...data, user_id: userId, ip_address: clientIp(req) }))); } if (req.method === 'POST' && path === '/api/auth/recovery/request') { const data = await body(req); if (!env.HALAA_RECOVERY_DELIVERY_URL?.startsWith('https://') || !env.HALAA_RECOVERY_DELIVERY_TOKEN) throw commerceError('RECOVERY_DELIVERY_UNAVAILABLE',503);
+    if (!['email','sms','phone'].includes(data.channel)) throw commerceError('INVALID_CHANNEL');
+    const issued=await withUnifiedAuth(()=>issueVerificationCode(db,{channel:data.channel,target:data.target,purpose:'recovery'}));
+    const response=await fetch(env.HALAA_RECOVERY_DELIVERY_URL,{method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
+      headers:{authorization:'Bearer '+env.HALAA_RECOVERY_DELIVERY_TOKEN,'content-type':'application/json'},
+      body:JSON.stringify({channel:issued.channel,target:data.target,code:issued.code,expiresAt:issued.expiresAt})});
+    if (!response.ok) throw commerceError('RECOVERY_DELIVERY_UNAVAILABLE',503);
+    return json(res,202,{ok:true,targetMasked:issued.targetMasked,expiresAt:issued.expiresAt}); } if (req.method === 'POST' && path === '/api/auth/recovery/complete') { const data = await body(req); return json(res, 200, await withUnifiedAuth(() => completeAccountRecovery(db, { ...data, ip_address: clientIp(req) }))); }
+  if (req.method === 'POST' && path === '/auth/login') { const user=await identity(req); const data=await body(req); return json(res,200,loginWithIdentity(db,{user_id:user.id,email:user.email,device_name:data.device_name,device_id:data.device_id,ip_address:clientIp(req)})); }
+  if (req.method === 'POST' && path === '/auth/link-account') { const data = await body(req); const user=await identity(req); const link=verifiedLink(user,data); return json(res,200,linkExternalAccount(db,{user_id:user.id,provider:link.provider,provider_account_id:link.providerUid,provider_email:link.identifier,verified:1})); }
   if (req.method === 'POST' && path === '/auth/unlink-account') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, unlinkExternalAccount(db, { ...data, user_id: userId })); }
   if (req.method === 'GET' && path === '/users/me') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); const p = getMeProfile(db, userId); if (!p) fail(404, 'User not found'); return json(res, 200, p); }
   if (req.method === 'GET' && path === '/wallet/balance') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, getWalletBalance(db, userId)); }
   if (req.method === 'GET' && path === '/wallet/transactions') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, { transactions: getWalletTransactions(db, userId, Number(q.get('limit') || 50)) }); }
-  if (req.method === 'POST' && path === '/wallet/transfer') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, transferGold(db, { ...data, from_user_id: data.from_user_id || userId })); }
-  if (req.method === 'POST' && path === '/wallet/admin-adjustment') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminAdjustGold(db, { ...data, admin_actor_id: data.admin_actor_id || adminId, ip_address: clientIp(req) })); }
+  if (req.method === 'POST' && path === '/wallet/transfer') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, transferGold(db, { ...data, from_user_id: userId })); }
+  if (req.method === 'POST' && path === '/wallet/admin-adjustment') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminAdjustGold(db, { ...data, admin_actor_id: adminId, ip_address: clientIp(req) })); }
   if (req.method === 'GET' && path === '/levels/progress') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, getLevelProgress(db, userId)); }
-  if (req.method === 'POST' && path === '/levels/xp') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, addUserXp(db, userId, Number(data.xp_delta ?? data.xp ?? 0), data.reason || 'activity')); }
+  if (req.method === 'POST' && path === '/levels/xp') { await requireCoreAdmin(); const data = await body(req); const userId = data.user_id; return json(res, 200, addUserXp(db, userId, Number(data.xp_delta ?? data.xp ?? 0), data.reason || 'activity')); }
   if (req.method === 'POST' && path === '/admin/levels') { await requireCoreAdmin(); const data = await body(req); return json(res, 200, upsertLevelRule(db, data)); }
   if (req.method === 'GET' && path === '/badges') return json(res, 200, { badges: listBadges(db) });
   if (req.method === 'GET' && path === '/badges/my') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, { badges: getUserBadges(db, userId) }); }
   if (req.method === 'POST' && path === '/badges/purchase') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, purchaseBadge(db, { ...data, user_id: userId })); }
   if (req.method === 'POST' && path === '/admin/badges') { await requireCoreAdmin(); const data = await body(req); return json(res, 200, upsertBadge(db, data)); }
-  if (req.method === 'POST' && path === '/admin/badges/grant') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminGrantBadge(db, { ...data, granted_by: data.granted_by || adminId })); }
-  if (req.method === 'POST' && path === '/admin/badges/revoke') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminRevokeBadge(db, { ...data, revoked_by: data.revoked_by || adminId })); }
+  if (req.method === 'POST' && path === '/admin/badges/grant') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminGrantBadge(db, { ...data, granted_by: adminId })); }
+  if (req.method === 'POST' && path === '/admin/badges/revoke') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminRevokeBadge(db, { ...data, revoked_by: adminId })); }
   if (req.method === 'GET' && path === '/rooms/my') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, { rooms: getUserRooms(db, userId) }); }
-  if (req.method === 'POST' && path === '/rooms/private') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, createOrUpdatePrivateRoom(db, { ...data, owner_user_id: data.owner_user_id || userId })); }
-  if (req.method === 'POST' && path === '/rooms/members') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, manageRoomMember(db, { ...data, assigned_by: data.assigned_by || userId })); }
+  if (req.method === 'POST' && path === '/rooms/private') { const data = await body(req); const userId = await resolveCoreUserId(data); const existing=data.room_id && db.prepare('SELECT owner_user_id FROM rooms WHERE room_id=?').get(data.room_id); if(existing && existing.owner_user_id!==userId) fail(403,'Forbidden'); return json(res,200,createOrUpdatePrivateRoom(db,{...data,owner_user_id:userId})); }
+  if (req.method === 'POST' && path === '/rooms/members') { const data = await body(req); const userId = await resolveCoreUserId(data); if(db.prepare('SELECT owner_user_id FROM rooms WHERE room_id=?').get(data.room_id)?.owner_user_id!==userId) fail(403,'Forbidden'); return json(res, 200, manageRoomMember(db, { ...data, assigned_by: userId })); }
   if (req.method === 'GET' && path === '/admin/users') { await requireCoreAdmin(); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, listUsers(db, { search: q.get('search') || '', role: q.get('role') || '', status: q.get('status') || '', limit: Number(q.get('limit') || 50), offset: Number(q.get('offset') || 0) })); }
   if (req.method === 'GET' && path === '/admin/dashboard-summary') { await requireCoreAdmin(); return json(res, 200, getAdminDashboardSummary(db)); }
   if (req.method === 'GET' && path === '/admin/audit-logs') { await requireCoreAdmin(); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, { logs: getAuditLogs(db, { limit: Number(q.get('limit') || 100), action: q.get('action') || null, target_id: q.get('target_id') || null }) }); }
@@ -291,6 +329,7 @@ const requireRbac = async (section, operation, scope = {}) => { const adminId = 
     }
     if(!voiceReady) fail(503,'خدمة الصوت غير متصلة');
     if(typeof data.room!=='string'||data.room.length>80||(!roomIds.has(data.room)&&!read('room:'+data.room))) fail(404,'لم تُفعّل هذه الغرفة على الخادم');
+    checkRoom(user,data.room);
     const role=roomRole(user,data.room), room='halaa-'+data.room;
     if(path==='/api/moderate'){
       if(!['owner','moderator'].includes(role)) fail(403,'هذه العملية للمشرفين فقط');
@@ -313,7 +352,7 @@ const requireRbac = async (section, operation, scope = {}) => { const adminId = 
     return json(res,200,{url:env.LIVEKIT_URL,token:jwt,role});
   } catch(e) {
     const status=e.status||e.statusCode||503;
-    const error=status>=500 && !e.code ? 'Service unavailable' : e.message;
+    const error=status>=500 && !(e.status || e.statusCode) ? 'Service unavailable' : e.message;
     return json(res,status,{ok:false,error,code:typeof e.code==='string' && e.statusCode ? e.code : ({401:'UNAUTHORIZED',403:'FORBIDDEN',503:'SERVICE_UNAVAILABLE'})[status] || 'REQUEST_FAILED'});
   }
 });

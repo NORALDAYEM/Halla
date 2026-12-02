@@ -97,18 +97,19 @@ export function createCentralAdminSystem(options = {}) {
 
   function authorize(req,action,scope) {
     const {actor,session} = authenticateAdminRequest(req);
-    accessControl.authorize({actor,session,action,scope});
+    accessControl.authorize({actor,session,action,scope,reason:req.headers['x-admin-reason']});
     return actor;
   }
   const voiceRoomsRouter = createVoiceRoomsRouter({ sendJson, readJsonBody, authenticateAdminRequest,
-    authorize, resolveUser:options.identity, resolveOwner:options.roomOwner, dataDir:options.dataDir });
-  const modularPlatform = createHallaModularPlatform({ sendJson, readJsonBody, authenticateAdminRequest, auditService });
+    authorize, resolveUser:options.identity, resolveOwner:options.roomOwner, roomRankings:options.repository?.roomRankings.bind(options.repository), dataDir:options.dataDir });
+  const modularPlatform = createHallaModularPlatform({ sendJson, readJsonBody, authenticateAdminRequest, authorize, auditService,
+    getCommerce:()=>commerce, identity:options.identity, commerceHealth:()=>delivery?.health() });
   const commerce = options.repository && new GiftCommerce({repository:options.repository,ledger:ledgerService,read:options.read,policy:options.policy});
   const delivery = commerce && new CommerceDelivery({repository:options.repository,eventBus:modularPlatform.eventBus});
   const handleCommerce = commerce && commerceRouter({service:commerce,delivery,authorize,identity:options.identity,
     guestIdentity:options.guestIdentity,roomCheck:options.roomCheck,readBody:readJsonBody,json:sendJson,manifest:()=>uiRegistryRouter.getManifest()});
   const uiRegistryRouter = createUiRegistryRouter({sendJson,readJsonBody,authenticateAdminRequest,auditService,controlSync,handleCommerce,
-    authorizeConfig:req=>authorize(req,'config.update')});
+    identity:options.identity, manifestStore:options.manifestStore, authorizeConfig:req=>authorize(req,'config.update')});
   
   /**
    * Drop-in HTTP handler: returns true if the route was handled, false otherwise
@@ -116,6 +117,11 @@ export function createCentralAdminSystem(options = {}) {
    */
   async function handleRequest(req, res) {
     const url = new URL(req.url || '/', 'http://localhost'); const ip = req.socket?.remoteAddress || 'unknown'; try { checkRateLimit(ip); } catch (err) { sendJson(res, err.statusCode || 429, { ok: false, error: err.message }); return true; }
+    if (url.pathname.startsWith('/api/v1/admin/robot/')) {
+      authorize(req, 'dashboard.read');
+      sendJson(res,503,{ok:false,code:'ROBOT_GATEWAY_UNCONFIGURED',source:'robot.router',observedAt:new Date().toISOString()});
+      return true;
+    }
     if (await uiRegistryRouter.handleRequest(req, res, url)) return true;
     if (await voiceRoomsRouter.handleRequest(req, res, url)) return true;
       if (await modularPlatform.handleRequest(req, res, url)) return true;
@@ -286,7 +292,7 @@ export function createCentralAdminSystem(options = {}) {
         return true;
       }
 
-      if (method === 'POST' && pathname === '/api/v1/admin/finance/adjustments') { accessControl.authorize({ actor, session, action: 'finance.wallet.credit' });
+      if (method === 'POST' && pathname === '/api/v1/admin/finance/adjustments') {
         const body = await readJsonBody(req);
         const result = ledgerService.applyAdjustment({
           actor,

@@ -120,6 +120,10 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     requiresReason: true,
     mobileExecutable: true,
   },
+  'finance.outbox.manage': {
+    code: 'finance.outbox.manage', nameAr: 'إعادة محاولة تسليم حدث مالي', riskLevel: RISK_LEVELS.SENSITIVE_ADMIN,
+    requiresMfa: true, requiresReason: true, requiresApproval: false, mobileExecutable: true,
+  },
   'finance.wallet.read': {
     code: 'finance.wallet.read',
     nameAr: 'عرض أرصدة المحافظ',
