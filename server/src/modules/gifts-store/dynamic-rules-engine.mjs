@@ -17,6 +17,7 @@ this._rulesMemory = new Map();
     this.actionHandlers = new Map();
     this.registerDefaultActionHandlers();
     if (this._isSqliteDb(this.db)) {
+        this.db.exec('PRAGMA busy_timeout = 5000;');
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS dynamic_rules_store (
           id TEXT PRIMARY KEY,
@@ -40,7 +41,8 @@ this._rulesMemory = new Map();
         );
       `);
     }
-
+  }
+  
   _isSqliteDb(db) {
     return Boolean(db && typeof db.prepare === 'function' && typeof db.exec === 'function');
   }
