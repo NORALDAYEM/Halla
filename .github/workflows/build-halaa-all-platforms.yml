@@ -380,10 +380,10 @@ jobs:
           fi
 
   build-iphone-ipa:
-      if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.skip_ios || inputs.only_user_app)) }}
+     if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.skip_ios || inputs.only_user_app)) }}
       runs-on: macos-15-intel
       continue-on-error: true
-    steps:
+      steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
