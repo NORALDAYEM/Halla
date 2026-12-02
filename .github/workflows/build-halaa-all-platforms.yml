@@ -364,6 +364,7 @@ jobs:
         working-directory: halaa-user-app-flutter/halaa_user_flutter
         run: |
           flutter create --platforms=ios --org com.halla --project-name halaa_user_app .
+          flutter config --no-enable-swift-package-manager
           flutter pub get
           flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
           mkdir -p Payload
@@ -378,6 +379,7 @@ jobs:
           HALAA_ADMIN_PASS: ${{ secrets.HALAA_ADMIN_PASS }}
         run: |
           flutter create --platforms=ios --org com.halla --project-name halaa_admin_app .
+          flutter config --no-enable-swift-package-manager
           flutter pub get
           flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
           mkdir -p Payload
