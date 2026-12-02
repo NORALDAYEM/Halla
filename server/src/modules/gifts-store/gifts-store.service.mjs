@@ -56,7 +56,7 @@ export class HallaGiftsStoreService {
       throw createHttpError('Persistent database or repository is required in production mode', 503, 'PERSISTENT_STORE_REQUIRED');
     }
     if (this._isSqliteDb(this.db)) {
-        this.db.exec('PRAGMA busy_timeout = 5000;');
+        this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 10000;');
       this.db.exec('CREATE TABLE IF NOT EXISTS gifts_store_state (store_key TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
       this._hydrateState();
     }
@@ -178,7 +178,7 @@ export class HallaGiftsStoreService {
     this._persistState();
   }
 
-  async sendGift({ senderId, recipientId, roomId, giftId, quantity = 1, idempotencyKey = null }
+  async sendGift({ senderId, recipientId, roomId, giftId, quantity = 1, idempotencyKey = null }) {
     return this._withIdempotency(idempotencyKey, 'send_gift', async () => {) {
     const gift = this.gifts.get(giftId);
     if (!gift) throw createHttpError(`Gift not found: ${giftId}`, 404, 'GIFT_NOT_FOUND');
@@ -644,7 +644,7 @@ export class HallaGiftsStoreService {
         createdAt: new Date().toISOString(),
       });
 this._persistState();
-      if (this.repository?.isDbConnected?.()) { try { await this.repository.saveIdempotencyKey({ idempotencyKey, operationType, status: 'processing', responsePayload: null, errorMessage: null }); } catch {} }
+      if (this.repository?.isDbConnected?.()) { try { await this.repository.saveIdempotencyKey({ idempotencyKey, operationType, status: 'processing', responsePayload: null, errorMessage: null }); } catch (dbErr) { console.error('[GiftsStoreService] Failed to persist idempotency key:', dbErr?.message || dbErr); } }
     }
 
     try {
@@ -657,7 +657,7 @@ this._persistState();
           createdAt: new Date().toISOString(),
         });
         this._persistState();
-        if (this.repository?.isDbConnected?.()) { try { await this.repository.saveIdempotencyKey({ idempotencyKey, operationType, status: 'completed', responsePayload: clone(result), errorMessage: null }); } catch {} }
+        if (this.repository?.isDbConnected?.()) { try { await this.repository.saveIdempotencyKey({ idempotencyKey, operationType, status: 'completed', responsePayload: clone(result), errorMessage: null }); } catch (dbErr) { console.error('[GiftsStoreService] Failed to persist idempotency key:', dbErr?.message || dbErr); } }
       }
       return result;
     } catch (err) {
@@ -669,7 +669,7 @@ this._persistState();
           createdAt: new Date().toISOString(),
         });
         this._persistState();
-        if (this.repository?.isDbConnected?.()) { try { await this.repository.saveIdempotencyKey({ idempotencyKey, operationType, status: 'failed', responsePayload: null, errorMessage: err.message }); } catch {} }
+        if (this.repository?.isDbConnected?.()) { try { await this.repository.saveIdempotencyKey({ idempotencyKey, operationType, status: 'failed', responsePayload: null, errorMessage: err.message }); } catch (dbErr) { console.error('[GiftsStoreService] Failed to persist idempotency key:', dbErr?.message || dbErr); } }
       }
       throw err;
     }
