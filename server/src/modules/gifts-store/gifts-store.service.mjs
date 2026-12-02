@@ -56,6 +56,7 @@ export class HallaGiftsStoreService {
       throw createHttpError('Persistent database or repository is required in production mode', 503, 'PERSISTENT_STORE_REQUIRED');
     }
     if (this._isSqliteDb(this.db)) {
+        this.db.exec('PRAGMA busy_timeout = 5000;');
       this.db.exec('CREATE TABLE IF NOT EXISTS gifts_store_state (store_key TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
       this._hydrateState();
     }
