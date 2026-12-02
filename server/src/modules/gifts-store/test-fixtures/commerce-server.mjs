@@ -508,4 +508,4 @@ export const server = createServer(async (req, res) => {
 });
 
 server.on('close', () => clearInterval(timer));
-server.listen(Number(process.argv[2] || 0), () => process.send && process.send('ready'));
+server.listen(process.argv[2], () => process.send && process.send('ready'));
