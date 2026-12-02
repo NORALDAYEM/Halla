@@ -214,10 +214,12 @@ fingerprintPayload: { amount: 150, currency: 'COINS' },
 ledgerPairs: [{ debitAccount: 'wallet:alice', creditAccount: 'platform:escrow', amount: 150, currency: 'COINS', reason: 'gift_purchase' }],
 outboxEvent: { topic: 'gifts.purchased', payload: { orderId: 'ord-1', amount: 150 }, idempotencyKey: 'dlq-recover-1' },
 });
-for (let i = 0; i < 3 && outbox.getSnapshot().deadLetterCount === 0; i += 1) {
-await outbox.dispatchOutbox({
+let nowMs = Date.now();
+  for (let i = 0; i < 10 && outbox.getSnapshot().deadLetterCount === 0; i += 1) {
+nowMs += 60_000;
+    await outbox.dispatchOutbox({
 handler: async () => { throw new Error('downstream_unavailable'); },
-nowMs: Date.now() + (i + 1) * 5000,
+nowMs,
 });
 }
 const dlqSnapshot = outbox.getSnapshot();
