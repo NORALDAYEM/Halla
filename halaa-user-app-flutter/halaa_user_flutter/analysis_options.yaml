@@ -4,5 +4,4 @@ analyzer:
     - web/**
     - android/**
     - ios/**
-    - lib/widgets/halaa_rooms_showcase_tab.dart
 include: package:flutter_lints/flutter.yaml
