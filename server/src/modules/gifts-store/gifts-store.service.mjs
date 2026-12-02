@@ -179,7 +179,7 @@ export class HallaGiftsStoreService {
   }
 
   async sendGift({ senderId, recipientId, roomId, giftId, quantity = 1, idempotencyKey = null }) {
-    return this._withIdempotency(idempotencyKey, 'send_gift', async () => {) {
+    return this._withIdempotency(idempotencyKey, 'send_gift', async () => {
     const gift = this.gifts.get(giftId);
     if (!gift) throw createHttpError(`Gift not found: ${giftId}`, 404, 'GIFT_NOT_FOUND');
     const qty = Number(quantity);
