@@ -19,6 +19,7 @@ class HalaaRoomKit extends StatefulWidget {
   final String serverEndpoint;
   final Future<String> Function()? accessToken;
   final String roomTitle;
+  final VoidCallback? onSignIn;
 
   const HalaaRoomKit({
     super.key,
@@ -29,6 +30,7 @@ class HalaaRoomKit extends StatefulWidget {
     this.serverEndpoint = '',
     this.accessToken,
     this.roomTitle = '',
+    this.onSignIn,
   });
 
   @override
@@ -225,6 +227,32 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     if (mounted) Navigator.of(context).maybePop();
   }
 
+  Future<void> _syncSeatChange(int? index) async {
+    try {
+      await widget.updateSeat(index);
+    } catch (error) {
+      if (!mounted) return;
+      if (index != null) {
+        // The backend is authoritative for mic access. Undo a local seat change
+        // when the server rejects it so the UI cannot imply that speaking began.
+        try {
+          await ZegoUIKitPrebuiltLiveAudioRoomController()
+              .seat.speaker
+              .leave(showDialog: false);
+        } catch (_) {
+          ZegoUIKit().turnMicrophoneOn(false);
+        }
+        if (mounted) setState(() => _selfSeat = null);
+        if (mounted) {
+          final message = error.toString().replaceFirst('Bad state: ', '');
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(message)),
+          );
+        }
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final appID = int.tryParse('${widget.session['appID'] ?? 828861219}') ?? 828861219;
@@ -379,8 +407,10 @@ config.seat.backgroundBuilder = (ctx, size, user, extraInfo) => const SizedBox.s
             onChanged: (taken, _) {
               int? mine;
               taken.forEach((idx, u) { if (u.id == _userId) mine = idx; });
-              if (mounted) setState(() => _selfSeat = mine);
-              widget.updateSeat(mine);
+              if (mounted && mine != _selfSeat) {
+                setState(() => _selfSeat = mine);
+                unawaited(_syncSeatChange(mine));
+              }
             },
           ),
         ),

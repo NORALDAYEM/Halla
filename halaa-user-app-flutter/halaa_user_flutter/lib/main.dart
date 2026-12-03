@@ -30,10 +30,16 @@ Future<void> main() async {
         localStorage: MemberSessionStorage(SupabaseAuthService.endpoint),
       ),
     );
-    runApp(const HalaaUserApp());
+    SupabaseAuthService.markInitialized();
   } catch (_) {
-    runApp(const HalaaUserApp());
+    // Supabase.initialize can fail after the singleton was created (for example
+    // during a hot restart). Reuse it if available; otherwise start in guest mode.
+    try {
+      Supabase.instance.client;
+      SupabaseAuthService.markInitialized();
+    } catch (_) {}
   }
+  runApp(const HalaaUserApp());
 }
 
 class HalaaUserApp extends StatefulWidget {
@@ -64,7 +70,12 @@ class _HalaaUserAppState extends State<HalaaUserApp> {
     super.initState();
     _dynamicThemeController.addListener(_remoteChanged);
     _remoteConfigController.addListener(_remoteChanged);
-  _accountEvents = _auth.auth.onAuthStateChange.listen((state) => _handleAuthState(state), onError: (Object error) => _handleAuthError(error));
+    if (SupabaseAuthService.isInitialized) {
+      _accountEvents = _auth.auth.onAuthStateChange.listen(
+        _handleAuthState,
+        onError: _handleAuthError,
+      );
+    }
     _bootstrap();
     _realtimeSyncClient = HalaaRealtimeSyncClient(
       serverBaseUrl: kHalaaCentralServerUrl,
@@ -97,7 +108,7 @@ case AuthChangeEvent.signedIn:
 case AuthChangeEvent.initialSession:
 case AuthChangeEvent.tokenRefreshed:
 case AuthChangeEvent.userUpdated:
-final hasSession = state.session != null || _auth.auth.currentSession != null;
+final hasSession = state.session != null || _auth.currentSession != null;
 if (hasSession) {
 final name = _auth.displayName ?? state.session?.user.email ?? _memberUser ?? 'Member';
 await _storage.setMemberUser(name);
@@ -127,7 +138,7 @@ break;
 
 void _handleAuthError(Object error) {
 if (!mounted) return;
-if (_auth.auth.currentSession == null) {
+if (_auth.currentSession == null) {
 setState(() {
 _memberUser = null;
 _ready = true;
@@ -146,7 +157,7 @@ try {
       if (registry.canShowButton('guest_login')) guest = 'دخول زائر';
     }
     final m = _auth.displayName ?? guest;
-final session = _auth.auth.currentSession;
+final session = _auth.currentSession;
 var resolvedMember = m;
 if (session != null) {
 resolvedMember ??= session.user.email ?? 'Member';
@@ -162,13 +173,13 @@ await _storage.setMemberUser(null);
     });
 } catch (_) {
 if (!mounted) return;
-final session = _auth.auth.currentSession;
+final session = _auth.currentSession;
 setState(() {
 _memberUser = session != null ? (_auth.displayName ?? session.user.email ?? 'Member') : null;
 _ready = true;
 });
 }
-    unawaited(HalaaModuleSyncCoordinator.instance.syncFromServer(serverBaseUrl: kHalaaCentralServerUrl, userId: _auth.auth.currentUser?.id));
+    unawaited(HalaaModuleSyncCoordinator.instance.syncFromServer(serverBaseUrl: kHalaaCentralServerUrl, userId: _auth.currentUserId));
     unawaited(HalaaAnimationEngine.instance.loadPreferences());
     unawaited(HalaaUiRegistry.instance.initialize(serverUrl: _cfg.serverEndpoint));
   }
@@ -231,7 +242,7 @@ _ready = true;
                   displayName: _memberUser!,
                   config: _cfg,
                   onLogout: () async {
-                    if (_auth.auth.currentSession != null) await _auth.auth.signOut(scope: SignOutScope.local);
+                    await _auth.signOut();
                     await _storage.setMemberUser(null);
                     if (!mounted) return;
                     setState(() => _memberUser = null);

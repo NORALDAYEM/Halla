@@ -52,8 +52,7 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
   }
   Future<Map<String, dynamic>> _updateSeat(int? index) async {
     if (index != null && (await _resolveToken()).isEmpty && !_boolConfig('allowGuestMic')) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('المشاركة بالمايك غير متاحة للضيوف في هذه الغرفة')));
-      return _lastSession ?? await _loadSession();
+      throw StateError('المشاركة بالمايك غير متاحة للضيوف في هذه الغرفة');
     }
     await _request('/api/seat', body: {'room': widget.roomId, 'action': index == null ? 'release' : 'take', 'index': index});
     return _loadSession();
@@ -167,7 +166,7 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
           child: Text(snapshot.error.toString(), textAlign: TextAlign.center))); }
         if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
         return Stack(children: [
-          HalaaRoomKit(session: snapshot.data!, renew: _loadSession, updateSeat: _updateSeat, sendGift: _sendGift, serverEndpoint: widget.serverEndpoint, accessToken: widget.accessToken, roomTitle: widget.title),
+          HalaaRoomKit(session: snapshot.data!, renew: _loadSession, updateSeat: _updateSeat, sendGift: _sendGift, serverEndpoint: widget.serverEndpoint, accessToken: widget.accessToken, roomTitle: widget.title, onSignIn: widget.onSignIn),
           const HalaaAnimationOverlay(),
         ]);
       }),

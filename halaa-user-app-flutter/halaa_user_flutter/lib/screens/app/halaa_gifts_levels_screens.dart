@@ -169,7 +169,7 @@ class _HalaaGiftsWalletScreenState extends State<HalaaGiftsWalletScreen> {
     try {
       final auth = SupabaseAuthService.instance;
       final token = await auth.accessToken();
-      final receipt = await _commerce.send(actorId: auth.auth.currentUser?.id ?? '',
+      final receipt = await _commerce.send(actorId: auth.currentUserId ?? '',
           token: token, recipientId: receiverId, giftId: gift.giftId);
       if (!mounted) return;
       _registry.applyGiftReceipt(receipt);

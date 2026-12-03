@@ -10,9 +10,27 @@ class SupabaseAuthService {
   static const String endpoint =String.fromEnvironment('SUPABASE_URL', defaultValue:  'https://uwjrboviicypyhregpoo.supabase.co');
   static const String publicKey = String.fromEnvironment('SUPABASE_ANON_KEY', defaultValue: 'sb_publishable_QbUKNVMYDRK63NjB26tCtw_jzOaEXdR');
   static final SupabaseAuthService instance = SupabaseAuthService();
+  static bool _initialized = false;
+
+  static bool get isInitialized => _initialized;
+
+  static void markInitialized() {
+    _initialized = true;
+    instance.ensureAuthSyncListener();
+  }
   
 
-  GoTrueClient get auth => Supabase.instance.client.auth;
+  GoTrueClient get auth {
+    if (!_initialized) throw StateError('خدمة تسجيل الدخول غير مهيأة حالياً');
+    return Supabase.instance.client.auth;
+  }
+  Session? get currentSession => isInitialized ? auth.currentSession : null;
+  User? get currentUser => isInitialized ? auth.currentUser : null;
+  String? get currentUserId => currentUser?.id;
+
+  Future<void> signOut() async {
+    if (currentSession != null) await auth.signOut(scope: SignOutScope.local);
+  }
     String get redirect {
       if (!kIsWeb) return 'com.halla.voiceclubs://auth/callback';
       var url = Uri.base.replace(query: '', fragment: '').toString().split('?').first.split('#').first;
@@ -21,7 +39,7 @@ class SupabaseAuthService {
     }
 
   String? get displayName {
-    final user = auth.currentSession?.user;
+    final user = currentSession?.user;
     if (user == null) return null;
     final meta = user.userMetadata ?? {};
   for (final v in [meta['nickname'], meta['full_name'], meta['name'], user.email?.split('@').first, user.email, user.phone, user.id]) { final s = v?.toString().trim(); if (s != null && s.isNotEmpty) return s; } return user.id.isNotEmpty ? user.id : 'Halla User';
@@ -38,11 +56,23 @@ class SupabaseAuthService {
 
   Future<String?> startOAuth(String provider) async {
     try {
-      final opened = await auth.signInWithOAuth(
-        provider == 'google' ? OAuthProvider.google : OAuthProvider.facebook,
-        redirectTo: redirect,
-        queryParams: provider == 'google' ? {'prompt':'select_account'} : null,
-      );
+      final oauthProvider = provider == 'google'
+          ? OAuthProvider.google
+          : OAuthProvider.facebook;
+      final queryParams = provider == 'google'
+          ? const {'prompt': 'select_account'}
+          : null;
+      final opened = auth.currentSession != null
+          ? await auth.linkIdentity(
+              oauthProvider,
+              redirectTo: redirect,
+              queryParams: queryParams,
+            )
+          : await auth.signInWithOAuth(
+              oauthProvider,
+              redirectTo: redirect,
+              queryParams: queryParams,
+            );
       return opened ? null : 'تعذّر فتح صفحة تسجيل الدخول.';
   } on AuthException catch (e) {
       final msg = e.message.trim();
@@ -60,7 +90,7 @@ class SupabaseAuthService {
   }
 
   void ensureAuthSyncListener() {
-    if (_authStateSub != null) return;
+    if (_authStateSub != null || !isInitialized) return;
     _authStateSub = auth.onAuthStateChange.listen((data) {
       if (data.session != null &&
           (data.event == AuthChangeEvent.signedIn ||

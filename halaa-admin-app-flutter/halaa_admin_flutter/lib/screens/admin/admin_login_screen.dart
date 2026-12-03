@@ -34,6 +34,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final _userCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   bool _obscure = true;
+  bool _isSubmitting = false;
   String? _error;
 
   final _totp = TextEditingController();
@@ -46,15 +47,49 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     super.dispose();
   }
 
-Future<void> _submit() async {
-final user = _userCtrl.text.trim();
-final pass = _passCtrl.text.trim();
-if (user.isEmpty || pass.isEmpty) {
-setState(() => _error = 'يرجى إدخال اسم المستخدم وكلمة المرور');
-return;
-}
-    try { await widget.api.login(username: user, password: pass, totpCode: _totp.text.trim()); if (!mounted) return; setState(() => _error = null); widget.onAuthenticated(user); } catch (e) { if (!mounted) return; setState(() => _error = e.toString().replaceFirst('Exception: ', '')); }
-}
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+    final user = _userCtrl.text.trim();
+    // Passwords are opaque secrets; trimming changes the credential.
+    final password = _passCtrl.text;
+    final code = _totp.text.trim();
+    if (user.isEmpty || password.isEmpty) {
+      setState(() => _error = 'يرجى إدخال اسم المستخدم وكلمة المرور');
+      return;
+    }
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+      setState(() => _error = 'أدخل رمز التحقق المكوّن من 6 أرقام.');
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+      _error = null;
+    });
+    try {
+      await widget.api.login(
+        username: user,
+        password: password,
+        totpCode: code,
+      );
+      if (!mounted) return;
+      widget.onAuthenticated(user);
+    } catch (error) {
+      if (!mounted) return;
+      final message = error.toString().replaceFirst('Exception: ', '');
+      final normalized = message.toUpperCase();
+      final userMessage = normalized.contains('ADMIN_AUTH_NOT_CONFIGURED')
+          ? 'حساب الإدارة غير مهيأ على الخادم. يلزم ضبط بيانات المالك ورمز المصادقة الثنائية.'
+          : normalized.contains('INVALID ADMINISTRATIVE CREDENTIALS')
+              ? 'تعذر التحقق من بيانات الإدارة. راجع اسم المستخدم وكلمة المرور ورمز المصادقة.'
+              : normalized.contains('VALID MFA TOTP CODE')
+                  ? 'أدخل رمز المصادقة الحالي المكوّن من 6 أرقام.'
+                  : message;
+      setState(() => _error = userMessage);
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
 
   Widget _cardCircleOption({
     required String label,
@@ -179,6 +214,8 @@ return;
                                     ),
                                     decoration: InputDecoration(
                                       filled: true,
+                                      hintText: 'اسم حساب المشرف المعتمد',
+                                      hintStyle: const TextStyle(color: Color(0xFFB7D1D5)),
                                       fillColor: const Color.fromRGBO(
                                           255, 255, 255, 0.14),
                                       contentPadding:
@@ -258,9 +295,24 @@ return;
                                       ),
                                     ),
                                   ),
+                                  TextField(
+                                    controller: _totp,
+                                    keyboardType: TextInputType.number,
+                                    maxLength: 6,
+                                    textInputAction: TextInputAction.done,
+                                    onSubmitted: (_) => _submit(),
+                                    style: const TextStyle(color: Colors.white),
+                                    decoration: const InputDecoration(
+                                      labelText: 'رمز التحقق (مطلوب)',
+                                      labelStyle: TextStyle(color: Color(0xFFD6F4F7)),
+                                      helperText: 'أدخل الرمز الحالي من تطبيق المصادقة',
+                                      helperStyle: TextStyle(color: Color(0xFFB7D1D5)),
+                                      counterText: '',
+                                    ),
+                                  ),
                                   const SizedBox(height: 14),
                                   InkWell(
-                                    onTap: _submit,
+                                    onTap: _isSubmitting ? null : _submit,
                                     borderRadius: BorderRadius.circular(999),
                                     child: Container(
                                       height: 44,
@@ -275,9 +327,9 @@ return;
                                         borderRadius:
                                             BorderRadius.circular(999),
                                       ),
-                                      child: const Text(
-                                        'دخول الإدارة',
-                                        style: TextStyle(
+                                      child: Text(
+                                        _isSubmitting ? 'جارٍ التحقق...' : 'دخول الإدارة',
+                                        style: const TextStyle(
                                           color: Colors.white,
                                           fontSize: 16,
                                           fontWeight: FontWeight.w800,
@@ -285,7 +337,6 @@ return;
                                       ),
                                     ),
                                   ),
-                                  TextField(controller: _totp, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'رمز التحقق عند تفعيله')),
                                   if (_error != null) ...[
                                     const SizedBox(height: 8),
                                     Text(

@@ -10,6 +10,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../models/halaa_models.dart';
 import '../../services/auth_i18n.dart';
 import '../../services/supabase_auth_service.dart';
+import '../../widgets/social_link_popup.dart';
 
 class AccountSecurityScreen extends StatefulWidget {
   final HalaaConfig? config;
@@ -71,7 +72,7 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
     if (widget.authToken != null && widget.authToken!.trim().isNotEmpty) {
       return widget.authToken!.trim();
     }
-    final serviceToken = widget.authService?.auth.currentSession?.accessToken;
+    final serviceToken = widget.authService?.currentSession?.accessToken;
     if (serviceToken != null && serviceToken.trim().isNotEmpty) {
       return serviceToken.trim();
     }
@@ -454,7 +455,12 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
                         color: turquoise,
                         onRefresh: _loadAccountSecurity,
                         child: ListView(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                          padding: EdgeInsets.fromLTRB(
+                            MediaQuery.sizeOf(context).width < 360 ? 12 : 16,
+                            12,
+                            MediaQuery.sizeOf(context).width < 360 ? 12 : 16,
+                            28,
+                          ),
                           children: [
                             _buildIdentityCard(turquoise),
                             const SizedBox(height: 14),
@@ -530,12 +536,13 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
     required Color turquoise,
     required Widget child,
   }) {
+    final compact = MediaQuery.sizeOf(context).width < 360;
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
         child: Container(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.all(compact ? 12 : 16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
             color: Colors.white.withValues(alpha: 0.07),
@@ -557,12 +564,16 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
         children: [
           Icon(icon, color: turquoise, size: 20),
           const SizedBox(width: 8),
-          Text(
-            title,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -650,6 +661,9 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
                 const SizedBox(height: 2),
                 Text(
                   value,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: true,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 14,
@@ -683,6 +697,23 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
           _providerTile('Google', Icons.g_mobiledata_rounded, googleLinked, turquoise),
           const Divider(color: Colors.white12),
           _providerTile('Facebook', Icons.facebook_rounded, facebookLinked, turquoise),
+          if (widget.authService != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  await showSocialLinkPopup(context);
+                  if (mounted) await _loadAccountSecurity();
+                },
+                icon: Icon(Icons.link_rounded, color: turquoise),
+                label: Text(
+                  widget.isArabic ? 'ربط Google أو Facebook بهذا الحساب' : 'Link Google or Facebook to this account',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -696,8 +727,15 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
   ) {
     return ListTile(
       contentPadding: EdgeInsets.zero,
+      minLeadingWidth: 24,
+      horizontalTitleGap: 8,
       leading: Icon(icon, color: linked ? turquoise : Colors.white54, size: 28),
-      title: Text(name, style: const TextStyle(color: Colors.white)),
+      title: Text(
+        name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: Colors.white),
+      ),
       subtitle: Text(
         linked
             ? (widget.isArabic ? 'مرتبط بالحساب' : 'Linked')
@@ -788,22 +826,20 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _sectionTitle(
-                widget.isArabic ? 'الجلسات النشطة' : 'Active Sessions',
-                Icons.devices_rounded,
-                turquoise,
+          _sectionTitle(
+            widget.isArabic ? 'الجلسات النشطة' : 'Active Sessions',
+            Icons.devices_rounded,
+            turquoise,
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              onPressed: _busyAction ? null : _revokeAllSessions,
+              child: Text(
+                widget.isArabic ? 'تسجيل الخروج من الكل' : 'Sign out all',
+                style: TextStyle(color: turquoise, fontSize: 12),
               ),
-              TextButton(
-                onPressed: _busyAction ? null : _revokeAllSessions,
-                child: Text(
-                  widget.isArabic ? 'تسجيل الخروج من الكل' : 'Sign out all',
-                  style: TextStyle(color: turquoise, fontSize: 12),
-                ),
-              ),
-            ],
+            ),
           ),
           if (sessions.isEmpty)
             Text(

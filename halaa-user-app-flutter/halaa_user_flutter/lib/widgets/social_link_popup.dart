@@ -1,15 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import '../services/supabase_auth_service.dart';
+import 'halaa_popups.dart';
 
-Future<void> showSocialLinkPopup(BuildContext context) {
-return showDialog<void>(
-context: context,
-barrierDismissible: true,
-builder: (ctx) => const Directionality(
-textDirection: TextDirection.rtl,
-child: _SocialLinkDialog(),
-),
-);
+Future<void> showSocialLinkPopup(BuildContext context) async {
+  await showHalaaGlassDialog<void>(
+    context: context,
+    title: 'ربط الحسابات الاجتماعية',
+    child: const _SocialLinkDialog(),
+  );
 }
 
 class _SocialLinkDialog extends StatefulWidget {
@@ -39,10 +37,8 @@ try {
 final started = await _auth.linkWithGoogle();
 if (!mounted) return;
 if (started == null) {
-await _auth.syncCurrentUserToServer();
-if (!mounted) return;
 setState(() {
-_statusMessage = 'تم فتح اختيار حساب Gmail وبدء المزامنة مع الخادم.';
+_statusMessage = 'تم فتح صفحة Google. أكمل التأكيد ثم ارجع إلى حساب هلا.';
 _isError = false;
 });
 } else {
@@ -74,10 +70,8 @@ try {
 final started = await _auth.linkWithFacebook();
 if (!mounted) return;
 if (started == null) {
-await _auth.syncCurrentUserToServer();
-if (!mounted) return;
 setState(() {
-_statusMessage = 'تم فتح صفحة Facebook وبدء المزامنة مع الخادم.';
+_statusMessage = 'تم فتح Facebook. أكمل التأكيد ثم ارجع إلى حساب هلا.';
 _isError = false;
 });
 } else {
@@ -134,27 +128,15 @@ setState(() => _syncing = false);
 
 @override
 Widget build(BuildContext context) {
-return AlertDialog(
-shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-title: const Row(
-children: [
-Icon(Icons.link, color: Colors.deepPurple),
-SizedBox(width: 8),
-Expanded(
-child: Text(
-'ربط الحسابات الاجتماعية',
-style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-),
-),
-],
-),
-content: Column(
+return Directionality(
+textDirection: TextDirection.rtl,
+child: Column(
 mainAxisSize: MainAxisSize.min,
 crossAxisAlignment: CrossAxisAlignment.stretch,
 children: [
 const Text(
-'اربط حسابك مباشرة مع Gmail أو Facebook وقم بمزامنة بياناتك وحفظها في خادم التطبيق.',
-style: TextStyle(fontSize: 13.5, color: Colors.black87),
+'سجّل الدخول بالبريد الإلكتروني أولاً ثم اربط Facebook لتستخدم طريقة واحدة للحساب نفسه. تتطلب إضافة الحساب الخارجي تأكيد الدخول الحالي لحماية حسابك.',
+style: TextStyle(fontSize: 13.5, color: Colors.white70, height: 1.5),
 ),
 const SizedBox(height: 16),
 ElevatedButton.icon(
@@ -219,26 +201,22 @@ const SizedBox(height: 12),
 Container(
 padding: const EdgeInsets.all(10),
 decoration: BoxDecoration(
-color: _isError ? Colors.red.shade50 : Colors.green.shade50,
+color: _isError
+    ? const Color.fromRGBO(255, 82, 82, 0.16)
+    : const Color.fromRGBO(70, 220, 160, 0.14),
 borderRadius: BorderRadius.circular(10),
 ),
 child: Text(
 _statusMessage!,
 style: TextStyle(
 fontSize: 12.5,
-color: _isError ? Colors.red.shade800 : Colors.green.shade800,
+color: _isError ? const Color(0xFFFF8A80) : const Color(0xFF8EF0C2),
 ),
 ),
 ),
 ],
 ],
 ),
-actions: [
-TextButton(
-onPressed: _busy ? null : () => Navigator.of(context).pop(),
-child: const Text('إغلاق'),
-),
-],
 );
 }
 }

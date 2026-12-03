@@ -108,6 +108,7 @@ export function validAd(a) {
 }
 const validRoom = room => typeof room === 'string' && (roomIds.has(room) || Boolean(read('room:'+room)));
 const centralAdmin = createCentralAdminSystem({
+  requireConfiguredMfa: true,
   ledgerStorage:{load:()=>read('finance:ledger'),save:value=>write('finance:ledger',value)},
   manageVoiceRoom(data) {
     if(!validRoom(data.room)) fail(404,'الغرفة غير موجودة');
@@ -159,9 +160,13 @@ createServer(async(req,res)=>{
       const data=await body(req);
       const room=data.room ?? (typeof data.roomID==='string' ? data.roomID.replace(/^halaa_/,'') : '');
       if(typeof room!=='string'||!room||(!roomIds.has(room)&&!read('room:'+room))) fail(404,'الغرفة غير موجودة');
-      const roomID='halaa_'+room, userID=user.id, role=user.isGuest&&read('role:'+room+':'+userID)!=='listener'?'speaker':roomRole(user,room);
+      const roomCfg=getRoomConfig(room);
+      const roomID='halaa_'+room, userID=user.id;
+      const role=user.isGuest
+        ? (roomCfg.allowGuestMic && read('role:'+room+':'+userID)!=='listener' ? 'speaker' : 'listener')
+        : roomRole(user,room);
       if(read('zego-ban:'+room+':'+userID)) fail(403,'تم منع الدخول لهذه الغرفة'); try { assertUserNotRestricted(db, userID); } catch (err) { fail(403, err?.message || 'User is restricted'); }
-const roomCfg=getRoomConfig(room); if(user.isGuest && roomCfg.allowGuestEntry===false) return json(res, 403, { error: 'دخول الزائر للغرفة متوقف حالياً من الإدارة', code: 'GUEST_ENTRY_DISABLED' });
+      if(user.isGuest && roomCfg.allowGuestEntry===false) return json(res, 403, { error: 'دخول الزائر للغرفة متوقف حالياً من الإدارة', code: 'GUEST_ENTRY_DISABLED' });
       const seats=read('seats:'+room)||{};
       for(const seat of Object.values(seats)) if(seat.userID===userID&&seat.expires>Date.now()) seat.expires=Date.now()+60000;
       write('seats:'+room,seats);
@@ -177,6 +182,7 @@ const roomCfg=getRoomConfig(room); if(user.isGuest && roomCfg.allowGuestEntry===
       if(!validRoom(data.room)) fail(404,'الغرفة غير موجودة');
       if(read('zego-ban:'+data.room+':'+user.id)) fail(403,'الدخول ممنوع');
       if(!['take','release'].includes(data.action)) fail(400,'عملية غير مدعومة');
+      if(data.action==='take' && user.isGuest && !getRoomConfig(data.room).allowGuestMic) fail(403,'المشاركة بالمايك للضيوف غير متاحة في هذه الغرفة');
     if(user.isGuest) write('member:'+user.id,{id:user.id});
       const seats=read('seats:'+data.room)||{};
       for(const [index,seat] of Object.entries(seats)) if(seat.expires<=Date.now()||seat.userID===user.id) delete seats[index];

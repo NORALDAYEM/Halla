@@ -6,27 +6,55 @@ function createError(message, statusCode) {
   return err;
 }
 
-/**
- * Pure node:crypto RFC 6238 TOTP generator/verifier (30s window, 6 digits).
- */
-export function generateTotpCode(secretHex, timestampMs = Date.now()) {
+function decodeTotpSecret(secret) {
+  const normalized = String(secret || '').replace(/\s+/g, '').replace(/=+$/g, '').toUpperCase();
+  // Generated bootstrap secrets are 20-byte hex. Accept standard Base32 secrets too.
+  if (/^(?:[0-9A-F]{32}|[0-9A-F]{40})$/.test(normalized)) {
+    return Buffer.from(normalized, 'hex');
+  }
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let buffer = 0;
+  let bits = 0;
+  const bytes = [];
+  for (const char of normalized) {
+    const value = alphabet.indexOf(char);
+    if (value < 0) return Buffer.alloc(0);
+    buffer = (buffer << 5) | value;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >> bits) & 0xff);
+      buffer &= (1 << bits) - 1;
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+/** Pure node:crypto RFC 6238 TOTP generator/verifier (30s window, 6 digits). */
+export function generateTotpCode(secret, timestampMs = Date.now()) {
+  const key = decodeTotpSecret(secret);
+  if (key.length === 0) throw new Error('Invalid TOTP secret');
   const step = Math.floor(timestampMs / 30000);
   const buf = Buffer.alloc(8);
   buf.writeBigUInt64BE(BigInt(step));
-  const hmac = crypto.createHmac('sha1', Buffer.from(secretHex, 'hex')).update(buf).digest();
+  const hmac = crypto.createHmac('sha1', key).update(buf).digest();
   const offset = hmac[hmac.length - 1] & 0x0f;
   const code = ((hmac.readUInt32BE(offset) & 0x7fffffff) % 1000000).toString().padStart(6, '0');
   return code;
 }
 
-export function verifyTotpCode(secretHex, inputCode, timestampMs = Date.now()) {
+export function verifyTotpCode(secret, inputCode, timestampMs = Date.now()) {
   const clean = String(inputCode || '').trim();
   if (!/^\d{6}$/.test(clean)) return false;
-  for (const drift of [-30000, 0, 30000]) {
-    const expected = generateTotpCode(secretHex, timestampMs + drift);
-    if (crypto.timingSafeEqual(Buffer.from(clean), Buffer.from(expected))) {
-      return true;
+  try {
+    for (const drift of [-30000, 0, 30000]) {
+      const expected = generateTotpCode(secret, timestampMs + drift);
+      if (crypto.timingSafeEqual(Buffer.from(clean), Buffer.from(expected))) {
+        return true;
+      }
     }
+  } catch {
+    return false;
   }
   return false;
 }

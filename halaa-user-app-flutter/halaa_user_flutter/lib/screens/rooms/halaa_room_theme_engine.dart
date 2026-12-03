@@ -346,8 +346,9 @@ class HalaaGlassSheetGuard {
         backgroundColor: Colors.transparent,
         barrierColor: Colors.black.withAlpha(110),
         builder: (ctx) {
-          final maxH = MediaQuery.of(ctx).size.height * (maxHeightFactor ?? 0.68);
+          final maxH = MediaQuery.of(ctx).size.height * (maxHeightFactor ?? 0.88);
           final radius = theme.borderRadius;
+          final sheetOpacity = theme.sheetOpacity.clamp(0.42, 0.80).toDouble();
           final inner = Container(
             constraints: BoxConstraints(maxHeight: maxH),
             decoration: BoxDecoration(
@@ -355,8 +356,8 @@ class HalaaGlassSheetGuard {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  theme.purpleDark.withAlpha((theme.sheetOpacity * 255).round()),
-                  theme.bgDark.withAlpha(((theme.sheetOpacity + 0.10).clamp(0.0, 0.96) * 255).round()),
+                  theme.purpleDark.withAlpha((sheetOpacity * 255).round()),
+                  theme.bgDark.withAlpha(((sheetOpacity + 0.08).clamp(0.0, 0.88) * 255).round()),
                 ],
               ),
               borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),

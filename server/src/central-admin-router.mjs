@@ -58,14 +58,18 @@ export function createCentralAdminSystem(options = {}) {
   // Bootstrap SUPER_OWNER from environment variables only (never hardcoded)
   const ownerUser = options.superOwnerUser || process.env.HALAA_SUPER_OWNER_USER;
   const ownerPass = options.superOwnerPass || process.env.HALAA_SUPER_OWNER_PASS;
+  const ownerMfaSecret = options.superOwnerMfaSecret || process.env.HALAA_SUPER_OWNER_MFA_SECRET;
+  const adminAuthConfigured = Boolean(
+    ownerUser && ownerPass && (!options.requireConfiguredMfa || ownerMfaSecret),
+  );
   let superOwner = null;
-  if (ownerUser && ownerPass) {
+  if (adminAuthConfigured) {
     superOwner = adminAuth.registerAdmin({
       id: 'super_owner_root',
       username: ownerUser,
       password: ownerPass,
       isSuperOwner: true,
-      mfaSecret: options.superOwnerMfaSecret || process.env.HALAA_SUPER_OWNER_MFA_SECRET || undefined,
+      mfaSecret: ownerMfaSecret || undefined,
     });
   }
 
@@ -186,6 +190,14 @@ export function createCentralAdminSystem(options = {}) {
 
       // -------------------- Admin Auth Endpoints --------------------
       if (method === 'POST' && pathname === '/api/v1/auth/admin/login') {
+        if (!adminAuthConfigured) {
+          sendJson(res, 503, {
+            ok: false,
+            code: 'ADMIN_AUTH_NOT_CONFIGURED',
+            error: 'ADMIN_AUTH_NOT_CONFIGURED: بيانات الدخول والتحقق الثنائي للإدارة غير مهيأة على الخادم',
+          });
+          return true;
+        }
         const body = await readJsonBody(req);
         const result = adminAuth.login({
           username: body.username,

@@ -18,102 +18,88 @@ Future<T?> showHalaaGlassDialog<T>({
   required String title,
   required Widget child,
   bool darkMode = false,
+  bool fullScreen = false,
 }) {
   final scheme = Theme.of(context).colorScheme;
- final glassStart = Color.lerp(scheme.surface, scheme.primary, 0.32)!.withValues(alpha: 0.36);
-  final glassMid = Color.lerp(scheme.surface, scheme.secondary, 0.24)!.withValues(alpha: 0.28);
-  final glassEnd = scheme.surface.withValues(alpha: 0.26);
+  final viewport = MediaQuery.sizeOf(context);
+  final useFullScreen = fullScreen || viewport.width < 480;
+  final surface = darkMode ? const Color(0xFF0B202B) : scheme.surface;
+  final glassStart = Color.lerp(surface, scheme.primary, 0.32)!.withValues(alpha: 0.34);
+  final glassMid = Color.lerp(surface, scheme.secondary, 0.24)!.withValues(alpha: 0.27);
+  final glassEnd = surface.withValues(alpha: 0.24);
   final barrierCol = Color.lerp(scheme.surface, scheme.primary, 0.18)!.withValues(alpha: 0.30);
   final borderCol = scheme.primary.withValues(alpha: 0.62);
 
   return showDialog<T>(
     context: context,
     barrierColor: barrierCol,
-    builder: (ctx) => Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 380, maxHeight: 620),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18,),
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [glassStart, glassMid, glassEnd]),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: borderCol, width: 1.2),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color.fromRGBO(0, 0, 0, 0.32),
-                    blurRadius: 24,
-                    offset: Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: Stack(
-                children: [
-                 _HalaaRightScrollBody(
-                   primary: scheme.primary,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(left: 40),
-                          child: Text(
-                            title,
-                            style: const TextStyle(
-                              fontSize: 18.5,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        child,
-                      ],
-                    ),
-                  ),
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    child: InkWell(
-                      onTap: () => Navigator.of(ctx).pop(),
-                      customBorder: const CircleBorder(),
-                      child: Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: const Color.fromRGBO(255, 255, 255, 0.18),
-                          border: Border.all(
-                            color: const Color.fromRGBO(255, 255, 255, 0.45),
-                          ),
-                        ),
-                        child: const Center(
-                          child: Text(
-                            '×',
-                            style: TextStyle(
-                              fontSize: 20,
-                              height: 1,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
+    builder: (ctx) {
+      final radius = useFullScreen ? 0.0 : 24.0;
+      final panel = ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            padding: EdgeInsets.fromLTRB(20, useFullScreen ? 24 : 18, 20, 18),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [glassStart, glassMid, glassEnd]),
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(color: borderCol, width: 1.2),
+              boxShadow: const [BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.32), blurRadius: 24, offset: Offset(0, 10))],
+            ),
+            child: Stack(
+              children: [
+                _HalaaRightScrollBody(
+                  primary: scheme.primary,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(left: 40),
+                        child: Text(title, style: const TextStyle(fontSize: 18.5, fontWeight: FontWeight.w800, color: Colors.white)),
                       ),
+                      const SizedBox(height: 14),
+                      child,
+                    ],
+                  ),
+                ),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  child: InkWell(
+                    onTap: () => Navigator.of(ctx).pop(),
+                    customBorder: const CircleBorder(),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: const Color.fromRGBO(255, 255, 255, 0.18), border: Border.all(color: const Color.fromRGBO(255, 255, 255, 0.45))),
+                      child: const Center(child: Text('×', style: TextStyle(fontSize: 20, height: 1, fontWeight: FontWeight.w700, color: Colors.white))),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
-      ),
-    ),
+      );
+
+      if (useFullScreen) {
+        return Dialog.fullscreen(
+          backgroundColor: Colors.transparent,
+          child: SafeArea(child: SizedBox.expand(child: panel)),
+        );
+      }
+      return Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380, maxHeight: 620),
+          child: panel,
+        ),
+      );
+    },
   );
 }
 
@@ -346,7 +332,7 @@ Future<void> showEmailAccessPopup({
                       }
                       await authService.auth.setSession(refresh);
                     }
-                    if (authService.auth.currentSession == null) throw StateError('تعذّر استعادة الجلسة');
+                    if (authService.currentSession == null) throw StateError('تعذّر استعادة الجلسة');
                     await authService.syncCurrentUserToServer();
                     if (ctx.mounted) Navigator.of(ctx).pop();
                     onLoggedIn?.call(authService.displayName ?? email);

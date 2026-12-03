@@ -13,6 +13,7 @@ import 'account_security_screen.dart';
 import 'halaa_moments_chat_screens.dart';
 import 'halaa_gifts_levels_screens.dart';
 
+enum _MemberUserOption { profile, accountSecurity, gifts, rewards, logout }
 
 /// Post-login member screen (`halla-web/member.html`) unified with the exact
 /// same `.welcome-gallery` rotating background and 4 real-photo game cards.
@@ -72,98 +73,39 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
                       ),
                       child: Row(
                         children: [
+                          _profileMenuButton(),
+                          const SizedBox(width: 8),
                           Image.asset(
                             'assets/images/halaa-clear.webp',
-                            width: 34,
-                            height: 34,
+                            width: 32,
+                            height: 32,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
                                   widget.displayName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontWeight: FontWeight.w800,
-                                    fontSize: 14.5,
+                                    fontSize: 14,
                                   ),
                                 ),
                                 const Text(
                                   'هلاا | الألعاب والغرف',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     color: Color(0xFF99F6E4),
-                                    fontSize: 11.5,
+                                    fontSize: 11,
                                   ),
                                 ),
                               ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'الجوائز',
-                                                  onPressed: () { Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HalaaLevelsBadgesScreen()));
-                            },
-                            icon: const Text('🏆', style: TextStyle(fontSize: 18)),
-                          ),
-                          IconButton(
-                            tooltip: 'الهدايا',
-                            onPressed: () {
-                                                   Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HalaaGiftsWalletScreen()));
-                            },
-                            icon: const Text('🎁', style: TextStyle(fontSize: 18)),
-                          ),
-                                                InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => AccountSecurityScreen(
-                                authService: widget.authService,
-                                displayName: widget.displayName,
-                              ),
-                            ),
-                          );
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color.fromRGBO(255, 255, 255, 0.12),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: const Color.fromRGBO(153, 246, 228, 0.45),
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.verified_user_rounded,
-                                size: 16,
-                                color: Color(0xFF99F6E4),
-                              ),
-                              SizedBox(width: 5),
-                              Text(
-                                'الحساب والأمان',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                          IconButton(
-                            tooltip: 'خروج',
-                            onPressed: widget.onLogout,
-                            icon: const Icon(
-                              Icons.logout_rounded,
-                              color: Color(0xFFFCA5A5),
                             ),
                           ),
                         ],
@@ -228,8 +170,8 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
     }
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HalaaLiveRoomScreen(
       roomId: id, title: title, serverEndpoint: widget.config.serverEndpoint,
-      accessToken: widget.authService.auth.currentSession == null ? null : widget.authService.accessToken,
-      onSignIn: widget.authService.auth.currentSession == null ? widget.onLogout : null,
+      accessToken: widget.authService.currentSession == null ? null : widget.authService.accessToken,
+      onSignIn: widget.authService.currentSession == null ? widget.onLogout : null,
     )));
   }
 
@@ -241,6 +183,240 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
   Widget _roomsTab() {
     if (!widget.voiceRoomsEnabled) return const Center(child: Text('الغرف متوقفة مؤقتاً للصيانة'));
     return HalaaRoomsShowcaseTab(serverEndpoint: widget.config.serverEndpoint, openRoom: _openRoom);
+  }
+
+  String? get _profileImageUrl {
+    final metadata = widget.authService.currentUser?.userMetadata;
+    for (final key in const ['avatar_url', 'picture', 'profile_image']) {
+      final value = metadata?[key]?.toString().trim();
+      final uri = value == null ? null : Uri.tryParse(value);
+      if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
+        return value;
+      }
+    }
+    return null;
+  }
+
+  Widget _profileMenuButton() {
+    final imageUrl = _profileImageUrl;
+    return Semantics(
+      button: true,
+      label: 'خيارات المستخدم',
+      child: InkWell(
+        onTap: _openUserOptions,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 48,
+          height: 48,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: const Color(0xFF99F6E4), width: 1.4),
+            color: const Color.fromRGBO(255, 255, 255, 0.12),
+          ),
+          child: ClipOval(
+            child: imageUrl == null
+                ? const Icon(Icons.person_rounded, color: Color(0xFF99F6E4))
+                : Image.network(
+                    imageUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const Icon(
+                      Icons.person_rounded,
+                      color: Color(0xFF99F6E4),
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openUserOptions() async {
+    final option = await showModalBottomSheet<_MemberUserOption>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        final screenHeight = MediaQuery.sizeOf(sheetContext).height;
+
+        Widget optionTile({
+          required IconData icon,
+          required String title,
+          required _MemberUserOption value,
+          Color color = const Color(0xFF99F6E4),
+        }) {
+          return ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+            leading: Icon(icon, color: color, size: 22),
+            title: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            trailing: const Icon(
+              Icons.chevron_left_rounded,
+              color: Colors.white38,
+            ),
+            onTap: () => Navigator.of(sheetContext).pop(value),
+          );
+        }
+
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 520,
+                  maxHeight: screenHeight * 0.78,
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xF20B202B),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: const Color(0x6699F6E4),
+                        ),
+                      ),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(height: 10),
+                            Container(
+                              width: 38,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: Colors.white38,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.person_rounded,
+                                    color: Color(0xFF99F6E4),
+                                    size: 26,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          widget.displayName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        const Text(
+                                          'خيارات حسابك',
+                                          style: TextStyle(
+                                            color: Colors.white60,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Divider(color: Colors.white12, height: 1),
+                            optionTile(
+                              icon: Icons.person_outline_rounded,
+                              title: 'الملف الشخصي',
+                              value: _MemberUserOption.profile,
+                            ),
+                            optionTile(
+                              icon: Icons.verified_user_outlined,
+                              title: 'الحساب والأمان',
+                              value: _MemberUserOption.accountSecurity,
+                            ),
+                            optionTile(
+                              icon: Icons.card_giftcard_rounded,
+                              title: 'الهدايا والمحفظة',
+                              value: _MemberUserOption.gifts,
+                            ),
+                            optionTile(
+                              icon: Icons.emoji_events_outlined,
+                              title: 'الجوائز والشارات',
+                              value: _MemberUserOption.rewards,
+                            ),
+                            const Divider(color: Colors.white12, height: 1),
+                            optionTile(
+                              icon: Icons.logout_rounded,
+                              title: 'تسجيل الخروج',
+                              value: _MemberUserOption.logout,
+                              color: const Color(0xFFFF9B9B),
+                            ),
+                            const SizedBox(height: 6),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    if (!mounted || option == null) return;
+    switch (option) {
+      case _MemberUserOption.profile:
+        setState(() => _navIndex = 4);
+        return;
+      case _MemberUserOption.accountSecurity:
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => AccountSecurityScreen(
+              authService: widget.authService,
+              displayName: widget.displayName,
+            ),
+          ),
+        );
+        return;
+      case _MemberUserOption.gifts:
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const HalaaGiftsWalletScreen(),
+          ),
+        );
+        return;
+      case _MemberUserOption.rewards:
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const HalaaLevelsBadgesScreen(),
+          ),
+        );
+        return;
+      case _MemberUserOption.logout:
+        widget.onLogout();
+        return;
+    }
   }
 
   Widget _momentsTab() {
