@@ -131,7 +131,7 @@ class _AppUpdateGateState extends State<AppUpdateGate>
                       ? 'تم تحديث إعدادات ومحتوى التطبيق تلقائياً'
                       : notices.join('\n'),
                 ),
-                duration: Duration(seconds: 3),
+                duration: const Duration(seconds: 3),
               ),
             );
           }
