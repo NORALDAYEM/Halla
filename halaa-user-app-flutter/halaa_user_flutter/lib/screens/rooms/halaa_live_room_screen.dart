@@ -55,7 +55,9 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
       throw StateError('المشاركة بالمايك غير متاحة للضيوف في هذه الغرفة');
     }
     await _request('/api/seat', body: {'room': widget.roomId, 'action': index == null ? 'release' : 'take', 'index': index});
-    return _loadSession();
+    // Seat changes do not require a new Zego token. A second request here can
+    // fail after the seat was already granted and incorrectly undo the mic UI.
+    return Map<String, dynamic>.from(_lastSession ?? const <String, dynamic>{});
   }
   Future<void> _pollGifts() async {
     if (_polling || _lastSession == null) return;

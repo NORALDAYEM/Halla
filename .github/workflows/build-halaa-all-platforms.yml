@@ -440,6 +440,13 @@ jobs:
                   if and_plat:
                       and_plat.update({"latest_build": rn, "latest_version": v})
                       upd(and_plat)
+                      if a == "user_app":
+                          base = f"https://github.com/{repo}/releases/download/latest/"
+                          and_plat.update({
+                              "download_url": base + "Halaa-Rooms-Android.apk",
+                              "fresh_install_url": base + "Halaa-App-Android.apk",
+                              "rooms_download_url": base + "Halaa-Rooms-Android.apk",
+                          })
           open("app_version.json", "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, indent=2) + "\n")
           '
 

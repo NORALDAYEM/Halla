@@ -22,6 +22,7 @@ class MemberHomeScreen extends StatefulWidget {
   final bool voiceRoomsEnabled;
   final String displayName;
   final HalaaConfig config;
+  final String roomsNotice;
   final VoidCallback onLogout;
 
   const MemberHomeScreen({
@@ -30,6 +31,7 @@ class MemberHomeScreen extends StatefulWidget {
     this.voiceRoomsEnabled = true,
     required this.displayName,
     required this.config,
+    this.roomsNotice = '',
     required this.onLogout,
   });
 
@@ -38,7 +40,7 @@ class MemberHomeScreen extends StatefulWidget {
 }
 
 class _MemberHomeScreenState extends State<MemberHomeScreen> {
-  int _navIndex = 1; // الألعاب default
+  int _navIndex = 0; // ابدأ بالغرف الصوتية
 
   @override
   Widget build(BuildContext context) {
@@ -181,8 +183,41 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
   );
 
   Widget _roomsTab() {
-    if (!widget.voiceRoomsEnabled) return const Center(child: Text('الغرف متوقفة مؤقتاً للصيانة'));
-    return HalaaRoomsShowcaseTab(serverEndpoint: widget.config.serverEndpoint, openRoom: _openRoom);
+    final rooms = widget.voiceRoomsEnabled
+        ? HalaaRoomsShowcaseTab(
+            serverEndpoint: widget.config.serverEndpoint,
+            openRoom: _openRoom,
+          )
+        : const Center(child: Text('الغرف متوقفة مؤقتاً للصيانة'));
+    final notice = widget.roomsNotice.trim();
+    if (notice.isEmpty) return rooms;
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color.fromRGBO(13, 36, 54, 0.78),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0x557DD3FC)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.campaign_rounded, color: Color(0xFF7DD3FC), size: 19),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  notice,
+                  style: const TextStyle(color: Colors.white, height: 1.35),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: rooms),
+      ],
+    );
   }
 
   String? get _profileImageUrl {
@@ -420,11 +455,17 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
   }
 
   Widget _momentsTab() {
-   return HalaaMomentsTab(displayName: widget.displayName);
+   return HalaaMomentsTab(
+     displayName: widget.displayName,
+     onSignIn: widget.authService.currentSession == null ? widget.onLogout : null,
+   );
   }
 
   Widget _chatTab() {
-   return HalaaDirectChatTab(displayName: widget.displayName);
+   return HalaaDirectChatTab(
+     displayName: widget.displayName,
+     onSignIn: widget.authService.currentSession == null ? widget.onLogout : null,
+   );
   }
 
   Widget _profileTab(HalaaThemePreset theme) {

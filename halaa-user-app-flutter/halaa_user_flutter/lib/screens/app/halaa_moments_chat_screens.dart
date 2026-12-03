@@ -43,10 +43,12 @@ class HalaaMomentsTab extends StatefulWidget {
     super.key,
     this.registry,
     this.displayName = 'عضو هلا',
+    this.onSignIn,
   });
 
   final HalaaUiRegistry? registry;
   final String displayName;
+  final VoidCallback? onSignIn;
 
   @override
   State<HalaaMomentsTab> createState() => _HalaaMomentsTabState();
@@ -60,6 +62,18 @@ class _HalaaMomentsTabState extends State<HalaaMomentsTab> {
   List<Map<String, dynamic>> _moments = <Map<String, dynamic>>[];
 
   HalaaUiRegistry get _registry => widget.registry ?? HalaaUiRegistry.instance;
+  bool get _isSignedIn => (_registry.currentAccessToken ?? '').trim().isNotEmpty;
+
+  void _promptSignIn() {
+    final signIn = widget.onSignIn;
+    if (signIn != null) {
+      signIn();
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('سجّل الدخول للمتابعة')),
+    );
+  }
 
   Map<String, String> _headers() {
     final token = _registry.currentAccessToken;
@@ -104,7 +118,11 @@ class _HalaaMomentsTabState extends State<HalaaMomentsTab> {
         setState(() {
           _moments = list
               .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
+              .map((e) {
+                final moment = Map<String, dynamic>.from(e);
+                moment['liked'] = moment['liked'] == true;
+                return moment;
+              })
               .toList();
           _loading = false;
         });
@@ -159,6 +177,10 @@ class _HalaaMomentsTabState extends State<HalaaMomentsTab> {
   }
 
   Future<void> _toggleLike(Map<String, dynamic> moment) async {
+    if (!_isSignedIn) {
+      _promptSignIn();
+      return;
+    }
     final id = (moment['id'] ?? moment['_id'] ?? '').toString();
     if (id.isEmpty) return;
 
@@ -172,21 +194,28 @@ class _HalaaMomentsTabState extends State<HalaaMomentsTab> {
 
     try {
       final uri = Uri.parse('${_registry.serverUrl}/api/v1/social/moments/$id/like');
-      await http
+      final response = await http
           .post(uri, headers: _headers())
           .timeout(const Duration(seconds: 10));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('تعذر تحديث الإعجاب (${response.statusCode})');
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
         moment['liked'] = liked;
         moment['likesCount'] = currentLikes;
       });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر حفظ الإعجاب. حاول مرة أخرى.')),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final canCreate = _registry.canShowButton('create_moment');
+    final canLike = _registry.canShowButton('like_moment');
 
     return RefreshIndicator(
       color: const Color(0xFF14B8A6),
@@ -196,47 +225,67 @@ class _HalaaMomentsTabState extends State<HalaaMomentsTab> {
         children: <Widget>[
           if (canCreate)
             _HalaaGlassCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  TextField(
-                    controller: _composerCtrl,
-                    maxLines: 3,
-                    minLines: 1,
-                    style: const TextStyle(color: Colors.white),
-                    decoration: InputDecoration(
-                      hintText: 'شارك لحظتك مع مجتمع هلا...',
-                      hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
-                      border: InputBorder.none,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: ElevatedButton.icon(
-                      onPressed: _posting ? null : _publishMoment,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF14B8A6),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+              child: !_isSignedIn
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        const Text(
+                          'تصفّح اللحظات متاح للجميع. سجّل الدخول لتشارك لحظتك.',
+                          style: TextStyle(color: Colors.white70, height: 1.4),
                         ),
-                      ),
-                      icon: _posting
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: TextButton.icon(
+                            onPressed: _promptSignIn,
+                            icon: const Icon(Icons.login_rounded),
+                            label: const Text('تسجيل الدخول'),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        TextField(
+                          controller: _composerCtrl,
+                          maxLines: 3,
+                          minLines: 1,
+                          style: const TextStyle(color: Colors.white),
+                          decoration: InputDecoration(
+                            hintText: 'شارك لحظتك مع مجتمع هلا...',
+                            hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
+                            border: InputBorder.none,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: ElevatedButton.icon(
+                            onPressed: _posting ? null : _publishMoment,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF14B8A6),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
                               ),
-                            )
-                          : const Icon(Icons.send_rounded, size: 16),
-                      label: const Text('نشر'),
+                            ),
+                            icon: _posting
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.send_rounded, size: 16),
+                            label: const Text('نشر'),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-              ),
             ),
           const SizedBox(height: 12),
           if (_loading)
@@ -344,7 +393,7 @@ class _HalaaMomentsTabState extends State<HalaaMomentsTab> {
                       Row(
                         children: <Widget>[
                           InkWell(
-                            onTap: () => _toggleLike(m),
+                            onTap: canLike ? () => _toggleLike(m) : null,
                             borderRadius: BorderRadius.circular(12),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -382,10 +431,12 @@ class HalaaDirectChatTab extends StatefulWidget {
     super.key,
     this.registry,
     this.displayName = 'عضو هلا',
+    this.onSignIn,
   });
 
   final HalaaUiRegistry? registry;
   final String displayName;
+  final VoidCallback? onSignIn;
 
   @override
   State<HalaaDirectChatTab> createState() => _HalaaDirectChatTabState();
@@ -403,6 +454,18 @@ class _HalaaDirectChatTabState extends State<HalaaDirectChatTab> {
   List<Map<String, dynamic>> _messages = <Map<String, dynamic>>[];
 
   HalaaUiRegistry get _registry => widget.registry ?? HalaaUiRegistry.instance;
+  bool get _isSignedIn => (_registry.currentAccessToken ?? '').trim().isNotEmpty;
+
+  void _promptSignIn() {
+    final signIn = widget.onSignIn;
+    if (signIn != null) {
+      signIn();
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('سجّل الدخول لإرسال الرسائل')),
+    );
+  }
 
   Map<String, String> _headers() {
     final token = _registry.currentAccessToken;
@@ -507,6 +570,10 @@ class _HalaaDirectChatTabState extends State<HalaaDirectChatTab> {
   }
 
   Future<void> _sendMessage() async {
+    if (!_isSignedIn) {
+      _promptSignIn();
+      return;
+    }
     final chat = _activeChat;
     final text = _messageCtrl.text.trim();
     if (chat == null || text.isEmpty || _sending) return;
@@ -549,6 +616,7 @@ class _HalaaDirectChatTabState extends State<HalaaDirectChatTab> {
     if (_activeChat != null) {
       final title = (_activeChat!['peerName'] ?? _activeChat!['title'] ?? 'محادثة').toString();
       final canSend = _registry.canShowButton('send_chat');
+      final viewerId = _registry.currentUserId;
 
       return Column(
         children: <Widget>[
@@ -597,7 +665,8 @@ class _HalaaDirectChatTabState extends State<HalaaDirectChatTab> {
                         itemCount: _messages.length,
                         itemBuilder: (context, index) {
                           final msg = _messages[index];
-                          final isMine = msg['isMine'] == true ||
+                          final isMine = (viewerId != null && msg['senderId'] == viewerId) ||
+                              msg['isMine'] == true ||
                               msg['senderName'] == widget.displayName;
                           final text = (msg['text'] ?? msg['content'] ?? '').toString();
                           return Align(
@@ -625,38 +694,57 @@ class _HalaaDirectChatTabState extends State<HalaaDirectChatTab> {
           if (canSend)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 86),
-              child: _HalaaGlassCard(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: TextField(
-                        controller: _messageCtrl,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: InputDecoration(
-                          hintText: 'اكتب رسالتك...',
-                          hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
-                          border: InputBorder.none,
-                        ),
-                        onSubmitted: (_) => _sendMessage(),
+              child: !_isSignedIn
+                  ? _HalaaGlassCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(
+                        children: <Widget>[
+                          const Expanded(
+                            child: Text(
+                              'سجّل الدخول لإرسال رسالة',
+                              style: TextStyle(color: Colors.white70),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: _promptSignIn,
+                            icon: const Icon(Icons.login_rounded),
+                            label: const Text('دخول'),
+                          ),
+                        ],
+                      ),
+                    )
+                  : _HalaaGlassCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextField(
+                              controller: _messageCtrl,
+                              style: const TextStyle(color: Colors.white),
+                              decoration: InputDecoration(
+                                hintText: 'اكتب رسالتك...',
+                                hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
+                                border: InputBorder.none,
+                              ),
+                              onSubmitted: (_) => _sendMessage(),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: _sending ? null : _sendMessage,
+                            icon: _sending
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Color(0xFF14B8A6),
+                                    ),
+                                  )
+                                : const Icon(Icons.send_rounded, color: Color(0xFF14B8A6)),
+                          ),
+                        ],
                       ),
                     ),
-                    IconButton(
-                      onPressed: _sending ? null : _sendMessage,
-                      icon: _sending
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Color(0xFF14B8A6),
-                              ),
-                            )
-                          : const Icon(Icons.send_rounded, color: Color(0xFF14B8A6)),
-                    ),
-                  ],
-                ),
-              ),
             ),
         ],
       );

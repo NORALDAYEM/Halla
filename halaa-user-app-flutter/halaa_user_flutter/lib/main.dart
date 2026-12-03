@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
@@ -54,6 +56,8 @@ class _HalaaUserAppState extends State<HalaaUserApp> {
   final _auth = SupabaseAuthService();
   HalaaConfig _cfg = HalaaConfig.defaults();
   String? _memberUser;
+  String _roomsNotice = '';
+  Map<String, dynamic>? _pendingLiveConfig;
   bool _ready = false;
   bool _recovering = false;
   StreamSubscription<AuthState>? _accountEvents;
@@ -148,7 +152,15 @@ _ready = true;
   
   Future<void> _bootstrap() async {
 try {
-    final c = await _storage.loadConfig();
+    final storedConfig = await _storage.loadConfig();
+    final liveConfig = await _loadCachedLiveConfig();
+    final liveEndpoint = _validatedLiveServerEndpoint(liveConfig?['server_endpoint']);
+    final c = liveEndpoint == null
+        ? storedConfig
+        : storedConfig.copyWith(serverEndpoint: liveEndpoint);
+    if (c.serverEndpoint != storedConfig.serverEndpoint) {
+      await _storage.saveConfig(c);
+    }
     final saved = await _storage.getMemberUser();
     String? guest;
     if (saved == 'وضع الضيف' || saved == 'دخول زائر') {
@@ -168,6 +180,7 @@ await _storage.setMemberUser(null);
     if (!mounted) return;
     setState(() {
       _cfg = c;
+      _roomsNotice = _roomsNoticeFrom(liveConfig);
       _memberUser = resolvedMember;
       _ready = true;
     });
@@ -179,6 +192,11 @@ _memberUser = session != null ? (_auth.displayName ?? session.user.email ?? 'Mem
 _ready = true;
 });
 }
+    final pendingConfig = _pendingLiveConfig;
+    if (pendingConfig != null && mounted) {
+      _pendingLiveConfig = null;
+      unawaited(_applyLiveConfig(pendingConfig));
+    }
     unawaited(HalaaModuleSyncCoordinator.instance.syncFromServer(serverBaseUrl: kHalaaCentralServerUrl, userId: _auth.currentUserId));
     unawaited(HalaaAnimationEngine.instance.loadPreferences());
     unawaited(HalaaUiRegistry.instance.initialize(serverUrl: _cfg.serverEndpoint));
@@ -188,6 +206,63 @@ _ready = true;
     await _storage.saveConfig(next);
     if (!mounted) return;
     setState(() => _cfg = next);
+  }
+
+  Future<Map<String, dynamic>?> _loadCachedLiveConfig() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('halaa_live_config_user_app');
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String? _validatedLiveServerEndpoint(Object? raw) {
+    if (raw is! String || raw.trim().isEmpty) return null;
+    final candidate = Uri.tryParse(raw.trim());
+    final expected = Uri.tryParse(kHalaaCentralServerUrl);
+    if (candidate == null ||
+        expected == null ||
+        candidate.scheme != 'https' ||
+        candidate.host.toLowerCase() != expected.host.toLowerCase() ||
+        candidate.userInfo.isNotEmpty ||
+        candidate.query.isNotEmpty ||
+        candidate.fragment.isNotEmpty ||
+        (candidate.path.isNotEmpty && candidate.path != '/')) {
+      return null;
+    }
+    return raw.trim().replaceAll(RegExp(r'/+$'), '');
+  }
+
+  String _roomsNoticeFrom(Map<String, dynamic>? liveConfig) {
+    if (liveConfig == null) return '';
+    final roomNotice = '${liveConfig['rooms_notice'] ?? ''}'.trim();
+    if (roomNotice.isNotEmpty) return roomNotice;
+    return '${liveConfig['announcement'] ?? ''}'.trim();
+  }
+
+  Future<void> _applyLiveConfig(Map<String, dynamic> liveConfig) async {
+    if (!_ready) {
+      _pendingLiveConfig = Map<String, dynamic>.from(liveConfig);
+      return;
+    }
+
+    final endpoint = _validatedLiveServerEndpoint(liveConfig['server_endpoint']);
+    final endpointChanged = endpoint != null && endpoint != _cfg.serverEndpoint;
+    if (endpointChanged) {
+      await _updateConfig(_cfg.copyWith(serverEndpoint: endpoint));
+      unawaited(
+        HalaaUiRegistry.instance.initialize(
+          serverUrl: endpoint,
+          accessToken: _auth.currentSession?.accessToken,
+        ),
+      );
+    }
+
+    if (mounted) setState(() => _roomsNotice = _roomsNoticeFrom(liveConfig));
   }
 
   @override
@@ -219,6 +294,7 @@ _ready = true;
         appKey: 'user_app',
         currentVersion: '3.2.1',
         currentBuild: const int.fromEnvironment('HALAA_BUILD_NUMBER', defaultValue: 188),
+        onLiveConfigChanged: _applyLiveConfig,
         child: !_ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _recovering ? _PasswordRecovery(auth: _auth, onDone: () => setState(() => _recovering = false))
@@ -241,6 +317,7 @@ _ready = true;
                   authService: _auth,
                   displayName: _memberUser!,
                   config: _cfg,
+                  roomsNotice: _roomsNotice,
                   onLogout: () async {
                     await _auth.signOut();
                     await _storage.setMemberUser(null);

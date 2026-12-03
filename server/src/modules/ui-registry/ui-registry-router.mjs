@@ -6,6 +6,22 @@ function makeId(prefix) {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function verifiedDisplayName(user) {
+  const metadata = user?.user_metadata || user?.userMetadata || {};
+  const candidates = [
+    metadata.nickname,
+    metadata.full_name,
+    metadata.name,
+    metadata.display_name,
+    user?.email?.split('@')[0],
+  ];
+  for (const candidate of candidates) {
+    const name = String(candidate || '').trim();
+    if (name) return name.slice(0, 60);
+  }
+  return 'عضو هلا';
+}
+
 export function createUiRegistryRouter({
   sendJson,
   readJsonBody,
@@ -225,7 +241,23 @@ export function createUiRegistryRouter({
 
     if (method === 'GET' && pathname === '/api/v1/social/moments') {
       if (!requireFeature(res, 'moments')) return true;
-      sendJson(res, 200, { ok: true, moments });
+      let viewerId = '';
+      if (typeof identity === 'function' && String(req.headers.authorization || '').startsWith('Bearer ')) {
+        try {
+          const viewer = await identity(req);
+          viewerId = String(viewer?.id || viewer?.userId || '');
+        } catch {
+          // The moments feed stays public when an optional session has expired.
+        }
+      }
+      const publicMoments = moments.map((moment) => {
+        const { likedBy = [], ...publicMoment } = moment;
+        return {
+          ...publicMoment,
+          liked: Boolean(viewerId && Array.isArray(likedBy) && likedBy.includes(viewerId)),
+        };
+      });
+      sendJson(res, 200, { ok: true, moments: publicMoments });
       return true;
     }
 
@@ -241,10 +273,11 @@ export function createUiRegistryRouter({
         sendJson(res, 400, { ok: false, error: 'Moment content is required' });
         return true;
       }
+      const user = await identity(req);
       const moment = {
         id: makeId('mom'),
-        authorId: (await identity(req)).id,
-        authorName: body.authorName || 'مستخدم',
+        authorId: user.id,
+        authorName: verifiedDisplayName(user),
         content,
         mediaUrl: body.mediaUrl || null,
         likesCount: 0,
@@ -270,23 +303,26 @@ export function createUiRegistryRouter({
         sendJson(res, 404, { ok: false, error: 'Moment not found' });
         return true;
       }
-      const body = await readJsonBody(req);
       const userId = (await identity(req)).id;
       const idx = moment.likedBy.indexOf(userId);
+      let liked;
       if (idx === -1) {
         moment.likedBy.push(userId);
         moment.likesCount += 1;
+        liked = true;
       } else {
         moment.likedBy.splice(idx, 1);
         moment.likesCount = Math.max(0, moment.likesCount - 1);
+        liked = false;
       }
-      sendJson(res, 200, { ok: true, moment });
+      const { likedBy = [], ...publicMoment } = moment;
+      sendJson(res, 200, { ok: true, moment: { ...publicMoment, liked } });
       return true;
     }
 
     if (method === 'GET' && pathname === '/api/v1/social/chats') {
       if (!requireFeature(res, 'live_chat')) return true;
-      sendJson(res, 200, { ok: true, chats });
+      sendJson(res, 200, { ok: true, chats: chats.filter((chat) => chat.type !== 'vip') });
       return true;
     }
 
@@ -294,6 +330,15 @@ export function createUiRegistryRouter({
     if (chatMsgMatch) {
       if (!requireFeature(res, 'live_chat')) return true;
       const chatId = decodeURIComponent(chatMsgMatch[1]);
+      const chat = chats.find((item) => item.id === chatId);
+      if (!chat) {
+        sendJson(res, 404, { ok: false, error: 'Chat not found' });
+        return true;
+      }
+      if (chat.type === 'vip') {
+        sendJson(res, 403, { ok: false, error: 'لا يمكن فتح دردشة كبار الشخصيات قبل تفعيل التحقق من العضوية' });
+        return true;
+      }
       if (!chatMessages.has(chatId)) {
         chatMessages.set(chatId, []);
       }
@@ -312,11 +357,12 @@ export function createUiRegistryRouter({
           sendJson(res, 400, { ok: false, error: 'Message text is required' });
           return true;
         }
+        const user = await identity(req);
         const message = {
           id: makeId('msg'),
           chatId,
-          senderId: (await identity(req)).id,
-          senderName: body.senderName || 'مستخدم',
+          senderId: user.id,
+          senderName: verifiedDisplayName(user),
           text,
           createdAt: nowIso(),
         };

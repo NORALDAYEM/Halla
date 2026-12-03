@@ -13,6 +13,7 @@ class AppUpdateGate extends StatefulWidget {
   final String currentVersion;
   final int currentBuild;
   final Widget child;
+  final Future<void> Function(Map<String, dynamic>)? onLiveConfigChanged;
 
   const AppUpdateGate({
     super.key,
@@ -20,6 +21,7 @@ class AppUpdateGate extends StatefulWidget {
     required this.currentVersion,
     required this.currentBuild,
     required this.child,
+    this.onLiveConfigChanged,
   });
 
   @override
@@ -96,14 +98,39 @@ class _AppUpdateGateState extends State<AppUpdateGate>
         final verKey = 'halaa_remote_cfg_ver_${widget.appKey}';
         final lastVer = prefs.getInt(verKey) ?? 0;
         if (remoteCfgVer > lastVer) {
-          if (liveConfig != null) {
-            await prefs.setString('halaa_live_config_${widget.appKey}', jsonEncode(liveConfig));
+          Map<String, dynamic>? config;
+          if (liveConfig is Map) {
+            final parsedConfig = Map<String, dynamic>.from(liveConfig);
+            config = parsedConfig;
+            await prefs.setString(
+              'halaa_live_config_${widget.appKey}',
+              jsonEncode(parsedConfig),
+            );
+            try {
+              await widget.onLiveConfigChanged?.call(parsedConfig);
+            } catch (_) {
+              // Leave the version unchanged so the next poll can retry.
+              return;
+            }
           }
           await prefs.setInt(verKey, remoteCfgVer);
           if (mounted) {
+            final notices = [
+              config?['announcement'],
+              config?['rooms_notice'],
+            ]
+                .whereType<String>()
+                .map((value) => value.trim())
+                .where((value) => value.isNotEmpty)
+                .toSet()
+                .toList();
             ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-              const SnackBar(
-                content: Text('تم تحديث إعدادات ومحتوى التطبيق تلقائياً'),
+              SnackBar(
+                content: Text(
+                  notices.isEmpty
+                      ? 'تم تحديث إعدادات ومحتوى التطبيق تلقائياً'
+                      : notices.join('\n'),
+                ),
                 duration: Duration(seconds: 3),
               ),
             );

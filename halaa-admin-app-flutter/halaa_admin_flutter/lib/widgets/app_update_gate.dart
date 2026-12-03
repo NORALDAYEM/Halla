@@ -99,9 +99,21 @@ await prefs.setString('halaa_live_config_${widget.appKey}', jsonEncode(liveConfi
 }
 await prefs.setInt(verKey, remoteCfgVer);
   if (mounted) {
+          final notices = liveConfig is Map
+              ? [liveConfig['announcement'], liveConfig['rooms_notice']]
+                  .whereType<String>()
+                  .map((value) => value.trim())
+                  .where((value) => value.isNotEmpty)
+                  .toSet()
+                  .toList()
+              : const <String>[];
 ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-const SnackBar(
-content: Text('تم تحديث إعدادات ومحتوى التطبيق تلقائياً'),
+            SnackBar(
+              content: Text(
+                notices.isEmpty
+                    ? 'تم تحديث إعدادات ومحتوى التطبيق تلقائياً'
+                    : notices.join('\n'),
+              ),
 duration: Duration(seconds: 3),
 ),
 );

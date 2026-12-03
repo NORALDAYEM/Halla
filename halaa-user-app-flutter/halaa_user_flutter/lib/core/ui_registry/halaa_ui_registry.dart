@@ -97,6 +97,14 @@ class HalaaUiRegistry extends ChangeNotifier {
     }
   }
 
+  String? get currentUserId {
+    try {
+      return Supabase.instance.client.auth.currentUser?.id;
+    } catch (_) {
+      return null;
+    }
+  }
+
   void configure({String? serverUrl, String? accessToken}) {
     final normalized = (serverUrl != null && serverUrl.trim().isNotEmpty)
         ? serverUrl.trim().replaceAll(RegExp(r'/+$'), '')
@@ -177,9 +185,13 @@ class HalaaUiRegistry extends ChangeNotifier {
   }
 
   void _applyManifest(Map<String, dynamic> raw) {
-    final data = (raw['data'] is Map<String, dynamic>)
-        ? raw['data'] as Map<String, dynamic>
-        : raw;
+    final nestedManifest = raw['manifest'];
+    final nestedData = raw['data'];
+    final data = nestedManifest is Map<String, dynamic>
+        ? nestedManifest
+        : nestedData is Map<String, dynamic>
+            ? nestedData
+            : raw;
 
     final rawFeatures = data['features'] ?? data['modules'] ?? data['flags'];
     if (rawFeatures is Map) {
@@ -193,7 +205,7 @@ class HalaaUiRegistry extends ChangeNotifier {
       });
     }
 
-    final rawButtons = data['buttons'] ?? data['permissions'];
+    final rawButtons = data['buttons'];
     if (rawButtons is Map) {
       rawButtons.forEach((dynamic k, dynamic v) {
         final key = k.toString();
@@ -203,8 +215,31 @@ class HalaaUiRegistry extends ChangeNotifier {
       });
     }
 
-    final rawNotice =
-        data['system_message'] ?? data['systemMessage'] ?? data['announcement'];
+    final rawPermissions = data['permissions'];
+    if (rawPermissions is Map) {
+      const permissionButtons = <String, String>{
+        'canPostMoment': 'create_moment',
+        'canLikeMoment': 'like_moment',
+        'canSendChatMessage': 'send_chat',
+        'canSendGift': 'gifts_button',
+        'canTransferWallet': 'transfer_gold',
+      };
+      for (final entry in permissionButtons.entries) {
+        final value = rawPermissions[entry.key];
+        if (value is bool) _buttonPermissions[entry.value] = value;
+      }
+      rawPermissions.forEach((dynamic k, dynamic v) {
+        final key = k.toString();
+        if (_buttonPermissions.containsKey(key) && v is bool) {
+          _buttonPermissions[key] = v;
+        }
+      });
+    }
+
+    final rawNotice = data['system_message'] ??
+        data['systemMessage'] ??
+        data['announcement'] ??
+        data['systemMessages'];
     if (rawNotice is Map) {
       _systemMessage =
           (rawNotice['message'] ?? rawNotice['text'] ?? '').toString();
@@ -215,6 +250,19 @@ class HalaaUiRegistry extends ChangeNotifier {
     } else if (rawNotice is String && rawNotice.trim().isNotEmpty) {
       _systemMessage = rawNotice.trim();
       _systemMessageEnabled = true;
+    } else if (rawNotice is List) {
+      final active = rawNotice
+          .whereType<Map>()
+          .where((notice) => notice['active'] != false)
+          .toList();
+      _systemMessage = active
+          .map((notice) => (notice['text'] ?? notice['message'] ?? '').toString().trim())
+          .where((message) => message.isNotEmpty)
+          .join('\n');
+      _systemMessageEnabled = _systemMessage.isNotEmpty;
+      _systemMessageLevel = active.isEmpty
+          ? 'info'
+          : (active.first['level'] ?? active.first['type'] ?? 'info').toString();
     }
   }
 

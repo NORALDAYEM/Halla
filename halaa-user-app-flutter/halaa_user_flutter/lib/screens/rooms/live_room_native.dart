@@ -223,8 +223,12 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   }
 
   Future<void> _leave() async {
-    await widget.updateSeat(null);
+    _releaseSeatWithoutBlocking();
     if (mounted) Navigator.of(context).maybePop();
+  }
+
+  void _releaseSeatWithoutBlocking() {
+    unawaited(widget.updateSeat(null).catchError((_) => <String, dynamic>{}));
   }
 
   Future<void> _syncSeatChange(int? index) async {
@@ -402,7 +406,10 @@ config.seat.backgroundBuilder = (ctx, size, user, extraInfo) => const SizedBox.s
       body: ZegoUIKitPrebuiltLiveAudioRoom(
         appID: appID, userID: _userId, userName: _userName, roomID: _roomId, token: token, config: config,
         events: ZegoUIKitPrebuiltLiveAudioRoomEvents(
-          onLeaveConfirmation: (_, __) async { await widget.updateSeat(null); return true; },
+          onLeaveConfirmation: (_, __) async {
+            _releaseSeatWithoutBlocking();
+            return true;
+          },
           seat: ZegoLiveAudioRoomSeatEvents(
             onChanged: (taken, _) {
               int? mine;
