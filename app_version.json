@@ -1,7 +1,7 @@
 {
   "user_app": {
     "latest_version": "3.2.1",
-    "latest_build": 183,
+    "latest_build": 202,
     "min_required_build": 183,
     "force_update": false,
     "update_type": "minor",
@@ -16,14 +16,14 @@
     "download_url": "https://noraldayem.github.io/Halla/mobile-update.html?app=user_app",
     "platforms": {
       "android": {
-        "latest_build": 183,
+        "latest_build": 202,
         "latest_version": "3.2.1",
         "min_required_build": 183,
         "force_update": false,
         "update_type": "minor",
         "title": "تحديث هلا للغرف الصوتية",
         "message": "تحديث جديد: الغرف الصوتية بالعربية، التحكم الكامل بالمايكات والمستويات من لوحة الإدارة، قاعدة بيانات المستخدمين المترابطة، وربط Gmail وFacebook",
-        "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.2.1-183/Halaa-Rooms-Android.apk",
+        "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/latest/Halaa-Rooms-Android.apk",
         "fresh_install_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.2.1-183/Halaa-App-Android.apk",
         "rooms_download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.2.1-183/Halaa-Rooms-Android.apk"
       }
@@ -35,7 +35,7 @@
   },
   "admin_app": {
     "latest_version": "3.2.1",
-    "latest_build": 183,
+    "latest_build": 202,
     "min_required_build": 183,
     "force_update": false,
     "update_type": "minor",
@@ -47,7 +47,7 @@
     },
     "title": "تحديث جديد متوفر للوحة إدارة هلا",
     "message": "تحديث جديد للوحة الإدارة: تحسينات في التحكم الكامل بالمايكات والغرف الصوتية وقاعدة بيانات المستخدمين.",
-    "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/android-3.2.1-183/Halaa-Admin-Android.apk",
+    "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/latest/Halaa-Admin-Android.apk",
     "review_candidate": {
       "version": "3.2.1",
       "build": 188
