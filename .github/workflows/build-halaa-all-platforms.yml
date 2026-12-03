@@ -352,8 +352,9 @@ jobs:
             adb shell am force-stop "$pkg"
           }
 
-          verify_upgrade "Halaa-App-Android.apk" "com.halla.halaa_user_app"
+          # The legacy Rooms APK still uses the User app package ID; test that migration before upgrading User.
           verify_upgrade "Halaa-Rooms-Android.apk" "com.halla.halaa_user_app.rooms"
+          verify_upgrade "Halaa-App-Android.apk" "com.halla.halaa_user_app"
           verify_upgrade "Halaa-Admin-Android.apk" "com.halla.halaa_admin_app"
           EOF
           chmod +x /tmp/verify_upgrade.sh
