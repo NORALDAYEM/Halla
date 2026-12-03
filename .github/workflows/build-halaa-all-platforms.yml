@@ -19,15 +19,22 @@ on:
         required: false
         default: false
         type: boolean
+      resume_from_run_id:
+        description: 'Continue verification and publication using artifacts from a prior build run'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: build-halaa-all-platforms-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-web-and-android:
+    if: ${{ !inputs.resume_from_run_id }}
     runs-on: ubuntu-latest
 
     steps:
@@ -205,17 +212,74 @@ jobs:
 
   verify-android-upgrade:
     needs: build-web-and-android
+    if: ${{ always() && (needs.build-web-and-android.result == 'success' || (inputs.resume_from_run_id != '' && needs.build-web-and-android.result == 'skipped')) }}
     runs-on: ubuntu-latest
+    outputs:
+      source_run_id: ${{ steps.source.outputs.run_id }}
+      source_run_number: ${{ steps.source.outputs.run_number }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Validate build source
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME_FROM_RUN_ID: ${{ inputs.resume_from_run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RESUME_FROM_RUN_ID" ]; then
+            echo "run_id=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+            echo "run_number=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "Resumed publication is allowed only from main" >&2; exit 1; }
+          [[ "$RESUME_FROM_RUN_ID" =~ ^[0-9]+$ ]] || { echo "resume_from_run_id must contain digits only" >&2; exit 1; }
+
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$RESUME_FROM_RUN_ID"
+          gh api "$api" > "$RUNNER_TEMP/source-run.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg path ".github/workflows/build-halaa-all-platforms.yml" '
+            .path == $path and
+            .repository.full_name == $repo and
+            .head_repository.full_name == $repo and
+            .head_branch == "main" and
+            .status == "completed" and
+            (.event == "push" or .event == "workflow_dispatch")
+          ' "$RUNNER_TEMP/source-run.json" >/dev/null
+
+          source_sha=$(jq -r '.head_sha' "$RUNNER_TEMP/source-run.json")
+          git fetch --quiet --depth=1 origin "$source_sha"
+          for source_path in halaa-user-app-flutter/halaa_user_flutter halaa-admin-app-flutter/halaa_admin_flutter; do
+            source_tree=$(git rev-parse "$source_sha:$source_path")
+            current_tree=$(git rev-parse "HEAD:$source_path")
+            [ "$source_tree" = "$current_tree" ] || { echo "App source differs from the selected build artifacts: $source_path" >&2; exit 1; }
+          done
+
+          gh api "$api/jobs?per_page=100" > "$RUNNER_TEMP/source-jobs.json"
+          jq -e '
+            ([.jobs[] | select(.name == "build-web-and-android") | .conclusion] == ["success"]) and
+            ([.jobs[] | select(.name == "verify-android-upgrade") | .conclusion] == ["failure"]) and
+            ([.jobs[] | select(.name == "publish-release-and-web") | .conclusion] == ["skipped"])
+          ' "$RUNNER_TEMP/source-jobs.json" >/dev/null
+
+          gh api "$api/artifacts" > "$RUNNER_TEMP/source-artifacts.json"
+          jq -e '
+            any(.artifacts[]; .name == "halaa-signed-apks" and .expired == false) and
+            any(.artifacts[]; .name == "halaa-web-builds" and .expired == false)
+          ' "$RUNNER_TEMP/source-artifacts.json" >/dev/null
+
+          echo "run_id=$RESUME_FROM_RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "run_number=$(jq -r '.run_number' "$RUNNER_TEMP/source-run.json")" >> "$GITHUB_OUTPUT"
 
       - name: Download Signed APKs
         uses: actions/download-artifact@v4
         with:
           name: halaa-signed-apks
           path: new_apks
+          run-id: ${{ steps.source.outputs.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Download Previous Latest APKs
         env:
@@ -273,7 +337,7 @@ jobs:
             adb shell am start -W -n "$pkg/.MainActivity" || adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
             sleep 10
             local pid
-            pid=$(adb shell pidof "$pkg" 2>/dev/null  tr -d '\r' || true)
+            pid=$(adb shell pidof "$pkg" 2>/dev/null | tr -d '\r' || true)
             echo "Process PID for $pkg: $pid"
             if [ -z "$pid" ]; then
               echo "ERROR: $pkg failed to stay running after launch"
@@ -307,7 +371,10 @@ jobs:
           
   publish-release-and-web:
     needs: [build-web-and-android, verify-android-upgrade]
+    if: ${{ always() && needs.verify-android-upgrade.result == 'success' && (needs.build-web-and-android.result == 'success' || (inputs.resume_from_run_id != '' && needs.build-web-and-android.result == 'skipped')) }}
     runs-on: ubuntu-latest
+    env:
+      BUILD_RUN_NUMBER: ${{ needs.verify-android-upgrade.outputs.source_run_number }}
 
     steps:
       - name: Checkout repository
@@ -318,25 +385,29 @@ jobs:
         with:
           name: halaa-signed-apks
           path: .
+          run-id: ${{ needs.verify-android-upgrade.outputs.source_run_id }}
+          github-token: ${{ github.token }}
 
       - name: Download Web Builds
         uses: actions/download-artifact@v4
         with:
           name: halaa-web-builds
           path: web_builds
+          run-id: ${{ needs.verify-android-upgrade.outputs.source_run_id }}
+          github-token: ${{ github.token }}
 
       - name: Publish Public APK Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           BASE_VER=$(awk '/^version:/ {print $2; exit}' halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml | tr -d '\r' | cut -d'+' -f1)
-          RELEASE_TAG="android-${BASE_VER}-${{ github.run_number }}"
+          RELEASE_TAG="android-${BASE_VER}-${BUILD_RUN_NUMBER}"
           echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
           for tag in "$RELEASE_TAG" "latest"; do
             if gh release view "$tag" >/dev/null 2>&1; then
               gh release upload "$tag" Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk --clobber
             else
-              gh release create "$tag" Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk --title "Halaa Android ${BASE_VER} (Build ${{ github.run_number }})" --notes "Signed Android APKs for Halaa User, Rooms, and Admin"
+              gh release create "$tag" Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk --title "Halaa Android ${BASE_VER} (Build ${BUILD_RUN_NUMBER})" --notes "Signed Android APKs for Halaa User, Rooms, and Admin"
             fi
           done
 
@@ -349,7 +420,7 @@ jobs:
 
           USER_VER=$(awk '/^version:/ {print $2; exit}' halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml | tr -d '\r' | cut -d'+' -f1)
           ADMIN_VER=$(awk '/^version:/ {print $2; exit}' halaa-admin-app-flutter/halaa_admin_flutter/pubspec.yaml | tr -d '\r' | cut -d'+' -f1)
-          GITHUB_REPO="${{ github.repository }}" RUN_NUM="${{ github.run_number }}" USER_VER="$USER_VER" ADMIN_VER="$ADMIN_VER" python3 -c '
+          GITHUB_REPO="${{ github.repository }}" RUN_NUM="$BUILD_RUN_NUMBER" USER_VER="$USER_VER" ADMIN_VER="$ADMIN_VER" python3 -c '
           import json, os
           rn = int(os.environ["RUN_NUM"])
           repo = os.environ["GITHUB_REPO"]
@@ -380,12 +451,12 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add halaa-web admin app_version.json
           if ! git diff --cached --quiet; then
-            git commit -m "Deploy web builds and update app_version.json (Build ${{ github.run_number }})"
+            git commit -m "Deploy web builds and update app_version.json (Build ${BUILD_RUN_NUMBER})"
             git push origin HEAD:main
           fi
 
   build-iphone-ipa:
-     if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.skip_ios || inputs.only_user_app)) }}
+     if: ${{ !inputs.resume_from_run_id && !(github.event_name == 'workflow_dispatch' && (inputs.skip_ios || inputs.only_user_app)) }}
      runs-on: macos-15-intel
      continue-on-error: true
      steps:
