@@ -1,7 +1,7 @@
 {
   "user_app": {
     "latest_version": "3.2.1",
-    "latest_build": 202,
+    "latest_build": 206,
     "min_required_build": 183,
     "force_update": false,
     "update_type": "minor",
@@ -16,7 +16,7 @@
     "download_url": "https://noraldayem.github.io/Halla/mobile-update.html?app=user_app",
     "platforms": {
       "android": {
-        "latest_build": 202,
+        "latest_build": 206,
         "latest_version": "3.2.1",
         "min_required_build": 183,
         "force_update": false,
@@ -35,7 +35,7 @@
   },
   "admin_app": {
     "latest_version": "3.2.1",
-    "latest_build": 202,
+    "latest_build": 206,
     "min_required_build": 183,
     "force_update": false,
     "update_type": "minor",
