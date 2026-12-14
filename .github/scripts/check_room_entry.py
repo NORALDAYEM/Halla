@@ -45,7 +45,7 @@ def locate(phrase, *, tap=False, scroll=False):
     raise RuntimeError(f"Missing {phrase!r} on guest test device. Visible labels: {last_labels[:45]}")
 
 
-locate("وضع الضيف", tap=True)
+locate("دخول زائر", tap=True)
 locate("ديوانية هلا الصوتية", tap=True, scroll=True)
 locate("الدخول للانضمام إلى الغرفة")
 adb("shell", "input", "keyevent", "4")
