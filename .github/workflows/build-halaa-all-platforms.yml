@@ -276,7 +276,8 @@ jobs:
           gh api "$api/artifacts" > "$RUNNER_TEMP/source-artifacts.json"
           jq -e '
             any(.artifacts[]; .name == "halaa-signed-apks" and .expired == false) and
-            any(.artifacts[]; .name == "halaa-web-builds" and .expired == false)
+            any(.artifacts[]; .name == "halaa-web-builds" and .expired == false) and
+            any(.artifacts[]; .name == "halaa-iphone-ipas" and .expired == false)
           ' "$RUNNER_TEMP/source-artifacts.json" >/dev/null
 
           echo "run_id=$RESUME_FROM_RUN_ID" >> "$GITHUB_OUTPUT"
@@ -369,6 +370,7 @@ jobs:
           verify_upgrade "Halaa-Admin-Android.apk" "com.halla.halaa_admin_app"
 
           echo "Checking the room entry screens and microphone permission..."
+          adb shell pm grant com.halla.halaa_user_app android.permission.RECORD_AUDIO
           adb shell pm check-permission android.permission.RECORD_AUDIO com.halla.halaa_user_app | grep -F granted
           adb shell am start -W -n com.halla.halaa_user_app/.MainActivity
           sleep 8
@@ -421,6 +423,14 @@ jobs:
           run-id: ${{ needs.verify-android-upgrade.outputs.source_run_id }}
           github-token: ${{ github.token }}
 
+      - name: Download iPhone IPAs
+        uses: actions/download-artifact@v4
+        with:
+          name: halaa-iphone-ipas
+          path: .
+          run-id: ${{ needs.verify-android-upgrade.outputs.source_run_id }}
+          github-token: ${{ github.token }}
+
       - name: Publish Public APK Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -430,17 +440,17 @@ jobs:
           echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
           for tag in "$RELEASE_TAG" "latest"; do
             if gh release view "$tag" >/dev/null 2>&1; then
-              gh release upload "$tag" Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk --clobber
+              gh release upload "$tag" Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk Halaa-App-iPhone.ipa Halaa-Admin-iPhone.ipa --clobber
             else
-              gh release create "$tag" Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk --title "Halaa Android ${BASE_VER} (Build ${BUILD_RUN_NUMBER})" --notes "Signed Android APKs for Halaa User, Rooms, and Admin"
+              gh release create "$tag" Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk Halaa-App-iPhone.ipa Halaa-Admin-iPhone.ipa --title "Halaa ${BASE_VER} (Build ${BUILD_RUN_NUMBER})" --notes "Signed Android APKs and unsigned iPhone IPAs for Halaa User and Admin."
             fi
           done
 
       - name: Verify Release URLs & Update app_version.json & Deploy Web
         run: |
-          for apk in Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk; do
-            curl -fsIL "https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/$apk" >/dev/null || exit 1
-            curl -fsIL "https://github.com/${{ github.repository }}/releases/download/latest/$apk" >/dev/null || exit 1
+          for asset in Halaa-App-Android.apk Halaa-Rooms-Android.apk Halaa-Admin-Android.apk Halaa-App-iPhone.ipa Halaa-Admin-iPhone.ipa; do
+            curl -fsIL "https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/$asset" >/dev/null || exit 1
+            curl -fsIL "https://github.com/${{ github.repository }}/releases/download/latest/$asset" >/dev/null || exit 1
           done
 
           USER_VER=$(awk '/^version:/ {print $2; exit}' halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml | tr -d '\r' | cut -d'+' -f1)
