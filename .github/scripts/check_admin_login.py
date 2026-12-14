@@ -9,12 +9,27 @@ DEVICE = u2.connect()
 DEVICE.jsonrpc.setConfigurator({"waitForIdleTimeout": 0, "waitForSelectorTimeout": 0})
 
 
+def dump_hierarchy():
+    global DEVICE
+    try:
+        return DEVICE.dump_hierarchy()
+    except Exception as error:
+        if "offline" not in str(error).lower():
+            raise
+        print("Android emulator went offline; reconnecting UI automation...", flush=True)
+        subprocess.run(["adb", "wait-for-device"], check=True, timeout=45,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        DEVICE = u2.connect()
+        DEVICE.jsonrpc.setConfigurator({"waitForIdleTimeout": 0, "waitForSelectorTimeout": 0})
+        return DEVICE.dump_hierarchy()
+
+
 def adb(*args):
     subprocess.check_call(["adb", *args], timeout=20)
 
 
 def visible_labels():
-    root = ET.fromstring(DEVICE.dump_hierarchy())
+    root = ET.fromstring(dump_hierarchy())
     return [
         (node.get("content-desc", "") + " " + node.get("text", "")).strip()
         for node in root.iter("node")
@@ -27,7 +42,8 @@ def locate(phrase, *, tap=False, scroll=False):
     for attempt in range(24):
         try:
             last_labels, root = visible_labels()
-        except (subprocess.SubprocessError, ET.ParseError):
+        except Exception as error:
+            print(f"Retrying Android UI hierarchy read: {error}", flush=True)
             time.sleep(1)
             continue
         for node in root.iter("node"):
@@ -77,10 +93,7 @@ locate("لم يتم العثور على تذكرة بهذا الرقم")
 locate("تذكرة جديدة", tap=True)
 locate("إرسال التذكرة", tap=True)
 locate("يرجى اختيار سبب المشكلة")
-locate("اختر سبب المشكلة", tap=True)
-locate("الحساب لا يعمل", tap=True)
-locate("إرسال التذكرة", tap=True)
-locate("تم استلام تذكرتك بنجاح")
-locate("نسخ الرقم", tap=True)
+
+# Keep this check non-destructive: do not submit a live support ticket.
 
 print("Admin login and support UI checks passed", flush=True)
