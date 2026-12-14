@@ -66,8 +66,9 @@ def locate_any(phrases, timeout=45):
     last_labels = []
     for _ in range(timeout):
         try:
-            root = ET.fromstring(DEVICE.dump_hierarchy())
-        except (subprocess.SubprocessError, ET.ParseError):
+            root = ET.fromstring(dump_hierarchy())
+        except Exception as error:
+            print(f"Retrying Android UI hierarchy read: {error}", flush=True)
             time.sleep(1)
             continue
         last_labels = []
@@ -88,7 +89,7 @@ locate("هلاا | الألعاب والغرف")
 locate("ديوانية نجوم هلا", tap=True, scroll=True)
 entry_state = locate_any(
     ["ديوانية نجوم هلا", "دخول الزائر للغرفة متوقف حالياً من الإدارة"],
-    timeout=25,
+    timeout=45,
 )
 if entry_state == "دخول الزائر للغرفة متوقف حالياً من الإدارة":
     locate("تسجيل الدخول / الربط")
