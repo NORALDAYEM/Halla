@@ -9,6 +9,21 @@ DEVICE = u2.connect()
 DEVICE.jsonrpc.setConfigurator({"waitForIdleTimeout": 0, "waitForSelectorTimeout": 0})
 
 
+def dump_hierarchy():
+    global DEVICE
+    try:
+        return DEVICE.dump_hierarchy()
+    except Exception as error:
+        if "offline" not in str(error).lower():
+            raise
+        print("Android emulator went offline; reconnecting UI automation...", flush=True)
+        subprocess.run(["adb", "wait-for-device"], check=True, timeout=45,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        DEVICE = u2.connect()
+        DEVICE.jsonrpc.setConfigurator({"waitForIdleTimeout": 0, "waitForSelectorTimeout": 0})
+        return DEVICE.dump_hierarchy()
+
+
 def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=20)
 
@@ -17,8 +32,9 @@ def locate(phrase, *, tap=False, scroll=False):
     last_labels = []
     for attempt in range(18):
         try:
-            root = ET.fromstring(DEVICE.dump_hierarchy())
-        except (subprocess.SubprocessError, ET.ParseError):
+            root = ET.fromstring(dump_hierarchy())
+        except Exception as error:
+            print(f"Retrying Android UI hierarchy read: {error}", flush=True)
             time.sleep(1)
             continue
         if any("Pixel Launcher isn't responding" in node.get("text", "") for node in root.iter("node")):
@@ -46,7 +62,7 @@ def locate(phrase, *, tap=False, scroll=False):
 
 
 
-def locate_any(phrases, timeout=25):
+def locate_any(phrases, timeout=45):
     last_labels = []
     for _ in range(timeout):
         try:
