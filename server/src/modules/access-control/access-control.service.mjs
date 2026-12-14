@@ -295,7 +295,7 @@ export class AccessControlService {
   hasPermissionRaw(actor, permissionCode, reqScope) {
     if (!actor || !actor.isActive) return { allowed: false, canDelegate: false, conditions: {} };
     if (actor.isSuperOwner) {
-      return { allowed: true, canDelegate: true, conditions: { requirePasswordReauth: true } };
+      return { allowed: true, canDelegate: true, conditions: {} };
     }
 
     const nowMs = Date.now();

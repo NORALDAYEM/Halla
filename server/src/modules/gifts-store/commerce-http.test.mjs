@@ -95,8 +95,10 @@ test('lost HTTP response, room ownership, guest preview, admin rights and immuta
   assert.equal(admin.status,200,JSON.stringify(admin.body));
   const adminToken=admin.body.accessToken;
   const health=await app.call('/api/v1/admin/commerce/health',{token:adminToken});
+  assert.equal(health.status,200,JSON.stringify(health.body));
   assert.equal(health.body.data.source,'sqlite:gift_delivery');assert.ok(health.body.data.observedAt);
   assert.equal((await app.call('/api/v1/admin/commerce/health',{token:'alice'})).status,401);
+  assert.equal((await app.call('/api/v1/auth/admin/step-up',{token:adminToken,body:{password:'Fixture-only-pass2026!'}})).status,200);
   const item={code:'car',name:'Test vehicle',price:0,diamonds:0,xpValue:0,slot:'vehicle',previousVersion:0};
   const credentials={token:adminToken,headers:{'x-admin-reason':'Synthetic catalogue review'}};
   assert.equal((await app.call('/api/v1/admin/commerce/catalog',{...credentials,body:item})).status,200);
