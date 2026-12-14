@@ -77,5 +77,5 @@ entry_state = locate_any(
 if entry_state == "دخول الزائر للغرفة متوقف حالياً من الإدارة":
     locate("تسجيل الدخول / الربط")
 adb("shell", "input", "keyevent", "4")
-locate("تسجيل الدخول", tap=True)
+locate("هلاا | الألعاب والغرف")
 locate("دخول زائر")
