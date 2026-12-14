@@ -634,11 +634,15 @@ Future<void> showSupportPopup({
               Row(
                 children: [
                   Expanded(
-                    child: TextField(
-                      controller: trackCtrl,
-                      textDirection: TextDirection.ltr,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: _glassFieldDeco('رقم التذكرة (HLA-...)', primary),
+                    child: Semantics(
+                      label: 'رقم التذكرة',
+                      textField: true,
+                      child: TextField(
+                        controller: trackCtrl,
+                        textDirection: TextDirection.ltr,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: _glassFieldDeco('رقم التذكرة (HLA-...)', primary),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
