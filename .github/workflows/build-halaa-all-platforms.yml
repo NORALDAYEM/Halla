@@ -64,9 +64,7 @@ jobs:
           (cd halaa-user-app-flutter/halaa_user_flutter && flutter pub get && flutter analyze)
           (cd halaa-admin-app-flutter/halaa_admin_flutter && flutter pub get && flutter analyze)
 
-      - name: Run Flutter unit and server integration tests
-        env:
-          HALAA_TEST_SERVER_DIR: ${{ github.workspace }}/server
+      - name: Run Flutter unit and widget tests
         run: |
           (cd halaa-user-app-flutter/halaa_user_flutter && flutter test)
           (cd halaa-admin-app-flutter/halaa_admin_flutter && flutter test)

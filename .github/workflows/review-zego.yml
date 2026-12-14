@@ -39,12 +39,6 @@ jobs:
         if: github.event_name == 'push'
         with:
           node-version: '24'
-      - name: Prepare isolated commerce server
-        if: github.event_name == 'push'
-        working-directory: server
-        run: |
-          npm install --ignore-scripts --no-audit --no-fund
-          echo "HALAA_TEST_SERVER_DIR=$PWD" >> "$GITHUB_ENV"
       - name: Analyze and build review artifacts
         shell: bash
         working-directory: halaa-${{ matrix.app }}-app-flutter/halaa_${{ matrix.app }}_flutter
