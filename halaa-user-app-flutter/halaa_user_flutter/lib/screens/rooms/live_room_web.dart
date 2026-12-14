@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:html' as html;
+import 'dart:js_interop';
 import 'dart:ui_web' as ui_web;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:web/web.dart' as web;
 
 import 'halaa_room_theme_engine.dart';
 
@@ -38,7 +39,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   static int _nextViewId = 0;
 
   late final String _viewType;
-  late final html.IFrameElement _frame;
+  late final web.HTMLIFrameElement _frame;
   Timer? _renewTimer;
   bool _renewing = false;
   String? _renewError;
@@ -55,14 +56,14 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   void initState() {
     super.initState();
     _viewType = 'halaa-live-room-${_nextViewId++}';
-    _frame = html.IFrameElement()
+    _frame = web.HTMLIFrameElement()
       ..title = 'غرفة هلا الصوتية'
       ..allow = 'microphone; autoplay; encrypted-media'
       ..style.border = '0'
       ..style.width = '100%'
       ..style.height = '100%'
       ..src = Uri.base.resolve('voice-room-web.html').toString();
-    _frame.onLoad.listen((_) => _sendSession());
+    _frame.addEventListener('load', _handleFrameLoad.toJS);
     ui_web.platformViewRegistry.registerViewFactory(
       _viewType,
       (int _) => _frame,
@@ -72,6 +73,8 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
       (_) => unawaited(_renewRoomToken()),
     );
   }
+
+  void _handleFrameLoad(web.Event _) => _sendSession();
 
   Map<String, dynamic> _sessionMessage() => {
         'type': 'halaa-room-session',
@@ -87,8 +90,8 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   void _sendSession() {
     if (!mounted) return;
     _frame.contentWindow?.postMessage(
-      jsonEncode(_sessionMessage()),
-      Uri.base.origin,
+      jsonEncode(_sessionMessage()).toJS,
+      Uri.base.origin.toJS,
     );
   }
 
@@ -100,8 +103,8 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
       final token = '${session['token'] ?? ''}'.trim();
       if (token.isEmpty) throw StateError('لم يصل رمز اتصال جديد');
       _frame.contentWindow?.postMessage(
-        jsonEncode({'type': 'halaa-room-renew-token', 'token': token}),
-        Uri.base.origin,
+        jsonEncode({'type': 'halaa-room-renew-token', 'token': token}).toJS,
+        Uri.base.origin.toJS,
       );
       if (mounted) setState(() => _renewError = null);
     } catch (_) {
@@ -132,7 +135,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = HalaaRoomThemeConfig.defaultPurple;
+    const theme = HalaaRoomThemeConfig.defaultPurple;
     return Scaffold(
       backgroundColor: theme.bgDark,
       appBar: AppBar(
