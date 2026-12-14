@@ -5,9 +5,12 @@ This branch is a review implementation, not a deployed or device-verified releas
 ## Implemented
 
 - Flutter room cards retain their existing design and IDs `r1`–`r6`; server-created rooms are appended.
-- Android/iOS use Live Audio Room Kit 3.16.12 for seats, text chat, signaling and audio effects. Flutter Web remains buildable and explicitly reports the native-kit limitation.
+- Android/iOS use Live Audio Room Kit 3.16.12 for seats, text chat, signaling and audio effects. Browser entry uses ZEGO's Live Streaming Web Kit in an embedded same-origin page for listening; the Flutter Live Audio Room Kit's seat and microphone controls remain native-app features.
 - Both token POST paths authenticate through Supabase, derive identity and role on the server, validate the room, and issue 15-minute Token04 credentials for AppID `828861219`. The unauthenticated GET token path is disabled.
 - Seat leases prevent duplicate reservations and expire after 60 seconds without renewal. Client renewal runs every 20 seconds; seat changes refresh publishing privileges.
+- Browser room sessions receive server-issued Token04 credentials over same-origin `postMessage` rather than placing them in a URL. Provider IDs are normalized server-side while Halaa account IDs remain unchanged for room permissions and APIs.
+- The central super-owner session can enter user-app rooms as a verified administrator. Regular room actions still resolve Supabase identities, and the shared admin username/password can be changed from the admin security tab; only a password hash is stored and credential changes revoke active sessions.
+- Admin dashboard login uses username/password alone; high-risk central actions continue to require their configured step-up controls.
 - Central Admin exposes room-scoped microphone permission and entry restrictions, with existing authorization and audit checks. The ordinary client applies these changes on renewal.
 - Rose and crown gifts debit COINS and credit DIAMONDS through the existing ledger; prices are server-owned, replay keys are sender-scoped, and the ledger plus replay results are persisted together in SQLite. Effects are shown only after successful transactions. Clients poll committed gift events every three seconds.
 - Existing update dialogs now check periodically as well as on startup/resume; download links require HTTPS and an approved store/repository host. Remote theme/feature controllers now notify the running UI.

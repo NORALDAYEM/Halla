@@ -9,8 +9,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class SupabaseAuthService {
   static const String endpoint =String.fromEnvironment('SUPABASE_URL', defaultValue:  'https://uwjrboviicypyhregpoo.supabase.co');
   static const String publicKey = String.fromEnvironment('SUPABASE_ANON_KEY', defaultValue: 'sb_publishable_QbUKNVMYDRK63NjB26tCtw_jzOaEXdR');
+  static const String adminServerUrl = String.fromEnvironment('HALAA_SERVER_URL', defaultValue: 'https://halla.onrender.com');
   static final SupabaseAuthService instance = SupabaseAuthService();
   static bool _initialized = false;
+  final HalaaStorage _storage = HalaaStorage();
+  Map<String, dynamic>? _adminRoomSession;
+  Future<bool>? _adminRefreshInFlight;
 
   static bool get isInitialized => _initialized;
 
@@ -26,10 +30,134 @@ class SupabaseAuthService {
   }
   Session? get currentSession => isInitialized ? auth.currentSession : null;
   User? get currentUser => isInitialized ? auth.currentUser : null;
-  String? get currentUserId => currentUser?.id;
+  bool get isCentralAdminSession => currentSession == null && _adminRoomSession != null;
+  bool get isSignedIn => currentSession != null || _adminRoomSession != null;
+  String? get centralAdminUsername => _adminRoomSession?['username']?.toString();
+  String? get currentUserId => currentUser?.id ?? _adminRoomSession?['adminId']?.toString();
 
   Future<void> signOut() async {
+    _adminRoomSession = null;
+    await _storage.clearAdminRoomSession();
     if (currentSession != null) await auth.signOut(scope: SignOutScope.local);
+  }
+
+  Future<bool> restoreAdminRoomSession({String? serverUrl}) async {
+    if (currentSession != null) {
+      _adminRoomSession = null;
+      await _storage.clearAdminRoomSession();
+      return false;
+    }
+    final saved = await _storage.getAdminRoomSession();
+    if (saved == null || saved['accessToken'] is! String || saved['refreshToken'] is! String || saved['sessionId'] is! String) return false;
+    _adminRoomSession = saved;
+    final configuredServer = serverUrl?.trim();
+    if (configuredServer != null && configuredServer.isNotEmpty) {
+      _adminRoomSession!['serverUrl'] = configuredServer;
+    }
+    try {
+      await _adminAccessToken();
+      await _persistAdminSession();
+      return true;
+    } catch (_) {
+      _adminRoomSession = null;
+      await _storage.clearAdminRoomSession();
+      return false;
+    }
+  }
+
+  Future<String> signInAsAdminRoom({required String username, required String password, String? serverUrl}) async {
+    await signOut();
+    final baseUrl = (serverUrl?.trim().isNotEmpty == true ? serverUrl!.trim() : adminServerUrl).replaceAll(RegExp(r'/+$'), '');
+    final uri = _adminUri(baseUrl, '/api/v1/auth/admin/login');
+    final response = await http.post(
+      uri,
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'username': username.trim(), 'password': password, 'deviceName': 'Halaa User App Rooms'}),
+    ).timeout(const Duration(seconds: 20));
+    final decoded = jsonDecode(response.body);
+    final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+    final admin = data['admin'] is Map ? Map<String, dynamic>.from(data['admin'] as Map) : const <String, dynamic>{};
+    final accessToken = data['accessToken']?.toString() ?? '';
+    final refreshToken = data['refreshToken']?.toString() ?? '';
+    final sessionId = data['sessionId']?.toString() ?? '';
+    if (response.statusCode != 200 || data['ok'] != true || accessToken.isEmpty || refreshToken.isEmpty || sessionId.isEmpty) {
+      throw StateError(data['error']?.toString() ?? 'تعذر التحقق من بيانات الإدارة');
+    }
+    _adminRoomSession = {
+      'adminId': admin['id']?.toString() ?? '',
+      'username': admin['username']?.toString() ?? username.trim(),
+      'accessToken': accessToken,
+      'refreshToken': refreshToken,
+      'sessionId': sessionId,
+      'expiresAt': _adminTokenExpiry(accessToken),
+      'serverUrl': baseUrl,
+    };
+    await _persistAdminSession();
+    return centralAdminUsername ?? username.trim();
+  }
+
+  Uri _adminUri(String baseUrl, String path) {
+    final base = Uri.parse(baseUrl);
+    final expected = Uri.parse(adminServerUrl);
+    if (base.scheme != 'https' || base.origin != expected.origin || base.userInfo.isNotEmpty) {
+      throw StateError('عنوان خادم الإدارة غير صالح');
+    }
+    return base.resolve(path);
+  }
+
+  int _adminTokenExpiry(String token) {
+    try {
+      final parts = token.split('.');
+      if (parts.length != 2) return DateTime.now().add(const Duration(minutes: 15)).millisecondsSinceEpoch;
+      final payload = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts.first))));
+      if (payload is Map && payload['exp'] is num) return (payload['exp'] as num).toInt();
+    } catch (_) {}
+    return DateTime.now().add(const Duration(minutes: 15)).millisecondsSinceEpoch;
+  }
+
+  Future<void> _persistAdminSession() async {
+    final session = _adminRoomSession;
+    if (session != null) await _storage.saveAdminRoomSession(session);
+  }
+
+  Future<bool> _refreshAdminSession() => _adminRefreshInFlight ??= _rotateAdminSession().whenComplete(() {
+        _adminRefreshInFlight = null;
+      });
+
+  Future<bool> _rotateAdminSession() async {
+    final session = _adminRoomSession;
+    if (session == null) return false;
+    try {
+      final response = await http.post(
+        _adminUri('${session['serverUrl'] ?? adminServerUrl}', '/api/v1/auth/admin/refresh'),
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({'sessionId': session['sessionId'], 'refreshToken': session['refreshToken']}),
+      ).timeout(const Duration(seconds: 20));
+      final decoded = jsonDecode(response.body);
+      final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+      final nextAccess = data['accessToken']?.toString() ?? '';
+      final nextRefresh = data['refreshToken']?.toString() ?? '';
+      if (response.statusCode != 200 || data['ok'] != true || nextAccess.isEmpty || nextRefresh.isEmpty) return false;
+      session['accessToken'] = nextAccess;
+      session['refreshToken'] = nextRefresh;
+      session['expiresAt'] = _adminTokenExpiry(nextAccess);
+      await _persistAdminSession();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<String> _adminAccessToken() async {
+    final session = _adminRoomSession;
+    if (session == null) throw StateError('سجّل الدخول للإدارة أولاً');
+    final expiresAt = int.tryParse('${session['expiresAt'] ?? ''}') ?? 0;
+    if (expiresAt <= DateTime.now().add(const Duration(seconds: 60)).millisecondsSinceEpoch) {
+      if (!await _refreshAdminSession()) throw StateError('انتهت جلسة الإدارة. سجّل الدخول مجدداً');
+    }
+    final token = _adminRoomSession?['accessToken']?.toString() ?? '';
+    if (token.isEmpty) throw StateError('انتهت جلسة الإدارة. سجّل الدخول مجدداً');
+    return token;
   }
     String get redirect {
       if (!kIsWeb) return 'com.halla.voiceclubs://auth/callback';
@@ -39,6 +167,8 @@ class SupabaseAuthService {
     }
 
   String? get displayName {
+    final adminName = centralAdminUsername;
+    if (adminName != null && adminName.isNotEmpty) return adminName;
     final user = currentSession?.user;
     if (user == null) return null;
     final meta = user.userMetadata ?? {};
@@ -47,7 +177,7 @@ class SupabaseAuthService {
 
   Future<String> accessToken() async {
     final current = auth.currentSession;
-    if (current == null) throw StateError('سجّل الدخول للانضمام إلى الغرفة');
+    if (current == null) return _adminAccessToken();
     if (!current.isExpired) return current.accessToken;
     final next = await auth.refreshSession();
     if (next.session == null) throw StateError('انتهت الجلسة. سجّل الدخول مجدداً');
@@ -97,6 +227,10 @@ class SupabaseAuthService {
               data.event == AuthChangeEvent.initialSession ||
            data.event == AuthChangeEvent.tokenRefreshed ||
               data.event == AuthChangeEvent.userUpdated)) {
+        if (_adminRoomSession != null) {
+          _adminRoomSession = null;
+          unawaited(_storage.clearAdminRoomSession());
+        }
         unawaited(syncCurrentUserToServer(action: 'auth_state_sync').catchError((_) => null));
       }
     });

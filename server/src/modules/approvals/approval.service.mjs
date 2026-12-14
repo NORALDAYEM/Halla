@@ -59,7 +59,7 @@ export class ApprovalService {
     return request;
   }
 
-  decide({ requestId, approverId, decision, comment = '', mfaVerified = false }) {
+  decide({ requestId, approverId, decision, comment = '', stepUpVerified = false }) {
     const req = this.requests.get(requestId);
     if (!req) throw createError('NOT_FOUND: Approval request not found', 404);
     if (req.status !== 'PENDING') {
@@ -69,8 +69,8 @@ export class ApprovalService {
       req.status = 'EXPIRED';
       throw createError('CONFLICT: Approval request has expired', 409);
     }
-    if (!mfaVerified) {
-      throw createError('FORBIDDEN: MFA verification is required to approve sensitive requests', 403);
+    if (!stepUpVerified) {
+      throw createError('FORBIDDEN: Password re-authentication is required to approve sensitive requests', 403);
     }
     if (req.requesterId === approverId) {
       this.auditService.recordSecurityEvent({

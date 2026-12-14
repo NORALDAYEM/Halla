@@ -16,6 +16,7 @@ class HalaaCentralAdminApi {
   String? _sessionId;
   final _storage = const HalaaStorage();
   Future<bool>? _refreshing;
+  Future<String?> Function()? requestAdminPassword;
   String? get accessToken => _accessToken;
 
 
@@ -40,7 +41,6 @@ class HalaaCentralAdminApi {
   Future<Map<String, dynamic>> login({
     required String username,
     required String password,
-    required String totpCode,
     String deviceName = 'Halaa Admin App',
   }) async {
     final res = await http.post(
@@ -49,7 +49,6 @@ class HalaaCentralAdminApi {
       body: jsonEncode({
         'username': username,
         'password': password,
-        'totpCode': totpCode,
         'deviceName': deviceName,
       }),
     );
@@ -94,6 +93,16 @@ class HalaaCentralAdminApi {
   Future<Map<String, dynamic>> fetchAuditLogs() => _get('/api/v1/admin/audit/logs');
   Future<Map<String, dynamic>> manageVoiceRoom({required String room, required String target, required String action}) =>
     _send('POST', '/api/v1/admin/voice/rooms', {'room':room,'target':target,'action':action});
+
+  Future<Map<String, dynamic>> updateAdminCredentials({
+    required String currentPassword,
+    required String username,
+    required String password,
+  }) => _send('POST', '/api/v1/admin/account/credentials', {
+    'currentPassword': currentPassword,
+    'username': username,
+    'password': password,
+  });
 
   Future<Map<String, dynamic>> updateConfig({
     required Map<String, dynamic> patch,
@@ -212,11 +221,36 @@ return _get(p.isEmpty ? '/api/users' : '/api/users?${p.join('&')}');
    try {
       final res = await http.post(_secureUri('/api/v1/auth/admin/refresh'), headers: const {'Content-Type': 'application/json'}, body: jsonEncode({'refreshToken': refreshToken, 'sessionId': _sessionId})).timeout(_requestTimeout);
      if (res.statusCode >= 400) return false; final body = jsonDecode(res.body) as Map<String, dynamic>; final nextAccess = body['accessToken']?.toString(); if (body['ok'] != true || nextAccess == null || nextAccess.isEmpty) return false; _accessToken = nextAccess; final nextRefresh = body['refreshToken']?.toString(); if (nextRefresh != null && nextRefresh.isNotEmpty) _refreshToken = nextRefresh; await _saveSession(); return true; } catch (_) { return false; } }
-  Future<Map<String, dynamic>> _get(String path, {bool retried = false}) async {
+  Future<bool> _tryPasswordStepUp(http.Response response) async {
+    if (response.statusCode != 403 || requestAdminPassword == null) return false;
+    Map<String, dynamic> body;
+    try {
+      final decoded = jsonDecode(response.body);
+      body = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+    } catch (_) {
+      return false;
+    }
+    if (!'${body['error'] ?? ''}'.toLowerCase().contains('password re-authentication required')) return false;
+    final password = (await requestAdminPassword!()) ?? '';
+    if (password.isEmpty) return false;
+    final stepUp = await http.post(
+      _secureUri('/api/v1/auth/admin/step-up'),
+      headers: _headers(),
+      body: jsonEncode({'password': password}),
+    ).timeout(_requestTimeout);
+    if (stepUp.statusCode != 200) return false;
+    final result = jsonDecode(stepUp.body);
+    return result is Map && result['ok'] == true && result['stepUpVerified'] == true;
+  }
+
+  Future<Map<String, dynamic>> _get(String path, {bool retried = false, bool stepUpRetried = false}) async {
     final res = await http.get(_secureUri(path), headers: _headers()).timeout(_requestTimeout);
       if (res.statusCode == 401 && !retried && await _tryRefreshToken()) {
         return _get(path, retried: true);
       }  
+    if (res.statusCode == 403 && !stepUpRetried && await _tryPasswordStepUp(res)) {
+      return _get(path, retried: retried, stepUpRetried: true);
+    }
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode >= 400 || body['ok'] != true) {
       throw Exception(body['error'] ?? 'HTTP ${res.statusCode}');
@@ -229,6 +263,7 @@ return _get(p.isEmpty ? '/api/users' : '/api/users?${p.join('&')}');
     String path,
     Map<String, dynamic> payload, {
       bool retried = false,
+      bool stepUpRetried = false,
     }) async {
     final req = http.Request(method, _secureUri(path));
     req.headers.addAll(_headers());
@@ -237,6 +272,9 @@ return _get(p.isEmpty ? '/api/users' : '/api/users?${p.join('&')}');
     final res = await http.Response.fromStream(streamed).timeout(_requestTimeout);
     if (res.statusCode == 401 && !retried && await _tryRefreshToken()) {
       return _send(method, path, payload, retried: true);
+    }
+    if (res.statusCode == 403 && !stepUpRetried && await _tryPasswordStepUp(res)) {
+      return _send(method, path, payload, retried: retried, stepUpRetried: true);
     }
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode >= 400 || body['ok'] != true) {

@@ -9,14 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { generateTotpCode } from '../admin-authentication/admin-auth.service.mjs';
 
 const fixture = fileURLToPath(new URL('./test-fixtures/commerce-server.mjs',import.meta.url));
 async function start(dir) {
   const socketPath=process.platform==='win32'?'//./pipe/halla-'+crypto.randomUUID():path.join(dir,crypto.randomUUID()+'.sock');
   const child=fork(fixture,[socketPath],{silent:true,env:{...process.env,HALAA_DB:path.join(dir,'test.sqlite'),HALAA_DATA_DIR:dir,
     ZEGO_SERVER_SECRET:'0123456789abcdef0123456789abcdef',SUPABASE_URL:'https://test.invalid',SUPABASE_PUBLISHABLE_KEY:'fixture',
-    HALAA_SUPER_OWNER_USER:'qa_root',HALAA_SUPER_OWNER_PASS:'Fixture-only-pass2026!',HALAA_SUPER_OWNER_MFA_SECRET:'JBSWY3DPEHPK3PXP'}});
+    HALAA_SUPER_OWNER_USER:'qa_root',HALAA_SUPER_OWNER_PASS:'Fixture-only-pass2026!'}});
   let diagnostics='';child.stderr.on('data',chunk=>{diagnostics=(diagnostics+chunk).slice(-2048);});
   const ready=await Promise.race([once(child,'message'),once(child,'exit').then(([code])=>{throw new Error('Fixture exited '+code+' '+diagnostics);})]);
   assert.equal(ready[0],'ready');
@@ -92,7 +91,7 @@ test('lost HTTP response, room ownership, guest preview, admin rights and immuta
   const dir=await mkdtemp(path.join(os.tmpdir(),'halla-policy-'));
   const app=await start(dir);
   t.after(async()=>{await app.stop();await rm(dir,{recursive:true,force:true});});
-  const admin=await app.call('/api/v1/auth/admin/login',{token:null,body:{username:'qa_root',password:'Fixture-only-pass2026!',totpCode:generateTotpCode('JBSWY3DPEHPK3PXP')}});
+  const admin=await app.call('/api/v1/auth/admin/login',{token:null,body:{username:'qa_root',password:'Fixture-only-pass2026!'}});
   assert.equal(admin.status,200,JSON.stringify(admin.body));
   const adminToken=admin.body.accessToken;
   const health=await app.call('/api/v1/admin/commerce/health',{token:adminToken});

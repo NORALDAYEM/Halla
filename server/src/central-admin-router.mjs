@@ -50,27 +50,33 @@ async function readJsonBody(req, maxBytes = 256 * 1024) {
 export function createCentralAdminSystem(options = {}) {
   const auditService = new AuditService();
   const accessControl = new AccessControlService({ auditService });
-  const adminAuth = new AdminAuthService({ tokenSecret: options.tokenSecret, auditService });
+  const adminAuth = new AdminAuthService({ tokenSecret: options.tokenSecret, auditService, credentialStorage: options.adminCredentialStorage });
   const approvalService = new ApprovalService({ auditService });
   const ledgerService = new FinancialLedgerService({ accessControl, approvalService, auditService, storage: options.ledgerStorage });
   const controlSync = new CentralControlSyncService({ accessControl, auditService });
 
   // Bootstrap SUPER_OWNER from environment variables only (never hardcoded)
-  const ownerUser = options.superOwnerUser || process.env.HALAA_SUPER_OWNER_USER;
+  let storedOwnerCredentials = null;
+  try { storedOwnerCredentials = options.adminCredentialStorage?.load?.() || null; } catch {}
+  const storedOwnerReady = typeof storedOwnerCredentials?.username === 'string'
+    && typeof storedOwnerCredentials?.passwordHash === 'string'
+    && storedOwnerCredentials.passwordHash.startsWith('scrypt$');
+  const ownerUser = storedOwnerReady
+    ? storedOwnerCredentials.username
+    : (options.superOwnerUser || process.env.HALAA_SUPER_OWNER_USER);
   const ownerPass = options.superOwnerPass || process.env.HALAA_SUPER_OWNER_PASS;
-  const ownerMfaSecret = options.superOwnerMfaSecret || process.env.HALAA_SUPER_OWNER_MFA_SECRET;
-  const adminAuthConfigured = Boolean(
-    ownerUser && ownerPass && (!options.requireConfiguredMfa || ownerMfaSecret),
-  );
+  const adminAuthConfigured = Boolean(ownerUser && (storedOwnerReady || ownerPass));
   let superOwner = null;
   if (adminAuthConfigured) {
     superOwner = adminAuth.registerAdmin({
       id: 'super_owner_root',
       username: ownerUser,
-      password: ownerPass,
+      ...(storedOwnerReady ? { passwordHash: storedOwnerCredentials.passwordHash } : { password: ownerPass }),
       isSuperOwner: true,
-      mfaSecret: ownerMfaSecret || undefined,
     });
+    if (!storedOwnerReady) {
+      try { options.adminCredentialStorage?.save?.({ username: superOwner.username, passwordHash: superOwner.passwordHash }); } catch {}
+    }
   }
 
   // Simple sliding-window rate limiter per IP for /api/v1/admin/* & /api/v1/auth/admin/*
@@ -194,7 +200,7 @@ export function createCentralAdminSystem(options = {}) {
           sendJson(res, 503, {
             ok: false,
             code: 'ADMIN_AUTH_NOT_CONFIGURED',
-            error: 'ADMIN_AUTH_NOT_CONFIGURED: بيانات الدخول والتحقق الثنائي للإدارة غير مهيأة على الخادم',
+            error: 'ADMIN_AUTH_NOT_CONFIGURED: اسم المستخدم وكلمة مرور الإدارة غير مهيأين على الخادم',
           });
           return true;
         }
@@ -202,7 +208,6 @@ export function createCentralAdminSystem(options = {}) {
         const result = adminAuth.login({
           username: body.username,
           password: body.password,
-          totpCode: body.totpCode,
           ipAddress: ip,
           deviceName: body.deviceName || 'Halaa Admin',
         });
@@ -217,8 +222,32 @@ export function createCentralAdminSystem(options = {}) {
         return true;
       }
 
+      if (method === 'POST' && pathname === '/api/v1/auth/admin/step-up') {
+        const { actor, session } = authenticateAdminRequest(req);
+        const body = await readJsonBody(req);
+        adminAuth.verifyStepUp({ adminId: actor.id, sessionId: session.id, password: body.password });
+        sendJson(res, 200, { ok: true, stepUpVerified: true });
+        return true;
+      }
+
       // -------------------- Protected /api/v1/admin/* & /api/v1/security/* --------------------
       const { actor, session } = authenticateAdminRequest(req);
+
+      if (method === 'POST' && pathname === '/api/v1/admin/account/credentials') {
+        if (actor.isSuperOwner !== true) {
+          sendJson(res, 403, { ok: false, error: 'FORBIDDEN: Only the super owner can change shared admin credentials' });
+          return true;
+        }
+        const body = await readJsonBody(req);
+        const admin = adminAuth.updateOwnCredentials({
+          adminId: actor.id,
+          currentPassword: body.currentPassword,
+          username: body.username,
+          password: body.password,
+        });
+        sendJson(res, 200, { ok: true, admin, reauthenticationRequired: true });
+        return true;
+      }
 
       if (method === 'POST' && pathname === '/api/v1/admin/voice/rooms') {
         const data = await readJsonBody(req);
@@ -344,7 +373,7 @@ export function createCentralAdminSystem(options = {}) {
           approverId: actor.id,
           decision: body.decision || 'APPROVE',
           comment: body.comment || '',
-          mfaVerified: session.mfaVerified,
+          stepUpVerified: session.stepUpVerified,
         });
         sendJson(res, 200, { ok: true, request: updated });
         return true;

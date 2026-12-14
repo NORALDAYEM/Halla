@@ -161,6 +161,7 @@ try {
     if (c.serverEndpoint != storedConfig.serverEndpoint) {
       await _storage.saveConfig(c);
     }
+    await _auth.restoreAdminRoomSession(serverUrl: c.serverEndpoint);
     final saved = await _storage.getMemberUser();
     String? guest;
     if (saved == 'وضع الضيف' || saved == 'دخول زائر') {
@@ -173,6 +174,9 @@ final session = _auth.currentSession;
 var resolvedMember = m;
 if (session != null) {
 resolvedMember ??= session.user.email ?? 'Member';
+await _storage.setMemberUser(resolvedMember);
+} else if (_auth.isCentralAdminSession) {
+resolvedMember ??= _auth.centralAdminUsername ?? 'ADMIN';
 await _storage.setMemberUser(resolvedMember);
 } else if (m == null && saved != null) {
 await _storage.setMemberUser(null);

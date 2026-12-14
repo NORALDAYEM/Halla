@@ -66,10 +66,28 @@ async function presence(){
 }
 const roomIds = new Set(JSON.parse(env.HALAA_ROOM_IDS || '["r1","r2","r3","r4","r5","r6"]'));
 function fail(status, message) { throw Object.assign(new Error(message), {status}); }
+function centralAdminIdentity(req) {
+  const authorization = String(req.headers.authorization || '');
+  if (!authorization.startsWith('Bearer ')) return null;
+  try {
+    const { actor } = centralAdmin.adminAuth.validateAccessToken(authorization.slice(7).trim());
+    return {
+      id: actor.id,
+      email_confirmed_at: new Date().toISOString(),
+      app_metadata: { halaa_admin: true },
+      user_metadata: { username: actor.username, nickname: actor.username, display_name: actor.username },
+      isCentralAdmin: true,
+    };
+  } catch {
+    return null;
+  }
+}
 async function identity(req) {
-  if (!authReady) fail(503,'خدمة الحسابات غير متصلة');
   const authorization = req.headers.authorization || '';
   if (!authorization.startsWith('Bearer ')) fail(401,'سجّل الدخول أولاً');
+  const centralAdminUser = centralAdminIdentity(req);
+  if (centralAdminUser) return centralAdminUser;
+  if (!authReady) fail(503,'خدمة الحسابات غير متصلة');
   const result = await fetch(new URL('/auth/v1/user',env.SUPABASE_URL), {headers:{authorization,apikey:env.SUPABASE_PUBLISHABLE_KEY},signal:AbortSignal.timeout(8000)});
   if (!result.ok) fail(401,'انتهت جلسة الدخول');
   const user = await result.json();
@@ -99,6 +117,40 @@ function roomRole(user,room) {
 function grant(role) {
   return {canSubscribe:true,canPublish:['owner','moderator','speaker'].includes(role),canPublishSources:[TrackSource.MICROPHONE],canPublishData:true};
 }
+function zegoUserId(userId) {
+  const value = String(userId || '');
+  if (/^[A-Za-z0-9_]{1,64}$/.test(value)) return value;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+    return value.replaceAll('-', '');
+  }
+  const safe = value.replace(/[^A-Za-z0-9_]/g, '_');
+  if (/^[A-Za-z0-9_]{1,64}$/.test(safe)) return safe;
+  return `u_${crypto.createHash('sha256').update(value).digest('hex').slice(0, 30)}`;
+}
+function zegoRoomId(room) {
+  const value = `halaa_${room}`;
+  if (/^[A-Za-z0-9_]{1,64}$/.test(value)) return value;
+  return `r_${crypto.createHash('sha256').update(value).digest('hex').slice(0, 30)}`;
+}
+const ARABIC_NAME_MAP = new Map(Object.entries({
+  'ا':'a','أ':'a','إ':'i','آ':'a','ء':'','ؤ':'w','ئ':'y','ب':'b','ة':'h','ت':'t','ث':'th',
+  'ج':'j','ح':'h','خ':'kh','د':'d','ذ':'dh','ر':'r','ز':'z','س':'s','ش':'sh','ص':'s','ض':'d',
+  'ط':'t','ظ':'z','ع':'a','غ':'gh','ف':'f','ق':'q','ك':'k','ل':'l','م':'m','ن':'n','ه':'h',
+  'و':'w','ى':'a','ي':'y','پ':'p','چ':'ch','ژ':'zh','گ':'g',
+  '٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9',
+}));
+function zegoUserName(name, userId) {
+  let value = '';
+  for (const character of String(name || '')) {
+    const lower = character.toLowerCase();
+    if (/^[a-z0-9]$/.test(lower)) value += lower;
+    else if (ARABIC_NAME_MAP.has(character)) value += ARABIC_NAME_MAP.get(character);
+    else if (/[\u064B-\u065F\u0670]/.test(character)) continue;
+    else value += '_';
+  }
+  value = value.replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 32);
+  return value || `member_${zegoUserId(userId).slice(-8)}`;
+}
 const json=(res,status,data)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(data));};
 export function validAd(a) {
   if (!a || typeof a.enabled!=='boolean' || !['gold','diamond','shimmer','none'].includes(a.effect) || !['zoom','fade','pulse','static'].includes(a.motion)) return false;
@@ -109,6 +161,9 @@ export function validAd(a) {
 const validRoom = room => typeof room === 'string' && (roomIds.has(room) || Boolean(read('room:'+room)));
 const centralAdmin = createCentralAdminSystem({
   requireConfiguredMfa: true,
+  adminCredentialStorage: { load: () => read('admin:credentials'), save: value => write('admin:credentials', value) },
+  identity,
+  guestIdentity,
   ledgerStorage:{load:()=>read('finance:ledger'),save:value=>write('finance:ledger',value)},
   manageVoiceRoom(data) {
     if(!validRoom(data.room)) fail(404,'الغرفة غير موجودة');
@@ -162,6 +217,8 @@ createServer(async(req,res)=>{
       if(typeof room!=='string'||!room||(!roomIds.has(room)&&!read('room:'+room))) fail(404,'الغرفة غير موجودة');
       const roomCfg=getRoomConfig(room);
       const roomID='halaa_'+room, userID=user.id;
+      const providerRoomID=zegoRoomId(room);
+      const providerUserID=zegoUserId(userID);
       const role=user.isGuest
         ? (roomCfg.allowGuestMic && read('role:'+room+':'+userID)!=='listener' ? 'speaker' : 'listener')
         : roomRole(user,room);
@@ -173,9 +230,10 @@ createServer(async(req,res)=>{
       write('member:'+userID,{id:userID})
       const cfg=getRoomConfig(room);const roomConfig={micCount:cfg.micCount,roomLevel:cfg.roomLevel,levels:cfg.levels,allowGifts:cfg.allowGifts,allowChat:cfg.allowChat,allowGuestMic:cfg.allowGuestMic,welcomeMessage:cfg.welcomeMessage,allowGuestEntry:cfg.allowGuestEntry};
     try { const ip = clientIp(req); const meta = user.user_metadata || {}; upsertUser(db, { id: user.id, username: meta.username || meta.full_name || meta.nickname || user.email || user.id, display_name: meta.full_name || meta.name || meta.nickname || user.email || user.id, email: user.email || null, phone: user.phone || null, last_ip: ip, last_login_at: new Date().toISOString() }); if (ip) recordUserIp(db, user.id, ip, 'zego-token', req.headers['user-agent'] || null); } catch {}
-      const payload=JSON.stringify({room_id:roomID,privilege:{1:1,2:grant(role).canPublish?1:0},stream_id_list:null});
-      const token=generateZegoToken04(zegoAppId,userID,zegoServerSecret,900,payload);
-      return json(res,200,{roomConfig,appID:zegoAppId,roomID,userID,role,token,expiresIn:900,userName:String(user.user_metadata?.nickname || user.user_metadata?.display_name || user.email?.split('@')[0] || 'عضو').slice(0,60)});
+      const payload=JSON.stringify({room_id:providerRoomID,privilege:{1:1,2:grant(role).canPublish?1:0},stream_id_list:null});
+      const token=generateZegoToken04(zegoAppId,providerUserID,zegoServerSecret,900,payload);
+      const userName=String(user.user_metadata?.nickname || user.user_metadata?.display_name || user.email?.split('@')[0] || 'عضو').slice(0,60);
+      return json(res,200,{roomConfig,appID:zegoAppId,roomID,userID,providerRoomID,providerUserID,providerUserName:zegoUserName(userName,userID),role,token,expiresIn:900,userName});
     }
     if(req.method==='POST' && path==='/api/seat') {
       const user=await guestIdentity(req),data=await body(req);

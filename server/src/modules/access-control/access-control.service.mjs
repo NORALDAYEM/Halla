@@ -45,7 +45,7 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     nameAr: 'عرض لوحة القيادة',
     descriptionAr: 'الاطلاع على الإحصائيات العامة غير الحساسة',
     riskLevel: RISK_LEVELS.GENERAL,
-    requiresMfa: false,
+    requiresPasswordReauth: false,
     requiresApproval: false,
     requiresReason: false,
     mobileExecutable: true,
@@ -55,7 +55,7 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     nameAr: 'إدارة الغرف الصوتية',
     descriptionAr: 'تعديل إعدادات الغرفة والمقاعد وطرد أو كتم المخالفين ضمن النطاق المصرح به',
     riskLevel: RISK_LEVELS.OPERATIONAL,
-    requiresMfa: false,
+    requiresPasswordReauth: false,
     requiresApproval: false,
     requiresReason: false,
     mobileExecutable: true,
@@ -65,7 +65,7 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     nameAr: 'إدارة إعدادات الألعاب',
     descriptionAr: 'تفعيل أو تعطيل الألعاب وتعديل إعداداتها المعتمدة مسبقًا',
     riskLevel: RISK_LEVELS.OPERATIONAL,
-    requiresMfa: false,
+    requiresPasswordReauth: false,
     requiresApproval: false,
     requiresReason: true,
     mobileExecutable: true,
@@ -75,7 +75,7 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     nameAr: 'نشر وتعديل الثيمات',
     descriptionAr: 'إنشاء ومعاينة ونشر أو استعادة ثيمات التطبيق',
     riskLevel: RISK_LEVELS.OPERATIONAL,
-    requiresMfa: false,
+    requiresPasswordReauth: false,
     requiresApproval: false,
     requiresReason: true,
     mobileExecutable: true,
@@ -85,7 +85,7 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     nameAr: 'تعديل إعدادات التطبيق عن بعد',
     descriptionAr: 'تحديث الإعدادات والخصائص عن بعد ومزامنتها مع الأجهزة',
     riskLevel: RISK_LEVELS.SENSITIVE_ADMIN,
-    requiresMfa: true,
+    requiresPasswordReauth: true,
     requiresApproval: false,
     requiresReason: true,
     mobileExecutable: true,
@@ -95,7 +95,7 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     nameAr: 'الاطلاع على بيانات الوكالة',
     descriptionAr: 'عرض تفاصيل وإحصائيات الوكالة ضمن النطاق المحدد',
     riskLevel: RISK_LEVELS.SENSITIVE_ADMIN,
-    requiresMfa: false,
+    requiresPasswordReauth: false,
     requiresApproval: false,
     requiresReason: false,
     mobileExecutable: true,
@@ -105,7 +105,7 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     nameAr: 'حظر الحسابات',
     descriptionAr: 'حظر أو تجميد حسابات المستخدمين المخالفين',
     riskLevel: RISK_LEVELS.SENSITIVE_ADMIN,
-    requiresMfa: true,
+    requiresPasswordReauth: true,
     requiresApproval: false,
     requiresReason: true,
     mobileExecutable: true,
@@ -115,21 +115,21 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     nameAr: 'منح وتعديل الرتب والصلاحيات',
     descriptionAr: 'تعيين الرتب الإدارية وتعديل الصلاحيات ضمن التفويض الممنوح',
     riskLevel: RISK_LEVELS.SENSITIVE_ADMIN,
-    requiresMfa: true,
+    requiresPasswordReauth: true,
     requiresApproval: true,
     requiresReason: true,
     mobileExecutable: true,
   },
   'finance.outbox.manage': {
     code: 'finance.outbox.manage', nameAr: 'إعادة محاولة تسليم حدث مالي', riskLevel: RISK_LEVELS.SENSITIVE_ADMIN,
-    requiresMfa: true, requiresReason: true, requiresApproval: false, mobileExecutable: true,
+    requiresPasswordReauth: true, requiresReason: true, requiresApproval: false, mobileExecutable: true,
   },
   'finance.wallet.read': {
     code: 'finance.wallet.read',
     nameAr: 'عرض أرصدة المحافظ',
     descriptionAr: 'الاطلاع على أرصدة العملات والجواهر',
     riskLevel: RISK_LEVELS.SENSITIVE_ADMIN,
-    requiresMfa: false,
+    requiresPasswordReauth: false,
     requiresApproval: false,
     requiresReason: false,
     mobileExecutable: true,
@@ -139,7 +139,7 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     nameAr: 'إضافة رصيد مالي',
     descriptionAr: 'إضافة عملات أو جواهر عبر دفتر مزدوج القيد بموافقة مزدوجة',
     riskLevel: RISK_LEVELS.CRITICAL_FINANCIAL_SECURITY,
-    requiresMfa: true,
+    requiresPasswordReauth: true,
     requiresApproval: true,
     requiresReason: true,
     mobileExecutable: true,
@@ -149,7 +149,7 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     nameAr: 'خصم رصيد مالي',
     descriptionAr: 'خصم عملات أو جواهر عبر دفتر مزدوج القيد بموافقة مزدوجة',
     riskLevel: RISK_LEVELS.CRITICAL_FINANCIAL_SECURITY,
-    requiresMfa: true,
+    requiresPasswordReauth: true,
     requiresApproval: true,
     requiresReason: true,
     mobileExecutable: true,
@@ -159,7 +159,7 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     nameAr: 'مركز التحكم في الطوارئ',
     descriptionAr: 'تفعيل أو إيقاف إجراءات الطوارئ المحددة لخاصية معينة',
     riskLevel: RISK_LEVELS.CRITICAL_FINANCIAL_SECURITY,
-    requiresMfa: true,
+    requiresPasswordReauth: true,
     requiresApproval: false,
     requiresReason: true,
     mobileExecutable: true,
@@ -169,7 +169,7 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     nameAr: 'نقل ملكية التطبيق',
     descriptionAr: 'عملية سيادية محمية لا تُنفذ مباشرة من الهاتف وتتطلب مسار بنية تحتية معتمد',
     riskLevel: RISK_LEVELS.SOVEREIGN,
-    requiresMfa: true,
+    requiresPasswordReauth: true,
     requiresApproval: true,
     requiresReason: true,
     mobileExecutable: false,
@@ -179,7 +179,7 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     nameAr: 'تدوير مفاتيح الخدمات',
     descriptionAr: 'تدوير مفاتيح الخادم والبنية التحتية عبر طلب آمن معتمد فقط',
     riskLevel: RISK_LEVELS.SOVEREIGN,
-    requiresMfa: true,
+    requiresPasswordReauth: true,
     requiresApproval: true,
     requiresReason: true,
     mobileExecutable: false,
@@ -295,7 +295,7 @@ export class AccessControlService {
   hasPermissionRaw(actor, permissionCode, reqScope) {
     if (!actor || !actor.isActive) return { allowed: false, canDelegate: false, conditions: {} };
     if (actor.isSuperOwner) {
-      return { allowed: true, canDelegate: true, conditions: { requireMfa: true } };
+      return { allowed: true, canDelegate: true, conditions: { requirePasswordReauth: true } };
     }
 
     const nowMs = Date.now();
@@ -396,11 +396,11 @@ export class AccessControlService {
       throw createError(`FORBIDDEN: Permission denied for ${action}`, 403);
     }
 
-    // 6. Enforce security requirements (MFA, reason, financial limits, approval)
+    // 6. Enforce security requirements (password re-authentication, reason, financial limits, approval)
     const cond = evalResult.conditions || {};
-    const requiresMfa = permMeta.requiresMfa || cond.requireMfa || permMeta.riskLevel >= RISK_LEVELS.CRITICAL_FINANCIAL_SECURITY;
-    if (requiresMfa && !session.mfaVerified) {
-      throw createError('FORBIDDEN: MFA re-authentication required for this sensitive operation', 403);
+    const requiresPasswordReauth = permMeta.requiresPasswordReauth || cond.requirePasswordReauth || permMeta.riskLevel >= RISK_LEVELS.CRITICAL_FINANCIAL_SECURITY;
+    if (requiresPasswordReauth && !session.stepUpVerified) {
+      throw createError('FORBIDDEN: Password re-authentication required for this sensitive operation', 403);
     }
 
     const requiresReason = permMeta.requiresReason || cond.requireReason;

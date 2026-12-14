@@ -162,8 +162,8 @@ export class HallaFinancialOutboxEngine {
     amount = 0,
     targetUserId = null,
     source = 'SERVER',
-    mfaVerified = false,
-    requireMfaAbove = 5000,
+    stepUpVerified = false,
+    requireStepUpAbove = 5000,
     scope = { type: 'GLOBAL' },
   } = {}) {
     const normalizedSource = String(source || 'SERVER').toUpperCase();
@@ -231,17 +231,17 @@ export class HallaFinancialOutboxEngine {
       throw createFinancialError(`ABAC amount limit exceeded (${numericAmount} > ${policy.maxAmount})`, 403, 'ABAC_LIMIT_EXCEEDED');
     }
 
-    if (action !== 'wallet.self.spend' && numericAmount >= requireMfaAbove && !mfaVerified && !actor?.isSuperOwner) {
+    if (action !== 'wallet.self.spend' && numericAmount >= requireStepUpAbove && !stepUpVerified && !actor?.isSuperOwner) {
       this.recordAudit({
         actorId,
         actorRole: role,
         action,
         targetId: targetUserId,
         status: 'DENIED',
-        reason: 'ABAC_MFA_REQUIRED',
-        metadata: { amount: numericAmount, requireMfaAbove },
+        reason: 'ABAC_PASSWORD_REAUTH_REQUIRED',
+        metadata: { amount: numericAmount, requireStepUpAbove },
       });
-      throw createFinancialError('ABAC policy requires MFA verification for high-value financial operation', 403, 'ABAC_MFA_REQUIRED');
+      throw createFinancialError('ABAC policy requires password re-authentication for high-value financial operation', 403, 'ABAC_PASSWORD_REAUTH_REQUIRED');
     }
 
     return { allowed: true, actorId, role, action, scope };

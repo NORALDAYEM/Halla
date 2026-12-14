@@ -83,6 +83,7 @@ List<dynamic> _roomLevels = const [];
     _cfg = widget.initialConfig;
     _serverCtrl = TextEditingController(text: _cfg.serverEndpoint);
     _tokenCtrl = TextEditingController();
+    widget.api.requestAdminPassword = _requestAdminPassword;
     _loadLogs();
   }
 
@@ -103,7 +104,33 @@ List<dynamic> _roomLevels = const [];
     _imgUrlCtrl.dispose();
 _roomIdCtrl.dispose();
 _roomWelcomeCtrl.dispose();
+    widget.api.requestAdminPassword = null;
     super.dispose();
+  }
+
+  Future<String?> _requestAdminPassword() async {
+    final passwordCtrl = TextEditingController();
+    final password = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تأكيد إجراء حساس'),
+        content: TextField(
+          controller: passwordCtrl,
+          autofocus: true,
+          obscureText: true,
+          decoration: const InputDecoration(labelText: 'كلمة مرور الإدارة'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('إلغاء')),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(passwordCtrl.text),
+            child: const Text('تأكيد'),
+          ),
+        ],
+      ),
+    );
+    passwordCtrl.dispose();
+    return password;
   }
 
   Future<void> _saveAll(String note) async {
@@ -150,11 +177,100 @@ _roomWelcomeCtrl.dispose();
       ),
     );
   }
+  Future<void> _editAdminCredentials() async {
+    final currentCtrl = TextEditingController();
+    final usernameCtrl = TextEditingController(text: widget.username);
+    final passwordCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    String? errorText;
+    bool saving = false;
+    final updated = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('تعديل حساب الإدارة الموحد'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: currentCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
+                const SizedBox(height: 8),
+                TextField(controller: usernameCtrl, textDirection: TextDirection.ltr, decoration: const InputDecoration(labelText: 'اسم المستخدم الجديد')),
+                const SizedBox(height: 8),
+                TextField(controller: passwordCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
+                const SizedBox(height: 8),
+                TextField(controller: confirmCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة')),
+                if (errorText != null) ...[
+                  const SizedBox(height: 8),
+                  Text(errorText!, style: const TextStyle(color: Color(0xFFFCA5A5))),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.of(ctx).pop(false), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: saving ? null : () async {
+                final nextUsername = usernameCtrl.text.trim();
+                final nextPassword = passwordCtrl.text;
+                if (currentCtrl.text.isEmpty) {
+                  setDialogState(() => errorText = 'أدخل كلمة المرور الحالية');
+                  return;
+                }
+                if (!RegExp(r'^[A-Za-z0-9_]{3,32}$').hasMatch(nextUsername)) {
+                  setDialogState(() => errorText = 'اسم المستخدم يجب أن يتكون من 3 إلى 32 حرفاً أو رقماً');
+                  return;
+                }
+                if (nextPassword.length < 6 || nextPassword.length > 256) {
+                  setDialogState(() => errorText = 'كلمة المرور يجب أن تتكون من 6 أحرف على الأقل');
+                  return;
+                }
+                if (nextPassword != confirmCtrl.text) {
+                  setDialogState(() => errorText = 'تأكيد كلمة المرور غير مطابق');
+                  return;
+                }
+                setDialogState(() { saving = true; errorText = null; });
+                try {
+                  await _centralApi.updateAdminCredentials(
+                    currentPassword: currentCtrl.text,
+                    username: nextUsername,
+                    password: nextPassword,
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop(true);
+                } catch (error) {
+                  final raw = error.toString();
+                  setDialogState(() {
+                    saving = false;
+                    errorText = raw.contains('Current password')
+                        ? 'كلمة المرور الحالية غير صحيحة.'
+                        : raw.contains('CONFLICT')
+                            ? 'اسم المستخدم مستخدم بالفعل.'
+                            : 'تعذر حفظ بيانات الدخول. تحقق من الاتصال ثم أعد المحاولة.';
+                  });
+                }
+              },
+              child: Text(saving ? 'جارٍ الحفظ…' : 'حفظ البيانات'),
+            ),
+          ],
+        ),
+      ),
+    );
+    currentCtrl.dispose();
+    usernameCtrl.dispose();
+    passwordCtrl.dispose();
+    confirmCtrl.dispose();
+    if (updated == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم تحديث الحساب الموحد. سجّل الدخول مرة أخرى بالبيانات الجديدة.')),
+      );
+      widget.onLogout();
+    }
+  }
+
   Future<void> _openCentralControlPanel() async {
     if (!_centralApi.isAuthenticated) {
       final userCtrl = TextEditingController();
 final passCtrl = TextEditingController();
-final totpCtrl = TextEditingController();
 String? errorText;
 bool loading = false;
 final ok = await showDialog<bool>(
@@ -169,8 +285,6 @@ children: [
 TextField(controller: userCtrl, decoration: const InputDecoration(labelText: 'اسم المستخدم')),
 const SizedBox(height: 8),
 TextField(controller: passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور')),
-const SizedBox(height: 8),
-TextField(controller: totpCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'رمز TOTP')),
 if (errorText != null) ...[
 const SizedBox(height: 8),
 Text(errorText!, style: const TextStyle(color: Colors.red)),
@@ -184,7 +298,7 @@ ElevatedButton(
 onPressed: loading ? null : () async {
 setDialogState(() { loading = true; errorText = null; });
 try {
-await _centralApi.login(username: userCtrl.text.trim(), password: passCtrl.text, totpCode: totpCtrl.text.trim());
+ await _centralApi.login(username: userCtrl.text.trim(), password: passCtrl.text);
 if (ctx.mounted) Navigator.of(ctx).pop(true);
 } catch (e) {
 setDialogState(() { loading = false; errorText = e.toString(); });
@@ -198,7 +312,6 @@ child: loading ? const SizedBox(width: 16, height: 16, child: CircularProgressIn
 );
 userCtrl.dispose();
 passCtrl.dispose();
-totpCtrl.dispose();
 if (ok != true || !_centralApi.isAuthenticated) return;
 }
 if (!mounted) return;
@@ -1153,6 +1266,22 @@ label: const Text('حفظ وتطبيق إعدادات الغرف'),
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
+        _card(
+          title: 'حساب الإدارة الموحد',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('يستخدم هذا الحساب للوحة الإدارة والدخول الإداري إلى الغرف من تطبيق هلا.'),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: _editAdminCredentials,
+                icon: const Icon(Icons.manage_accounts_rounded),
+                label: const Text('تعديل اسم المستخدم وكلمة المرور'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
         _card(
           title: 'سجل الأمان والعمليات',
           child: Column(

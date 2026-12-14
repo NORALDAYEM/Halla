@@ -7,9 +7,10 @@ import {once} from 'node:events';
 test('room and advert permissions are enforced by the server', async t=>{
   const auth=createServer((req,res)=>{
     const id=req.headers.authorization?.slice(7);
-    if(!['host','guest','admin'].includes(id)){res.writeHead(401);return res.end();}
+    if(!['host','guest','admin','uuiduser'].includes(id)){res.writeHead(401);return res.end();}
     res.setHeader('content-type','application/json');
-    res.end(JSON.stringify({id,email_confirmed_at:'today',app_metadata:{halaa_admin:id==='admin'}}));
+    const userId=id==='uuiduser'?'123e4567-e89b-12d3-a456-426614174000':id;
+    res.end(JSON.stringify({id:userId,email_confirmed_at:'today',app_metadata:{halaa_admin:id==='admin'},user_metadata:{nickname:'أحمد الحاج'}}));
   }).listen(0,'127.0.0.1');
   await once(auth,'listening');t.after(()=>auth.close());
   const port=31872, base='http://127.0.0.1:'+port;
@@ -28,6 +29,7 @@ test('room and advert permissions are enforced by the server', async t=>{
   assert.equal((await post('zego-token','guest',{room:'unknown'})).status,404);
   const zego=await (await post('zego-token','guest',{room:'r1',userID:'admin'})).json();
   assert.equal(zego.userID,'guest');assert.equal(zego.role,'listener');assert.equal(zego.roomID,'halaa_r1');
+  assert.equal(zego.providerUserID,'guest');assert.equal(zego.providerRoomID,'halaa_r1');
   assert.ok(zego.token.startsWith('04'));
   assert.equal(zego.appID,828861219);
   const bytes=Buffer.from(zego.token.slice(2),'base64');
@@ -38,6 +40,17 @@ test('room and advert permissions are enforced by the server', async t=>{
   assert.equal(decrypted.user_id,'guest');
   assert.deepEqual(JSON.parse(decrypted.payload).privilege,{'1':1,'2':0});
   assert.equal(decrypted.expire-decrypted.ctime,900);
+  const uuidSession=await (await post('zego-token','uuiduser',{room:'r1'})).json();
+  assert.equal(uuidSession.userID,'123e4567-e89b-12d3-a456-426614174000');
+  assert.equal(uuidSession.providerUserID,'123e4567e89b12d3a456426614174000');
+  assert.equal(uuidSession.providerRoomID,'halaa_r1');
+  assert.equal(uuidSession.providerUserName,'ahmd_alhaj');
+  const uuidBytes=Buffer.from(uuidSession.token.slice(2),'base64');
+  const uuidIvLength=uuidBytes.readUInt16BE(8),uuidIv=uuidBytes.subarray(10,10+uuidIvLength);
+  const uuidDecipher=crypto.createDecipheriv('aes-256-cbc',Buffer.from('0123456789abcdef0123456789abcdef'),uuidIv);
+  const uuidToken=JSON.parse(Buffer.concat([uuidDecipher.update(uuidBytes.subarray(12+uuidIvLength)),uuidDecipher.final()]));
+  assert.equal(uuidToken.user_id,uuidSession.providerUserID);
+  assert.equal(JSON.parse(uuidToken.payload).room_id,uuidSession.providerRoomID);
   assert.equal((await post('seat','guest',{room:'r1',action:'take',index:0})).status,403);
   assert.equal((await post('seat','guest',{room:'r1',action:'take',index:1})).status,200);
   assert.equal((await post('seat','host',{room:'r1',action:'take',index:1})).status,409);

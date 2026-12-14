@@ -172,8 +172,8 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
     }
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HalaaLiveRoomScreen(
       roomId: id, title: title, serverEndpoint: widget.config.serverEndpoint,
-      accessToken: widget.authService.currentSession == null ? null : widget.authService.accessToken,
-      onSignIn: widget.authService.currentSession == null ? widget.onLogout : null,
+      accessToken: widget.authService.isSignedIn ? widget.authService.accessToken : null,
+      onSignIn: widget.authService.isSignedIn ? null : widget.onLogout,
     )));
   }
 
@@ -457,14 +457,14 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
   Widget _momentsTab() {
    return HalaaMomentsTab(
      displayName: widget.displayName,
-     onSignIn: widget.authService.currentSession == null ? widget.onLogout : null,
+     onSignIn: widget.authService.isSignedIn ? null : widget.onLogout,
    );
   }
 
   Widget _chatTab() {
    return HalaaDirectChatTab(
      displayName: widget.displayName,
-     onSignIn: widget.authService.currentSession == null ? widget.onLogout : null,
+     onSignIn: widget.authService.isSignedIn ? null : widget.onLogout,
    );
   }
 

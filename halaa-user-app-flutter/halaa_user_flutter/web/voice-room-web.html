@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#160d25">
+  <title>غرفة هلا الصوتية</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body {
+      background: #160d25;
+      color: #f8f5fc;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    #root { position: relative; direction: ltr; }
+    #boot, #error {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      gap: 12px;
+      padding: 22px;
+      text-align: center;
+      direction: rtl;
+      color: #e8e2f1;
+    }
+    #boot { background: #160d25; }
+    #error {
+      display: none;
+      z-index: 10;
+      background: rgba(22, 13, 37, .96);
+    }
+    #error strong { color: #80dfd0; font-size: 16px; }
+    #error button {
+      justify-self: center;
+      min-height: 40px;
+      padding: 0 18px;
+      border: 0;
+      border-radius: 999px;
+      background: #80dfd0;
+      color: #173b3b;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+  <script src="https://unpkg.com/@zegocloud/zego-uikit-prebuilt@2.17.1/zego-uikit-prebuilt.js"></script>
+</head>
+<body>
+  <div id="root">
+    <div id="boot">جارٍ تهيئة الاتصال بالغرفة…</div>
+    <div id="error" role="alert">
+      <strong>تعذّر تشغيل الغرفة</strong>
+      <span id="errorMessage">تحقق من اتصال الإنترنت ثم أعد المحاولة.</span>
+      <button type="button" onclick="window.location.reload()">إعادة المحاولة</button>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const root = document.getElementById('root');
+      const boot = document.getElementById('boot');
+      const error = document.getElementById('error');
+      const errorMessage = document.getElementById('errorMessage');
+      let activeRoom = null;
+      let activeRoomId = '';
+
+      function showError(message) {
+        errorMessage.textContent = message;
+        error.style.display = 'grid';
+        boot.style.display = 'none';
+      }
+
+      async function startRoom(data) {
+        const appID = Number(data.appID);
+        const roomID = String(data.roomID || '');
+        const userID = String(data.userID || '');
+        const token = String(data.token || '');
+        const userName = String(data.userName || 'عضو هلا');
+        if (!Number.isSafeInteger(appID) || !roomID || !userID || !token) {
+          showError('بيانات الدخول إلى الغرفة غير مكتملة. أعد تحميل الغرفة.');
+          return;
+        }
+        if (!/^[A-Za-z0-9_]{1,64}$/.test(roomID) || !/^[A-Za-z0-9_]{1,64}$/.test(userID)) {
+          showError('تعذّر التحقق من معرّفات الغرفة. حدّث تطبيق هلا ثم أعد المحاولة.');
+          return;
+        }
+        if (typeof ZegoUIKitPrebuilt === 'undefined') {
+          showError('تعذّر تحميل خدمة الصوت. تحقق من اتصال الإنترنت ثم أعد المحاولة.');
+          return;
+        }
+
+        boot.style.display = 'grid';
+        error.style.display = 'none';
+        boot.textContent = 'جارٍ الانضمام إلى الغرفة…';
+        try {
+          if (activeRoom && typeof activeRoom.destroy === 'function') activeRoom.destroy();
+          const kitToken = ZegoUIKitPrebuilt.generateKitTokenForProduction(
+            appID, token, roomID, userID, userName
+          );
+          activeRoom = ZegoUIKitPrebuilt.create(kitToken);
+          activeRoomId = roomID;
+          const role = data.role === 'owner' || data.role === 'admin'
+            ? ZegoUIKitPrebuilt.Host
+            : ZegoUIKitPrebuilt.Audience;
+          activeRoom.joinRoom({
+            container: root,
+            scenario: { mode: ZegoUIKitPrebuilt.LiveStreaming, config: { role } },
+            turnOnCameraWhenJoining: false,
+            showMyCameraToggleButton: false,
+            showScreenSharingButton: false,
+            turnOnMicrophoneWhenJoining: false,
+            showTextChat: false,
+            showUserList: true,
+            showPreJoinView: true,
+          });
+          boot.style.display = 'none';
+        } catch (cause) {
+          showError(cause && cause.message ? cause.message : 'تحقق من الاتصال ثم أعد المحاولة.');
+        }
+      }
+
+      window.addEventListener('message', async (event) => {
+        if (event.source !== window.parent || event.origin !== window.location.origin) return;
+        let data = event.data;
+        if (typeof data === 'string') {
+          try { data = JSON.parse(data); } catch (_) { return; }
+        }
+        if (!data || typeof data !== 'object') return;
+        if (data.type === 'halaa-room-session') {
+          await startRoom(data);
+          return;
+        }
+        if (data.type === 'halaa-room-renew-token' && activeRoom && data.token) {
+          try {
+            await activeRoom.express.renewToken(String(data.token), activeRoomId);
+          } catch (_) {
+            showError('انتهت صلاحية الاتصال. أعد تحميل الغرفة للاتصال من جديد.');
+          }
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

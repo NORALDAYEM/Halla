@@ -37,13 +37,10 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   bool _isSubmitting = false;
   String? _error;
 
-  final _totp = TextEditingController();
-  
   @override
   void dispose() {
     _userCtrl.dispose();
     _passCtrl.dispose();
-    _totp.dispose();
     super.dispose();
   }
 
@@ -52,13 +49,8 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     final user = _userCtrl.text.trim();
     // Passwords are opaque secrets; trimming changes the credential.
     final password = _passCtrl.text;
-    final code = _totp.text.trim();
     if (user.isEmpty || password.isEmpty) {
       setState(() => _error = 'يرجى إدخال اسم المستخدم وكلمة المرور');
-      return;
-    }
-    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
-      setState(() => _error = 'أدخل رمز التحقق المكوّن من 6 أرقام.');
       return;
     }
 
@@ -70,7 +62,6 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       await widget.api.login(
         username: user,
         password: password,
-        totpCode: code,
       );
       if (!mounted) return;
       widget.onAuthenticated(user);
@@ -79,12 +70,10 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       final message = error.toString().replaceFirst('Exception: ', '');
       final normalized = message.toUpperCase();
       final userMessage = normalized.contains('ADMIN_AUTH_NOT_CONFIGURED')
-          ? 'حساب الإدارة غير مهيأ على الخادم. يلزم ضبط بيانات المالك ورمز المصادقة الثنائية.'
+          ? 'حساب الإدارة غير مهيأ على الخادم. يلزم ضبط اسم المستخدم وكلمة المرور.'
           : normalized.contains('INVALID ADMINISTRATIVE CREDENTIALS')
-              ? 'تعذر التحقق من بيانات الإدارة. راجع اسم المستخدم وكلمة المرور ورمز المصادقة.'
-              : normalized.contains('VALID MFA TOTP CODE')
-                  ? 'أدخل رمز المصادقة الحالي المكوّن من 6 أرقام.'
-                  : message;
+              ? 'تعذر التحقق من اسم المستخدم أو كلمة المرور.'
+              : message;
       setState(() => _error = userMessage);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
@@ -295,21 +284,6 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                                       ),
                                     ),
                                   ),
-                                  TextField(
-                                    controller: _totp,
-                                    keyboardType: TextInputType.number,
-                                    maxLength: 6,
-                                    textInputAction: TextInputAction.done,
-                                    onSubmitted: (_) => _submit(),
-                                    style: const TextStyle(color: Colors.white),
-                                    decoration: const InputDecoration(
-                                      labelText: 'رمز التحقق (مطلوب)',
-                                      labelStyle: TextStyle(color: Color(0xFFD6F4F7)),
-                                      helperText: 'أدخل الرمز الحالي من تطبيق المصادقة',
-                                      helperStyle: TextStyle(color: Color(0xFFB7D1D5)),
-                                      counterText: '',
-                                    ),
-                                  ),
                                   const SizedBox(height: 14),
                                   InkWell(
                                     onTap: _isSubmitting ? null : _submit,
@@ -345,7 +319,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                                       style: const TextStyle(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w700,
-                                        color: Color(0xFFDC2626),
+                                        color: Color(0xFFFCA5A5),
                                       ),
                                     ),
                                   ],

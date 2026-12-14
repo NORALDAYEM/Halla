@@ -7,6 +7,7 @@ class HalaaStorage {
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
   static const _cfgKey = 'halla.exact.flutter.config.v3';
   static const _memberAuthKey = 'halla.exact.flutter.member.v3';
+  static const _adminSessionKey = 'halla.exact.flutter.admin.session.v1';
   static const _logsKey = 'halla.exact.flutter.logs.v3';
 
   Future<HalaaConfig> loadConfig() async {
@@ -52,6 +53,24 @@ await _secureStorage.delete(key: _memberAuthKey);
 await _secureStorage.write(key: _memberAuthKey, value: u);
 }
 }
+
+Future<Map<String, dynamic>?> getAdminRoomSession() async {
+  final raw = await _secureStorage.read(key: _adminSessionKey);
+  if (raw == null || raw.isEmpty) return null;
+  try {
+    final decoded = jsonDecode(raw);
+    return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+  } catch (_) {
+    await _secureStorage.delete(key: _adminSessionKey);
+    return null;
+  }
+}
+
+Future<void> saveAdminRoomSession(Map<String, dynamic> session) =>
+    _secureStorage.write(key: _adminSessionKey, value: jsonEncode(session));
+
+Future<void> clearAdminRoomSession() =>
+    _secureStorage.delete(key: _adminSessionKey);
 
   Future<List<String>> loadLogs() async {
     final p = await SharedPreferences.getInstance();

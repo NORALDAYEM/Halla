@@ -1,12 +1,13 @@
-import 'package:flutter/services.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:html' as html;
+import 'dart:ui_web' as ui_web;
+
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'halaa_room_theme_engine.dart';
 
-// The bundled live-audio SDK supports Android and iOS, so web builds explain
-// the supported path and preserve the selected room for the mobile app.
-class HalaaRoomKit extends StatelessWidget {
+class HalaaRoomKit extends StatefulWidget {
   const HalaaRoomKit({
     super.key,
     required this.session,
@@ -29,105 +30,176 @@ class HalaaRoomKit extends StatelessWidget {
   final String roomTitle;
   final VoidCallback? onSignIn;
 
-  String get _roomId => '${session['roomID'] ?? session['room'] ?? ''}'.trim();
+  @override
+  State<HalaaRoomKit> createState() => _HalaaRoomKitState();
+}
 
-  Future<void> _openMobileDownload(BuildContext context) async {
-    final uri = Uri.parse(
-      'https://noraldayem.github.io/Halla/mobile-update.html?app=user_app',
+class _HalaaRoomKitState extends State<HalaaRoomKit> {
+  static int _nextViewId = 0;
+
+  late final String _viewType;
+  late final html.IFrameElement _frame;
+  Timer? _renewTimer;
+  bool _renewing = false;
+  String? _renewError;
+
+  String get _roomId =>
+      '${widget.session['providerRoomID'] ?? widget.session['roomID'] ?? ''}';
+  String get _userId =>
+      '${widget.session['providerUserID'] ?? widget.session['userID'] ?? ''}';
+  String get _userName =>
+      '${widget.session['providerUserName'] ?? widget.session['userName'] ?? 'عضو هلا'}';
+  String get _role => '${widget.session['role'] ?? 'listener'}';
+
+  @override
+  void initState() {
+    super.initState();
+    _viewType = 'halaa-live-room-${_nextViewId++}';
+    _frame = html.IFrameElement()
+      ..title = 'غرفة هلا الصوتية'
+      ..allow = 'microphone; autoplay; encrypted-media'
+      ..style.border = '0'
+      ..style.width = '100%'
+      ..style.height = '100%'
+      ..src = Uri.base.resolve('voice-room-web.html').toString();
+    _frame.onLoad.listen((_) => _sendSession());
+    ui_web.platformViewRegistry.registerViewFactory(
+      _viewType,
+      (int _) => _frame,
     );
+    _renewTimer = Timer.periodic(
+      const Duration(minutes: 10),
+      (_) => unawaited(_renewRoomToken()),
+    );
+  }
+
+  Map<String, dynamic> _sessionMessage() => {
+        'type': 'halaa-room-session',
+        'appID': widget.session['appID'] ?? 828861219,
+        'roomID': _roomId,
+        'userID': _userId,
+        'userName': _userName,
+        'role': _role,
+        'token': '${widget.session['token'] ?? ''}',
+        'title': widget.roomTitle,
+      };
+
+  void _sendSession() {
+    if (!mounted) return;
+    _frame.contentWindow?.postMessage(
+      jsonEncode(_sessionMessage()),
+      Uri.base.origin,
+    );
+  }
+
+  Future<void> _renewRoomToken() async {
+    if (!mounted || _renewing) return;
+    _renewing = true;
     try {
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (opened || !context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذّر فتح صفحة تحميل تطبيق هلا')),
+      final session = await widget.renew();
+      final token = '${session['token'] ?? ''}'.trim();
+      if (token.isEmpty) throw StateError('لم يصل رمز اتصال جديد');
+      _frame.contentWindow?.postMessage(
+        jsonEncode({'type': 'halaa-room-renew-token', 'token': token}),
+        Uri.base.origin,
       );
+      if (mounted) setState(() => _renewError = null);
     } catch (_) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذّر فتح صفحة تحميل تطبيق هلا')),
-      );
+      if (mounted) {
+        setState(() => _renewError = 'تعذّر تحديث الاتصال الصوتي. أعد تحميل الغرفة.');
+      }
+    } finally {
+      _renewing = false;
     }
   }
 
-  Future<void> _copyRoomId(BuildContext context) async {
-    if (_roomId.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: _roomId));
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تم نسخ رقم الغرفة')),
-    );
+  void _reloadRoom() {
+    setState(() => _renewError = null);
+    _frame.src = Uri.base
+        .replace(
+          path: Uri.base.resolve('voice-room-web.html').path,
+          queryParameters: {'reload': DateTime.now().microsecondsSinceEpoch.toString()},
+        )
+        .toString();
+  }
+
+  @override
+  void dispose() {
+    _renewTimer?.cancel();
+    _frame.src = 'about:blank';
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: HalaaGlassBox(
-            theme: HalaaRoomThemeConfig.defaultPurple,
-            opacity: 0.72,
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.headphones_rounded,
-                  color: Color(0xFF68E1FF),
-                  size: 42,
+    final theme = HalaaRoomThemeConfig.defaultPurple;
+    return Scaffold(
+      backgroundColor: theme.bgDark,
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF1B1130),
+        foregroundColor: Colors.white,
+        title: Text(
+          widget.roomTitle.isEmpty ? 'الغرفة الصوتية' : widget.roomTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'إعادة تحميل الغرفة',
+            onPressed: _reloadRoom,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(child: HtmlElementView(viewType: _viewType)),
+          SafeArea(
+            top: false,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
+              decoration: const BoxDecoration(
+                color: Color(0xFF160D25),
+                border: Border(
+                  top: BorderSide(color: Color(0x553B2A59)),
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  roomTitle.isEmpty ? 'الغرفة الصوتية' : roomTitle,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.info_outline_rounded,
+                    color: Color(0xFF68E1FF),
+                    size: 18,
                   ),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'تحتاج الغرف الصوتية إلى تطبيق هلا على الهاتف. استخدم البريد ثم اربط Facebook من إعدادات أمان الحساب للوصول إلى الحساب نفسه. بعد التثبيت افتح الغرفة باسمها أو رقمها.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white70, height: 1.55),
-                ),
-                if (_roomId.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  TextButton.icon(
-                    onPressed: () => _copyRoomId(context),
-                    icon: const Icon(Icons.copy_rounded, size: 17),
-                    label: Text('نسخ رقم الغرفة $_roomId'),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: () => _openMobileDownload(context),
-                    icon: const Icon(Icons.download_rounded),
-                    label: const Text('تحميل أو تحديث تطبيق هلا'),
-                  ),
-                ),
-                if (onSignIn != null) ...[
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.of(context).maybePop();
-                        onSignIn?.call();
-                      },
-                      icon: const Icon(Icons.login_rounded),
-                      label: const Text('الدخول بحسابي'),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _renewError ??
+                          'يمكنك الاستماع من المتصفح. لطلب المايك استخدم تطبيق هلا.',
+                      style: TextStyle(
+                        color: _renewError == null
+                            ? const Color(0xFFE8E2F1)
+                            : const Color(0xFFFFB4AB),
+                        fontSize: 12,
+                        height: 1.35,
+                      ),
                     ),
                   ),
+                  if (_renewError != null)
+                    IconButton(
+                      tooltip: 'إعادة تحميل الغرفة',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _reloadRoom,
+                      icon: const Icon(Icons.refresh_rounded, size: 19),
+                      color: const Color(0xFF80DFD0),
+                    ),
                 ],
-              ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

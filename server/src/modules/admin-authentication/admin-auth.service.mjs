@@ -6,59 +6,6 @@ function createError(message, statusCode) {
   return err;
 }
 
-function decodeTotpSecret(secret) {
-  const normalized = String(secret || '').replace(/\s+/g, '').replace(/=+$/g, '').toUpperCase();
-  // Generated bootstrap secrets are 20-byte hex. Accept standard Base32 secrets too.
-  if (/^(?:[0-9A-F]{32}|[0-9A-F]{40})$/.test(normalized)) {
-    return Buffer.from(normalized, 'hex');
-  }
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let buffer = 0;
-  let bits = 0;
-  const bytes = [];
-  for (const char of normalized) {
-    const value = alphabet.indexOf(char);
-    if (value < 0) return Buffer.alloc(0);
-    buffer = (buffer << 5) | value;
-    bits += 5;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes.push((buffer >> bits) & 0xff);
-      buffer &= (1 << bits) - 1;
-    }
-  }
-  return Buffer.from(bytes);
-}
-
-/** Pure node:crypto RFC 6238 TOTP generator/verifier (30s window, 6 digits). */
-export function generateTotpCode(secret, timestampMs = Date.now()) {
-  const key = decodeTotpSecret(secret);
-  if (key.length === 0) throw new Error('Invalid TOTP secret');
-  const step = Math.floor(timestampMs / 30000);
-  const buf = Buffer.alloc(8);
-  buf.writeBigUInt64BE(BigInt(step));
-  const hmac = crypto.createHmac('sha1', key).update(buf).digest();
-  const offset = hmac[hmac.length - 1] & 0x0f;
-  const code = ((hmac.readUInt32BE(offset) & 0x7fffffff) % 1000000).toString().padStart(6, '0');
-  return code;
-}
-
-export function verifyTotpCode(secret, inputCode, timestampMs = Date.now()) {
-  const clean = String(inputCode || '').trim();
-  if (!/^\d{6}$/.test(clean)) return false;
-  try {
-    for (const drift of [-30000, 0, 30000]) {
-      const expected = generateTotpCode(secret, timestampMs + drift);
-      if (crypto.timingSafeEqual(Buffer.from(clean), Buffer.from(expected))) {
-        return true;
-      }
-    }
-  } catch {
-    return false;
-  }
-  return false;
-}
-
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
@@ -80,12 +27,13 @@ export function verifyPassword(password, storedHash) {
  * - Strictly separate from normal user sessions
  * - Short-lived access tokens + refresh token rotation
  * - Instant server-side session revocation & permission epoch invalidation
- * - Brute-force lockout & TOTP MFA verification
+ * - Brute-force lockout & password re-authentication for sensitive actions
  */
 export class AdminAuthService {
-  constructor({ tokenSecret, auditService }) {
+  constructor({ tokenSecret, auditService, credentialStorage = null }) {
     this.tokenSecret = tokenSecret || process.env.HALAA_ADMIN_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
     this.auditService = auditService;
+    this.credentialStorage = credentialStorage;
     this.admins = new Map();       // adminId -> adminAccount
     this.byUsername = new Map();   // lowercase username -> adminId
     this.sessions = new Map();     // sessionId -> sessionRecord
@@ -95,7 +43,7 @@ export class AdminAuthService {
     this.lockoutMs = 15 * 60 * 1000;
   }
 
-  registerAdmin({ id, username, password, isSuperOwner = false, mfaSecret = null }) {
+  registerAdmin({ id, username, password, passwordHash = null, isSuperOwner = false }) {
     const key = String(username).trim().toLowerCase();
     if (this.byUsername.has(key)) {
       throw createError('Admin username already exists', 409);
@@ -103,13 +51,11 @@ export class AdminAuthService {
     const admin = {
       id: id || `admin_${crypto.randomUUID()}`,
       username: String(username).trim(),
-      passwordHash: hashPassword(password),
+      passwordHash: passwordHash || hashPassword(password),
       isAdmin: true,
       isSuperOwner: Boolean(isSuperOwner),
       isActive: true,
       permissionEpoch: 1,
-      mfaEnabled: true,
-      mfaSecret: mfaSecret || crypto.randomBytes(20).toString('hex'),
       failedAttempts: 0,
       lockedUntil: null,
       createdAt: new Date().toISOString(),
@@ -117,6 +63,65 @@ export class AdminAuthService {
     this.admins.set(admin.id, admin);
     this.byUsername.set(key, admin.id);
     return admin;
+  }
+
+  updateOwnCredentials({ adminId, currentPassword, username, password }) {
+    const admin = this.admins.get(adminId);
+    if (!admin || !admin.isSuperOwner) {
+      throw createError('UNAUTHORIZED: Current password is incorrect', 401);
+    }
+    if (admin.lockedUntil && Date.now() < admin.lockedUntil) {
+      throw createError('TOO_MANY_REQUESTS: Admin account temporarily locked due to failed attempts', 429);
+    }
+    if (!verifyPassword(currentPassword, admin.passwordHash)) {
+      admin.failedAttempts += 1;
+      if (admin.failedAttempts >= this.maxFailedAttempts) admin.lockedUntil = Date.now() + this.lockoutMs;
+      this.auditService.recordSecurityEvent({
+        severity: 'HIGH',
+        eventType: 'ADMIN_CREDENTIAL_CHANGE_FAILED',
+        actorId: admin.id,
+        details: { failedAttempts: admin.failedAttempts },
+      });
+      throw createError('UNAUTHORIZED: Current password is incorrect', 401);
+    }
+    admin.failedAttempts = 0;
+    admin.lockedUntil = null;
+
+    const nextUsername = String(username || '').trim();
+    const nextPassword = String(password || '');
+    if (!/^[A-Za-z0-9_]{3,32}$/.test(nextUsername)) {
+      throw createError('BAD_REQUEST: Username must be 3–32 letters, numbers, or underscores', 400);
+    }
+    if (nextPassword.length < 6 || nextPassword.length > 256) {
+      throw createError('BAD_REQUEST: Password must be 6–256 characters', 400);
+    }
+
+    const nextKey = nextUsername.toLowerCase();
+    const existingAdminId = this.byUsername.get(nextKey);
+    if (existingAdminId && existingAdminId !== admin.id) {
+      throw createError('CONFLICT: Admin username already exists', 409);
+    }
+
+    const nextPasswordHash = hashPassword(nextPassword);
+    this.credentialStorage?.save?.({ username: nextUsername, passwordHash: nextPasswordHash });
+
+    this.byUsername.delete(admin.username.toLowerCase());
+    admin.username = nextUsername;
+    admin.passwordHash = nextPasswordHash;
+    admin.permissionEpoch += 1;
+    for (const session of this.sessions.values()) {
+      if (session.adminId === admin.id && !session.revokedAt) {
+        this.revokeSession(session.id, 'ADMIN_CREDENTIALS_CHANGED');
+      }
+    }
+    this.auditService.record({
+      actorId: admin.id,
+      actorRole: 'SUPER_OWNER',
+      action: 'admin.auth.credentials_updated',
+      result: 'SUCCESS',
+    });
+    this.byUsername.set(nextKey, admin.id);
+    return this.toPublicAdmin(admin);
   }
 
   _signToken(payload) {
@@ -140,7 +145,7 @@ export class AdminAuthService {
     return payload;
   }
 
-  login({ username, password, totpCode = null, ipAddress = null, deviceName = 'unknown' }) {
+  login({ username, password, ipAddress = null, deviceName = 'unknown' }) {
     const key = String(username || '').trim().toLowerCase();
     const adminId = this.byUsername.get(key);
     const admin = adminId ? this.admins.get(adminId) : null;
@@ -174,14 +179,6 @@ export class AdminAuthService {
       throw createError('UNAUTHORIZED: Invalid administrative credentials', 401);
     }
 
-    let mfaVerified = false;
-    if (admin.mfaEnabled) {
-      if (!totpCode || !verifyTotpCode(admin.mfaSecret, totpCode)) {
-        throw createError('UNAUTHORIZED: Valid MFA TOTP code is required', 401);
-      }
-      mfaVerified = true;
-    }
-
     admin.failedAttempts = 0;
     admin.lockedUntil = null;
 
@@ -193,8 +190,8 @@ export class AdminAuthService {
       id: sessionId,
       adminId: admin.id,
       permissionEpoch: admin.permissionEpoch,
-      mfaVerified,
-      mfaVerifiedAt: mfaVerified ? Date.now() : null,
+      stepUpVerified: false,
+      stepUpVerifiedAt: null,
       refreshTokenHash,
       deviceName,
       ipAddress,
@@ -232,6 +229,10 @@ export class AdminAuthService {
     if (!session || session.revokedAt || Date.now() > session.expiresAt) {
       throw createError('UNAUTHORIZED: Admin session has been revoked or expired', 401);
     }
+    if (session.stepUpVerified && session.stepUpVerifiedAt && Date.now() - session.stepUpVerifiedAt > 10 * 60 * 1000) {
+      session.stepUpVerified = false;
+      session.stepUpVerifiedAt = null;
+    }
     const admin = this.admins.get(session.adminId);
     if (!admin || !admin.isActive) {
       throw createError('FORBIDDEN: Admin account is inactive', 403);
@@ -243,6 +244,43 @@ export class AdminAuthService {
       actor: admin,
       session: { ...session, valid: true },
     };
+  }
+
+  verifyStepUp({ adminId, sessionId, password }) {
+    const admin = this.admins.get(adminId);
+    const session = this.sessions.get(sessionId);
+    if (!admin || !session || session.adminId !== admin.id || session.revokedAt || Date.now() > session.expiresAt) {
+      throw createError('UNAUTHORIZED: Admin session is invalid or expired', 401);
+    }
+    if (session.permissionEpoch !== admin.permissionEpoch) {
+      throw createError('UNAUTHORIZED: Privileges changed; re-authentication required', 401);
+    }
+    if (admin.lockedUntil && Date.now() < admin.lockedUntil) {
+      throw createError('TOO_MANY_REQUESTS: Admin account temporarily locked due to failed attempts', 429);
+    }
+    if (!verifyPassword(password, admin.passwordHash)) {
+      admin.failedAttempts += 1;
+      if (admin.failedAttempts >= this.maxFailedAttempts) admin.lockedUntil = Date.now() + this.lockoutMs;
+      this.auditService.recordSecurityEvent({
+        severity: 'HIGH',
+        eventType: 'ADMIN_STEP_UP_FAILED',
+        actorId: admin.id,
+        details: { failedAttempts: admin.failedAttempts },
+      });
+      throw createError('UNAUTHORIZED: Admin password is incorrect', 401);
+    }
+    admin.failedAttempts = 0;
+    admin.lockedUntil = null;
+    session.stepUpVerified = true;
+    session.stepUpVerifiedAt = Date.now();
+    this.auditService.record({
+      actorId: admin.id,
+      actorRole: admin.isSuperOwner ? 'SUPER_OWNER' : 'ADMIN',
+      action: 'admin.auth.password_step_up',
+      sessionId,
+      result: 'SUCCESS',
+    });
+    return true;
   }
 
   rotateRefreshToken(sessionId, refreshToken) {
@@ -294,7 +332,7 @@ export class AdminAuthService {
       username: admin.username,
       isSuperOwner: admin.isSuperOwner,
       isActive: admin.isActive,
-      mfaEnabled: admin.mfaEnabled,
+      passwordStepUpEnabled: true,
       permissionEpoch: admin.permissionEpoch,
     };
   }

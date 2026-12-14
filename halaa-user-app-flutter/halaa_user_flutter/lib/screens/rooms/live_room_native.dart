@@ -73,10 +73,22 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   String get _roomId => '${widget.session['roomID'] ?? widget.session['room'] ?? 'halaa_main_room'}';
   String get _userId => '${widget.session['userID'] ?? 'user'}';
   String get _userName => '${widget.session['userName'] ?? 'عضو هلا'}';
+  String get _providerRoomId => '${widget.session['providerRoomID'] ?? _roomId}';
+  String get _providerUserId => '${widget.session['providerUserID'] ?? _userId}';
+  String get _providerUserName => '${widget.session['providerUserName'] ?? _userName}';
   String get _role => '${widget.session['role'] ?? 'member'}';
   bool get _isOwner => _role == 'owner' || _role == 'admin';
   bool get _canManage => _isOwner || _role == 'moderator';
   bool get _lowQ => _quality == 'low';
+
+  String _appUserIdFromProvider(String providerId) {
+    final match = RegExp(
+      r'^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$',
+      caseSensitive: false,
+    ).firstMatch(providerId);
+    if (match == null) return providerId;
+    return '${match[1]}-${match[2]}-${match[3]}-${match[4]}-${match[5]}'.toLowerCase();
+  }
 
   @override
   void initState() {
@@ -165,7 +177,15 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     if (users.isEmpty) {
       return [HalaaRoomMemberInfo(id: _userId, name: _userName, role: _role, onMic: _selfSeat != null, seatIndex: _selfSeat)];
     }
-    return users.map((u) => HalaaRoomMemberInfo(id: u.id, name: u.name.isNotEmpty ? u.name : u.id, role: u.id == _userId ? _role : 'member', onMic: u.id == _userId && _selfSeat != null)).toList();
+    return users.map((u) {
+      final isSelf = u.id == _providerUserId;
+      return HalaaRoomMemberInfo(
+        id: _appUserIdFromProvider(u.id),
+        name: isSelf ? _userName : (u.name.isNotEmpty ? u.name : u.id),
+        role: isSelf ? _role : 'member',
+        onMic: isSelf && _selfSeat != null,
+      );
+    }).toList();
   }
 
   Future<void> _sendChat(String text, {String type = 'text'}) async {
@@ -404,7 +424,7 @@ config.seat.backgroundBuilder = (ctx, size, user, extraInfo) => const SizedBox.s
       backgroundColor: _theme.bgDark,
       resizeToAvoidBottomInset: true,
       body: ZegoUIKitPrebuiltLiveAudioRoom(
-        appID: appID, userID: _userId, userName: _userName, roomID: _roomId, token: token, config: config,
+        appID: appID, userID: _providerUserId, userName: _providerUserName, roomID: _providerRoomId, token: token, config: config,
         events: ZegoUIKitPrebuiltLiveAudioRoomEvents(
           onLeaveConfirmation: (_, __) async {
             _releaseSeatWithoutBlocking();
@@ -413,7 +433,7 @@ config.seat.backgroundBuilder = (ctx, size, user, extraInfo) => const SizedBox.s
           seat: ZegoLiveAudioRoomSeatEvents(
             onChanged: (taken, _) {
               int? mine;
-              taken.forEach((idx, u) { if (u.id == _userId) mine = idx; });
+              taken.forEach((idx, u) { if (u.id == _providerUserId) mine = idx; });
               if (mounted && mine != _selfSeat) {
                 setState(() => _selfSeat = mine);
                 unawaited(_syncSeatChange(mine));

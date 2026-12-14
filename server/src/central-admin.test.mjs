@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createCentralAdminSystem } from './central-admin-router.mjs';
-import { generateTotpCode } from './modules/admin-authentication/admin-auth.service.mjs';
 
 function setupSystem() {
   const sys = createCentralAdminSystem({
@@ -13,7 +12,7 @@ function setupSystem() {
 
   // Grant standard operational/financial roles
   sys.accessControl.grantRolePermission('FINANCE_DIRECTOR', 'finance.wallet.credit', {
-    conditions: { maxAmountPerOperation: 5000, maxAmountPerDay: 20000, requireReason: true, requireMfa: true, requireApproval: true },
+    conditions: { maxAmountPerOperation: 5000, maxAmountPerDay: 20000, requireReason: true, requirePasswordReauth: true, requireApproval: true },
   });
   sys.accessControl.grantRolePermission('ROOM_MODERATOR', 'rooms.manage');
   sys.accessControl.grantRolePermission('AGENCY_OWNER', 'agencies.read');
@@ -64,6 +63,83 @@ function setupSystem() {
   return { sys, financeAdmin, approverAdmin, roomMod, agencyOwner };
 }
 
+test('admin login needs only username and password while sensitive actions require password re-authentication', () => {
+  const sys = createCentralAdminSystem({
+    tokenSecret: 'test-only-ephemeral-secret-for-unit-tests',
+    superOwnerUser: 'owner_root',
+    superOwnerPass: 'StrongOwner#2026!',
+  });
+  assert.ok(sys.superOwner, 'the owner is configured with username and password alone');
+
+  const login = sys.adminAuth.login({
+    username: 'owner_root',
+    password: 'StrongOwner#2026!',
+  });
+  const { actor, session } = sys.adminAuth.validateAccessToken(login.accessToken);
+  assert.equal(session.stepUpVerified, false);
+  assert.throws(
+    () => sys.accessControl.authorize({
+      actor,
+      session,
+      action: 'emergency.control',
+      channel: 'WEB_ADMIN',
+      reason: 'test sensitive action',
+    }),
+    /Password re-authentication required/i,
+  );
+});
+
+test('password re-authentication can be completed later for sensitive actions', () => {
+  const sys = createCentralAdminSystem({
+    tokenSecret: 'test-only-ephemeral-secret-for-unit-tests',
+    superOwnerUser: 'owner_root',
+    superOwnerPass: 'StrongOwner#2026!',
+  });
+  const login = sys.adminAuth.login({ username: 'owner_root', password: 'StrongOwner#2026!' });
+  const { actor, session } = sys.adminAuth.validateAccessToken(login.accessToken);
+  assert.equal(session.stepUpVerified, false);
+  sys.adminAuth.verifyStepUp({
+    adminId: actor.id,
+    sessionId: session.id,
+    password: 'StrongOwner#2026!',
+  });
+  assert.equal(sys.adminAuth.validateAccessToken(login.accessToken).session.stepUpVerified, true);
+});
+
+test('shared admin credentials can be changed and restored from hashed storage', () => {
+  const persisted = { value: null };
+  const adminCredentialStorage = {
+    load: () => persisted.value,
+    save: (value) => { persisted.value = structuredClone(value); },
+  };
+  const options = {
+    tokenSecret: 'test-only-ephemeral-secret-for-unit-tests',
+    superOwnerUser: 'ADMIN',
+    superOwnerPass: '583192',
+    adminCredentialStorage,
+  };
+  const first = createCentralAdminSystem(options);
+  const initialLogin = first.adminAuth.login({ username: 'ADMIN', password: '583192' });
+  const updated = first.adminAuth.updateOwnCredentials({
+    adminId: 'super_owner_root',
+    currentPassword: '583192',
+    username: 'HALLA_ADMIN',
+    password: '654321',
+  });
+  assert.equal(updated.username, 'HALLA_ADMIN');
+  assert.ok(persisted.value.passwordHash.startsWith('scrypt$'));
+  assert.equal(Object.hasOwn(persisted.value, 'password'), false);
+  assert.throws(() => first.adminAuth.validateAccessToken(initialLogin.accessToken), /revoked|Privileges changed/i);
+
+  const restarted = createCentralAdminSystem({
+    tokenSecret: options.tokenSecret,
+    adminCredentialStorage,
+  });
+  assert.ok(restarted.superOwner);
+  assert.throws(() => restarted.adminAuth.login({ username: 'ADMIN', password: '583192' }), /Invalid administrative credentials/i);
+  assert.ok(restarted.adminAuth.login({ username: 'HALLA_ADMIN', password: '654321' }).accessToken);
+});
+
 test('1. Normal user / unauthenticated client attempting Admin API is rejected', async () => {
   const { sys } = setupSystem();
   const server = http.createServer((req, res) => {
@@ -86,7 +162,6 @@ test('2. Admin attempting to modify or target SUPER_OWNER is rejected', () => {
   const login = sys.adminAuth.login({
     username: 'finance_lead',
     password: 'StrongFinance#2026!',
-    totpCode: generateTotpCode(financeAdmin.mfaSecret),
   });
   const { actor, session } = sys.adminAuth.validateAccessToken(login.accessToken);
   assert.throws(
@@ -133,9 +208,14 @@ test('5. Financial adjustment without approval is rejected; self-approval is rej
   const finLogin = sys.adminAuth.login({
     username: 'finance_lead',
     password: 'StrongFinance#2026!',
-    totpCode: generateTotpCode(financeAdmin.mfaSecret),
   });
   const finCtx = sys.adminAuth.validateAccessToken(finLogin.accessToken);
+  sys.adminAuth.verifyStepUp({
+    adminId: finCtx.actor.id,
+    sessionId: finCtx.session.id,
+    password: 'StrongFinance#2026!',
+  });
+  finCtx.session = sys.adminAuth.validateAccessToken(finLogin.accessToken).session;
 
   // Without approval -> rejected
   assert.throws(
@@ -171,17 +251,17 @@ test('5. Financial adjustment without approval is rejected; self-approval is rej
         requestId: req.id,
         approverId: financeAdmin.id,
         decision: 'APPROVE',
-        mfaVerified: true,
+        stepUpVerified: true,
       }),
     /cannot approve their own request/i
   );
 
-  // Independent approver approves with MFA
+  // Independent approver approves after password re-authentication
   sys.approvalService.decide({
     requestId: req.id,
     approverId: approverAdmin.id,
     decision: 'APPROVE',
-    mfaVerified: true,
+    stepUpVerified: true,
   });
 
   // Execute once -> succeeds
@@ -220,7 +300,6 @@ test('6. Room moderator blocked from managing another room & Agency owner blocke
   const modLogin = sys.adminAuth.login({
     username: 'room_mod_1',
     password: 'StrongRoomMod#2026!',
-    totpCode: generateTotpCode(roomMod.mfaSecret),
   });
   const modCtx = sys.adminAuth.validateAccessToken(modLogin.accessToken);
 
@@ -249,7 +328,6 @@ test('6. Room moderator blocked from managing another room & Agency owner blocke
   const agLogin = sys.adminAuth.login({
     username: 'agency_owner_1',
     password: 'StrongAgency#2026!',
-    totpCode: generateTotpCode(agencyOwner.mfaSecret),
   });
   const agCtx = sys.adminAuth.validateAccessToken(agLogin.accessToken);
   assert.throws(
@@ -269,7 +347,6 @@ test('7. Revoked admin session & expired permission are rejected immediately', (
   const login = sys.adminAuth.login({
     username: 'room_mod_1',
     password: 'StrongRoomMod#2026!',
-    totpCode: generateTotpCode(roomMod.mfaSecret),
   });
   sys.adminAuth.revokeSession(login.sessionId, 'LOST_DEVICE');
   assert.throws(() => sys.adminAuth.validateAccessToken(login.accessToken), /revoked/i);
@@ -284,7 +361,6 @@ test('7. Revoked admin session & expired permission are rejected immediately', (
   const freshLogin = sys.adminAuth.login({
     username: 'room_mod_1',
     password: 'StrongRoomMod#2026!',
-    totpCode: generateTotpCode(roomMod.mfaSecret),
   });
   const ctx = sys.adminAuth.validateAccessToken(freshLogin.accessToken);
   assert.throws(
@@ -304,9 +380,10 @@ test('8. Level 5 Sovereign action blocked from direct mobile execution & VIP can
   const ownerLogin = sys.adminAuth.login({
     username: 'owner_root',
     password: 'StrongOwner#2026!',
-    totpCode: generateTotpCode(sys.superOwner.mfaSecret),
   });
   const ownerCtx = sys.adminAuth.validateAccessToken(ownerLogin.accessToken);
+  sys.adminAuth.verifyStepUp({ adminId: ownerCtx.actor.id, sessionId: ownerCtx.session.id, password: 'StrongOwner#2026!' });
+  ownerCtx.session = sys.adminAuth.validateAccessToken(ownerLogin.accessToken).session;
 
   assert.throws(
     () =>
@@ -331,9 +408,10 @@ test('9. Invalid theme rejected, valid theme published + synced, rollback create
   const ownerLogin = sys.adminAuth.login({
     username: 'owner_root',
     password: 'StrongOwner#2026!',
-    totpCode: generateTotpCode(sys.superOwner.mfaSecret),
   });
   const ownerCtx = sys.adminAuth.validateAccessToken(ownerLogin.accessToken);
+  sys.adminAuth.verifyStepUp({ adminId: ownerCtx.actor.id, sessionId: ownerCtx.session.id, password: 'StrongOwner#2026!' });
+  ownerCtx.session = sys.adminAuth.validateAccessToken(ownerLogin.accessToken).session;
 
   // Invalid theme rejected
   assert.throws(

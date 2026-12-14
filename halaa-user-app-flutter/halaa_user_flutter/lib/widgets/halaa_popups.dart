@@ -137,6 +137,7 @@ Future<void> showEmailAccessPopup({
   String country = 'السعودية';
   String? errorMsg;
   bool busy = false; bool obscurePass = true; bool obscureConfirm = true; bool rememberMe = false;
+  bool adminLogin = false;
 
   const countries = [
     'السعودية',
@@ -180,7 +181,10 @@ Future<void> showEmailAccessPopup({
               keyboardType: isSignup ? TextInputType.emailAddress : TextInputType.text,
               textDirection: TextDirection.ltr,
               style: const TextStyle(color: Colors.white),
-              decoration: _glassFieldDeco('البريد الإلكتروني', primary),
+              decoration: _glassFieldDeco(
+                isSignup ? 'البريد الإلكتروني' : adminLogin ? 'اسم مستخدم الإدارة' : 'البريد الإلكتروني أو اسم المستخدم',
+                primary,
+              ),
             ),
             const SizedBox(height: 10),
             if (isSignup) ...[
@@ -229,7 +233,7 @@ Future<void> showEmailAccessPopup({
                 decoration: _glassFieldDeco('تأكيد كلمة المرور', primary).copyWith(suffixIcon: IconButton(icon: Icon(obscureConfirm ? Icons.visibility_off : Icons.visibility, color: Colors.white70, size: 20), onPressed: () => setState(() => obscureConfirm = !obscureConfirm))),
               ),
             ],
-          if (!isSignup) ...[
+          if (!isSignup && !adminLogin) ...[
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -252,6 +256,19 @@ Future<void> showEmailAccessPopup({
                   child: const Text('نسيت كلمة المرور؟', style: TextStyle(fontSize: 13)),
                 ),
               ],
+            ),
+          ],
+          if (!isSignup) ...[
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: busy ? null : () => setState(() {
+                  adminLogin = !adminLogin;
+                  errorMsg = null;
+                }),
+                icon: Icon(adminLogin ? Icons.person_outline_rounded : Icons.admin_panel_settings_outlined, size: 17),
+                label: Text(adminLogin ? 'العودة إلى دخول المستخدم' : 'الدخول كمدير الغرف'),
+              ),
             ),
           ],
             if (errorMsg != null) ...[
@@ -307,6 +324,16 @@ Future<void> showEmailAccessPopup({
                     if (result.session != null) { await authService.syncCurrentUserToServer(); final u = authService.displayName ?? nick; if (ctx.mounted) Navigator.of(ctx).pop(); onLoggedIn?.call(u); return; } if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تحقّق من بريدك لتأكيد الحساب ثم سجّل الدخول.')));
                     }
+                  } else if (adminLogin) {
+                    final cfg = await HalaaStorage().loadConfig();
+                    final adminName = await authService.signInAsAdminRoom(
+                      username: email,
+                      password: pass,
+                      serverUrl: cfg.serverEndpoint,
+                    );
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    onLoggedIn?.call(adminName);
+                    return;
                   } else {
                     final kind = AuthI18n.detectIdentifierType(email);
                     if (kind == 'email') {
@@ -342,8 +369,18 @@ Future<void> showEmailAccessPopup({
                 } on AuthException catch (e) {
                   if (ctx.mounted) { setState(() => errorMsg = isSignup && e.code == 'email_not_confirmed'
                       ? 'أكّد بريدك الإلكتروني أولاً.' : isSignup ? 'تعذّر إنشاء الحساب. راجع البريد وقوة كلمة المرور.' : AuthI18n.tr('invalid_credentials')); }
-                } on SocketException catch (_) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('check_internet')); } on TimeoutException catch (_) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('server_unreachable')); } catch (_) {
-                  if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('generic_error'));
+                } on SocketException catch (_) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('check_internet')); } on TimeoutException catch (_) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('server_unreachable')); } catch (error) {
+                  final raw = error.toString();
+                  final message = adminLogin
+                      ? raw.contains('ADMIN_AUTH_NOT_CONFIGURED')
+                          ? 'بيانات دخول الإدارة غير مهيأة على الخادم.'
+                          : raw.contains('UNAUTHORIZED')
+                              ? 'تعذر التحقق من اسم مستخدم الإدارة أو كلمة المرور.'
+                              : raw.contains('عنوان خادم الإدارة')
+                                  ? 'عنوان خادم الإدارة غير صالح.'
+                                  : 'تعذر تسجيل الدخول إلى الإدارة. تحقق من الاتصال ثم أعد المحاولة.'
+                      : AuthI18n.tr('generic_error');
+                  if (ctx.mounted) setState(() => errorMsg = message);
                 } finally {
                   if (ctx.mounted) setState(() => busy = false);
                 }
@@ -359,7 +396,7 @@ Future<void> showEmailAccessPopup({
                 ),
               ),
               child: Text(
-                busy ? 'جارٍ التحقق…' : isSignup ? 'إنشاء الحساب' : 'تسجيل الدخول',
+                busy ? 'جارٍ التحقق…' : isSignup ? 'إنشاء الحساب' : adminLogin ? 'دخول كمدير' : 'تسجيل الدخول',
                 style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
               ),
             ),
