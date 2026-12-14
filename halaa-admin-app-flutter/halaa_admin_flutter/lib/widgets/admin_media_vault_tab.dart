@@ -296,9 +296,8 @@ class _AdminMediaVaultTabState extends State<AdminMediaVaultTab> {
         }
         await _fetchFiles();
       } else {
-        final errMsg = decoded is Map
-            ? (decoded['error'] ?? decoded['message'] ?? 'فشل الرفع')
-            : 'HTTP ${res.statusCode}';
+        final errMsg =
+            (decoded['error'] ?? decoded['message'] ?? 'فشل الرفع').toString();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('خطأ أثناء الرفع: $errMsg')),
