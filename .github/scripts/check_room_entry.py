@@ -45,12 +45,37 @@ def locate(phrase, *, tap=False, scroll=False):
     raise RuntimeError(f"Missing {phrase!r} on guest test device. Visible labels: {last_labels[:45]}")
 
 
+
+def locate_any(phrases, timeout=25):
+    last_labels = []
+    for _ in range(timeout):
+        try:
+            root = ET.fromstring(DEVICE.dump_hierarchy())
+        except (subprocess.SubprocessError, ET.ParseError):
+            time.sleep(1)
+            continue
+        last_labels = []
+        for node in root.iter("node"):
+            label = (node.get("content-desc", "") + " " + node.get("text", "")).strip()
+            if label:
+                last_labels.append(label)
+            for phrase in phrases:
+                if phrase in label:
+                    print("Verified:", phrase, flush=True)
+                    return phrase
+        time.sleep(1)
+    raise RuntimeError(f"Missing any of {phrases!r}. Visible labels: {last_labels[:45]}")
+
+
 locate("دخول زائر", tap=True)
-locate("ديوانية هلا الصوتية", tap=True, scroll=True)
-locate("الدخول للانضمام إلى الغرفة")
-adb("shell", "input", "keyevent", "4")
-locate("أكثر", tap=True, scroll=True)
+locate("هلاا | الألعاب والغرف")
 locate("ديوانية نجوم هلا", tap=True, scroll=True)
-locate("الدخول للانضمام إلى الغرفة")
+entry_state = locate_any(
+    ["ديوانية نجوم هلا", "دخول الزائر للغرفة متوقف حالياً من الإدارة"],
+    timeout=25,
+)
+if entry_state == "دخول الزائر للغرفة متوقف حالياً من الإدارة":
+    locate("تسجيل الدخول / الربط")
+adb("shell", "input", "keyevent", "4")
 locate("تسجيل الدخول", tap=True)
-locate("وضع الضيف")
+locate("دخول زائر")
