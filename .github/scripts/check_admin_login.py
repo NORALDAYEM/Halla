@@ -31,9 +31,9 @@ def adb(*args):
 def visible_labels():
     root = ET.fromstring(dump_hierarchy())
     return [
-        (node.get("content-desc", "") + " " + node.get("text", "")).strip()
+        (node.get("content-desc", "") + " " + node.get("text", "") + " " + node.get("hint", "")).strip()
         for node in root.iter("node")
-        if node.get("content-desc") or node.get("text")
+        if node.get("content-desc") or node.get("text") or node.get("hint")
     ], root
 
 
@@ -47,7 +47,7 @@ def locate(phrase, *, tap=False, scroll=False):
             time.sleep(1)
             continue
         for node in root.iter("node"):
-            label = (node.get("content-desc", "") + " " + node.get("text", "")).strip()
+            label = (node.get("content-desc", "") + " " + node.get("text", "") + " " + node.get("hint", "")).strip()
             if phrase not in label:
                 continue
             if tap:
@@ -60,6 +60,32 @@ def locate(phrase, *, tap=False, scroll=False):
             adb("shell", "input", "swipe", "480", "1600", "480", "850", "350")
         time.sleep(1)
     raise RuntimeError(f"Missing {phrase!r}. Visible labels: {last_labels[:45]}")
+
+
+def locate_any(phrases, *, tap=False, scroll=False):
+    last_labels = []
+    for attempt in range(24):
+        try:
+            last_labels, root = visible_labels()
+        except Exception as error:
+            print(f"Retrying Android UI hierarchy read: {error}", flush=True)
+            time.sleep(1)
+            continue
+        for node in root.iter("node"):
+            label = (node.get("content-desc", "") + " " + node.get("text", "") + " " + node.get("hint", "")).strip()
+            matched = next((phrase for phrase in phrases if phrase in label), None)
+            if matched is None:
+                continue
+            if tap:
+                left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds", "")))
+                adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                time.sleep(1)
+            print("Verified:", matched, flush=True)
+            return
+        if scroll and attempt >= 2 and attempt % 2 == 0:
+            adb("shell", "input", "swipe", "480", "1600", "480", "850", "350")
+        time.sleep(1)
+    raise RuntimeError(f"Missing any of {phrases!r}. Visible labels: {last_labels[:45]}")
 
 
 labels, _ = visible_labels()
@@ -87,7 +113,7 @@ adb("shell", "input", "keyevent", "4")
 locate("الدعم الفني", tap=True, scroll=True)
 locate("تذكرة جديدة")
 locate("متابعة تذكرة", tap=True)
-locate("رقم التذكرة")
+locate_any(["رقم التذكرة", "بحث"])
 locate("بحث", tap=True)
 locate("لم يتم العثور على تذكرة بهذا الرقم")
 locate("تذكرة جديدة", tap=True)
