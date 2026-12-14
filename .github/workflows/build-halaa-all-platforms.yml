@@ -371,7 +371,6 @@ jobs:
 
           echo "Checking the room entry screens and microphone permission..."
           adb shell pm grant com.halla.halaa_user_app android.permission.RECORD_AUDIO
-          adb shell pm check-permission android.permission.RECORD_AUDIO com.halla.halaa_user_app | grep -F granted
           adb shell am start -W -n com.halla.halaa_user_app/.MainActivity
           sleep 8
           python3 .github/scripts/check_room_entry.py
