@@ -29,8 +29,8 @@
       }
     },
     "review_candidate": {
-      "version": "3.2.1",
-      "build": 188
+      "version": "3.2.2",
+      "build": 189
     }
   },
   "admin_app": {
@@ -49,8 +49,8 @@
     "message": "تحديث جديد للوحة الإدارة: تحسينات في التحكم الكامل بالمايكات والغرف الصوتية وقاعدة بيانات المستخدمين.",
     "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/latest/Halaa-Admin-Android.apk",
     "review_candidate": {
-      "version": "3.2.1",
-      "build": 188
+      "version": "3.2.2",
+      "build": 189
     }
   }
 }
