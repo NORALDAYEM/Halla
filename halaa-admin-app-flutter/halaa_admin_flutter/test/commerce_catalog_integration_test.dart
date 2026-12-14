@@ -25,6 +25,7 @@ void main() {
     final base = Uri.http('127.0.0.1:$port', '/');
     final admin = HalaaCentralAdminApi(serverBaseUrl: base.origin);
     await admin.login(username: 'fixture-owner', password: 'isolated-fixture-password');
+    admin.requestAdminPassword = () async => 'isolated-fixture-password';
     final rose = (await admin.commerceCatalog()).firstWhere((g) => g['code'] == 'rose');
     final patch = {...rose, 'price': 37, 'previousVersion': rose['assetVersion']};
     await admin.commerceWrite('catalog', patch);

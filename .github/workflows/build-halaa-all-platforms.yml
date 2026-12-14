@@ -64,6 +64,13 @@ jobs:
           (cd halaa-user-app-flutter/halaa_user_flutter && flutter pub get && flutter analyze)
           (cd halaa-admin-app-flutter/halaa_admin_flutter && flutter pub get && flutter analyze)
 
+      - name: Run Flutter unit and server integration tests
+        env:
+          HALAA_TEST_SERVER_DIR: ${{ github.workspace }}/server
+        run: |
+          (cd halaa-user-app-flutter/halaa_user_flutter && flutter test)
+          (cd halaa-admin-app-flutter/halaa_admin_flutter && flutter test)
+
       - name: Build Halaa User App (Web + Android APK)
         working-directory: halaa-user-app-flutter/halaa_user_flutter
         run: |
@@ -153,6 +160,10 @@ jobs:
             if [ "$new_pkg" != "$expected_pkg" ]; then
               echo "Package name mismatch for $apk: got=$new_pkg expected=$expected_pkg"
               exit 1
+            fi
+
+            if [[ "$apk" == "Halaa-App-Android.apk" || "$apk" == "Halaa-Rooms-Android.apk" ]]; then
+              "$aapt2" dump permissions "$apk" | grep -F "android.permission.RECORD_AUDIO"
             fi
 
             if [ "$has_latest" -eq 1 ]; then
@@ -297,6 +308,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Install Android UI automation
+        run: python3 -m pip install uiautomator2==3.7.1
       - name: Write Android Upgrade Verification Script
         run: |
           cat <<'EOF' > /tmp/verify_upgrade.sh
@@ -356,6 +369,19 @@ jobs:
           verify_upgrade "Halaa-Rooms-Android.apk" "com.halla.halaa_user_app.rooms"
           verify_upgrade "Halaa-App-Android.apk" "com.halla.halaa_user_app"
           verify_upgrade "Halaa-Admin-Android.apk" "com.halla.halaa_admin_app"
+
+          echo "Checking the room entry screens and microphone permission..."
+          adb shell pm check-permission com.halla.halaa_user_app android.permission.RECORD_AUDIO | grep -F granted
+          adb shell am start -W -n com.halla.halaa_user_app/.MainActivity
+          sleep 8
+          python3 .github/scripts/check_room_entry.py
+          adb shell am force-stop com.halla.halaa_user_app
+
+          echo "Checking admin login, password visibility, help, terms, and support actions..."
+          adb shell am start -W -n com.halla.halaa_admin_app/.MainActivity
+          sleep 8
+          python3 .github/scripts/check_admin_login.py
+          adb shell am force-stop com.halla.halaa_admin_app
           EOF
           chmod +x /tmp/verify_upgrade.sh
           
@@ -371,8 +397,8 @@ jobs:
           script: bash /tmp/verify_upgrade.sh
           
   publish-release-and-web:
-    needs: [build-web-and-android, verify-android-upgrade]
-    if: ${{ always() && needs.verify-android-upgrade.result == 'success' && (needs.build-web-and-android.result == 'success' || (inputs.resume_from_run_id != '' && needs.build-web-and-android.result == 'skipped')) }}
+    needs: [build-web-and-android, verify-android-upgrade, build-iphone-ipa]
+    if: ${{ always() && needs.verify-android-upgrade.result == 'success' && (needs.build-iphone-ipa.result == 'success' || (github.event_name == 'workflow_dispatch' && (inputs.skip_ios == true || inputs.resume_from_run_id != ''))) && (needs.build-web-and-android.result == 'success' || (inputs.resume_from_run_id != '' && needs.build-web-and-android.result == 'skipped')) }}
     runs-on: ubuntu-latest
     env:
       BUILD_RUN_NUMBER: ${{ needs.verify-android-upgrade.outputs.source_run_number }}
@@ -466,7 +492,6 @@ jobs:
   build-iphone-ipa:
      if: ${{ !inputs.resume_from_run_id && !(github.event_name == 'workflow_dispatch' && (inputs.skip_ios || inputs.only_user_app)) }}
      runs-on: macos-15-intel
-     continue-on-error: true
      steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -493,6 +518,7 @@ jobs:
           flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --dart-define=HALAA_BUILD_NUMBER=${{ github.run_number }}
           mkdir -p Payload
           cp -r build/ios/iphoneos/Runner.app Payload/Runner.app
+          /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' Payload/Runner.app/Info.plist
           zip -r ../../Halaa-App-iPhone.ipa Payload
           rm -rf Payload
 
