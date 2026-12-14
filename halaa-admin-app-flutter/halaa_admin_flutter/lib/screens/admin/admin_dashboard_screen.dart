@@ -527,7 +527,7 @@ Tab(icon: Icon(Icons.verified_user_rounded), text: 'الحسابات والمص�
                     _tabSecurity(),
                     const AdminUpdateMessageStudio(),
                     AdminLiveRoomsMonitor(serverEndpoint: _cfg.serverEndpoint),
-                  const AdminMediaVaultTab(),
+                  AdminMediaVaultTab(api: _centralApi),
                     AdminRoomThemeStudioTab(serverEndpoint: _cfg.serverEndpoint),
                   AdminModuleControlCenterScreen(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _cfg.serverEndpoint == _centralApi.serverBaseUrl ? (_centralApi.accessToken ?? '') : ''),
 AdminAuthControlTab(apiBaseUrl: _cfg.serverEndpoint, adminBearerToken: _cfg.serverEndpoint == _centralApi.serverBaseUrl ? (_centralApi.accessToken ?? '') : ''),

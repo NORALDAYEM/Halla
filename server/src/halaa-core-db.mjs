@@ -297,8 +297,10 @@ export function initHalaaCoreDb(dbOrPath) {
       owner_user_id TEXT NOT NULL,
       owner_halaa_id TEXT NOT NULL,
       title_ar TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
       category TEXT NOT NULL DEFAULT 'general',
       privacy TEXT NOT NULL DEFAULT 'public',
+      max_members INTEGER NOT NULL DEFAULT 20,
       mic_count INTEGER NOT NULL DEFAULT 8,
       room_level INTEGER NOT NULL DEFAULT 1,
       subscription_plan TEXT DEFAULT 'free',
@@ -357,6 +359,10 @@ export function initHalaaCoreDb(dbOrPath) {
     CREATE INDEX IF NOT EXISTS idx_audit_logs_target ON audit_logs(target_type, target_id);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at);
   `);
+
+  const roomColumns = new Set(db.prepare('PRAGMA table_info(rooms)').all().map((column) => column.name));
+  if (!roomColumns.has('description')) db.exec("ALTER TABLE rooms ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+  if (!roomColumns.has('max_members')) db.exec('ALTER TABLE rooms ADD COLUMN max_members INTEGER NOT NULL DEFAULT 20');
 
   const now = nowIso();
   const insertBadge = db.prepare(`
@@ -763,16 +769,17 @@ export function getWalletBalance(db, userId) {
   return db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(user.id);
 }
 
-export function getWalletTransactions(db, userId, limit = 50) {
+export function getWalletTransactions(db, userId, limit = 50, offset = 0) {
   const safeLimit = Math.max(1, Math.min(500, toNum(limit, 50)));
+  const safeOffset = Math.max(0, toNum(offset, 0));
   return db
     .prepare(`
       SELECT * FROM wallet_transactions
       WHERE from_user_id = ? OR to_user_id = ?
       ORDER BY created_at DESC
-      LIMIT ?
+      LIMIT ? OFFSET ?
     `)
-    .all(userId, userId, safeLimit);
+    .all(userId, userId, safeLimit, safeOffset);
 }
 
 export function transferGold(db, input) {
@@ -1218,8 +1225,10 @@ export function createOrUpdatePrivateRoom(db, input) {
     room_id = genId('rm'),
     owner_user_id,
     title_ar,
+    description = '',
     category = 'general',
     privacy = 'private',
+    max_members = 20,
     mic_count = 8,
     room_level = 1,
     subscription_plan = 'free',
@@ -1231,21 +1240,34 @@ export function createOrUpdatePrivateRoom(db, input) {
   if (!owner_user_id || !title_ar) {
     throw new Error('owner_user_id and title_ar are required');
   }
+  const memberLimit = Number(max_members);
+  if (typeof description !== 'string' || description.length > 500) {
+    throw new Error('description must be 500 characters or fewer');
+  }
+  if (!Number.isInteger(memberLimit) || memberLimit < 2 || memberLimit > 500) {
+    throw new Error('max_members must be an integer between 2 and 500');
+  }
 
   return runInTransaction(db, () => {
     const owner = ensureHalaaIdentity(db, { user_id: owner_user_id });
+    const existingRoom = db.prepare('SELECT owner_user_id FROM rooms WHERE room_id = ?').get(room_id);
+    if (existingRoom && existingRoom.owner_user_id !== owner.id) {
+      throw Object.assign(new Error('Only the room owner can update this room'), { status: 403 });
+    }
     const now = nowIso();
 
     db.prepare(`
       INSERT INTO rooms (
-        room_id, owner_user_id, owner_halaa_id, title_ar, category, privacy,
+        room_id, owner_user_id, owner_halaa_id, title_ar, description, category, privacy, max_members,
         mic_count, room_level, subscription_plan, subscription_start, subscription_end,
         status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(room_id) DO UPDATE SET
         title_ar = excluded.title_ar,
+        description = excluded.description,
         category = excluded.category,
         privacy = excluded.privacy,
+        max_members = excluded.max_members,
         mic_count = excluded.mic_count,
         room_level = excluded.room_level,
         subscription_plan = excluded.subscription_plan,
@@ -1258,8 +1280,10 @@ export function createOrUpdatePrivateRoom(db, input) {
       owner.id,
       owner.halaa_id,
       title_ar,
+      description,
       category,
       privacy,
+      memberLimit,
       toNum(mic_count, 8),
       toNum(room_level, 1),
       subscription_plan,
@@ -1304,7 +1328,9 @@ export function manageRoomMember(db, input) {
     can_speak = 1,
     can_chat = 1,
     banned = 0,
-    assigned_by = 'owner'
+    assigned_by = 'owner',
+    actor_user_id = assigned_by,
+    is_admin = false,
   } = input || {};
 
   if (!room_id || !user_id) {
@@ -1312,6 +1338,25 @@ export function manageRoomMember(db, input) {
   }
 
   return runInTransaction(db, () => {
+    const room = db.prepare('SELECT owner_user_id, max_members FROM rooms WHERE room_id = ?').get(room_id);
+    if (!room) throw Object.assign(new Error('Room not found'), { status: 404 });
+    if (room.owner_user_id !== actor_user_id && is_admin !== true) {
+      throw Object.assign(new Error('Only the room owner or an authorized room administrator may manage members'), { status: 403 });
+    }
+    if (role === 'owner' && user_id !== room.owner_user_id) {
+      throw Object.assign(new Error('The room owner role cannot be transferred through member management'), { status: 403 });
+    }
+    const isActiveMember = db.prepare(
+      'SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ? AND banned = 0'
+    ).get(room_id, user_id);
+    if (!isActiveMember && !banned) {
+      const activeMembers = db.prepare(
+        'SELECT COUNT(*) AS count FROM room_members WHERE room_id = ? AND banned = 0'
+      ).get(room_id).count;
+      if (activeMembers >= room.max_members) {
+        throw Object.assign(new Error('Room member limit reached'), { status: 409 });
+      }
+    }
     const user = ensureHalaaIdentity(db, { user_id });
     const now = nowIso();
 

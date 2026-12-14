@@ -324,10 +324,45 @@ export function listRoles(db) {
 export function createOrUpdateRole(dbOrInput, maybeInput) {
   const conn = maybeInput ? resolveDb(dbOrInput) : resolveDb(null);
   const input = maybeInput || dbOrInput;
-  const { role_key, name, description = '', priority = 100, is_active = 1, permissions = [], actor_admin_id = null } = input;
-  if (!role_key || !name) throw new Error('role_key and name are required');
+  const { role_key, name, description, priority, is_active, actor_admin_id = null } = input;
+  const hasPermissions = Object.prototype.hasOwnProperty.call(input, 'permissions');
+  const permissions = input.permissions;
+  if (typeof role_key !== 'string' || !/^[a-z][a-z0-9_]{1,63}$/.test(role_key)) {
+    throw new Error('role_key must be a valid lowercase identifier');
+  }
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 100) {
+    throw new Error('name must contain 1 to 100 characters');
+  }
+  if (is_active !== undefined && ![true, false, 0, 1].includes(is_active)) {
+    throw new Error('is_active must be a boolean');
+  }
+  if (hasPermissions && !Array.isArray(permissions)) {
+    throw new Error('permissions must be an array of section/operation entries');
+  }
+
+  const normalizedPermissions = hasPermissions ? permissions.map((perm) => {
+    if (!perm || typeof perm !== 'object' || Array.isArray(perm) ||
+        !RBAC_SECTIONS.includes(perm.section) || !RBAC_OPERATIONS.includes(perm.operation) ||
+        ![true, false, 0, 1].includes(perm.allowed)) {
+      throw new Error(`Invalid permission entry: ${perm?.section}:${perm?.operation}`);
+    }
+    return { section: perm.section, operation: perm.operation, allowed: perm.allowed === true || perm.allowed === 1 };
+  }) : [];
+  const permissionKeys = normalizedPermissions.map((perm) => `${perm.section}:${perm.operation}`);
+  if (new Set(permissionKeys).size !== permissionKeys.length) {
+    throw new Error('permissions cannot contain duplicate section/operation entries');
+  }
 
   const existing = conn.prepare('SELECT * FROM rbac_roles WHERE role_key = ?').get(role_key);
+  const nextDescription = description === undefined ? (existing?.description ?? '') : description;
+  const nextPriority = priority === undefined ? (existing?.priority ?? 100) : priority;
+  const nextIsActive = is_active === undefined ? (existing?.is_active ?? 1) : is_active;
+  if (typeof nextDescription !== 'string' || nextDescription.length > 500) {
+    throw new Error('description must be 500 characters or fewer');
+  }
+  if (!Number.isInteger(nextPriority) || nextPriority < 0 || nextPriority > 1000) {
+    throw new Error('priority must be an integer between 0 and 1000');
+  }
   if (existing?.is_protected || role_key === 'super_admin') {
     assertSuperAdminActor(conn, actor_admin_id, 'super_admin');
   }
@@ -336,24 +371,22 @@ export function createOrUpdateRole(dbOrInput, maybeInput) {
   if (existing) {
     conn.prepare(
       'UPDATE rbac_roles SET name = ?, description = ?, priority = ?, is_active = ?, updated_at = ? WHERE role_key = ?'
-    ).run(name, description, priority, is_active ? 1 : 0, ts, role_key);
+    ).run(name, nextDescription, nextPriority, nextIsActive ? 1 : 0, ts, role_key);
   } else {
     conn.prepare(
       'INSERT INTO rbac_roles (role_key, name, description, is_protected, priority, is_active, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?, ?)'
-    ).run(role_key, name, description, priority, is_active ? 1 : 0, ts, ts);
+    ).run(role_key, name, nextDescription, nextPriority, nextIsActive ? 1 : 0, ts, ts);
   }
 
-  if (Array.isArray(permissions) && permissions.length > 0) {
+  if (hasPermissions) {
     const upsertPerm = conn.prepare(`
       INSERT INTO rbac_role_permissions (role_key, section, operation, allowed, updated_at)
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(role_key, section, operation) DO UPDATE SET allowed = excluded.allowed, updated_at = excluded.updated_at
     `);
-    for (const perm of permissions) {
-      if (!RBAC_SECTIONS.includes(perm.section) || !RBAC_OPERATIONS.includes(perm.operation)) {
-        throw new Error(`Invalid section or operation: ${perm.section}:${perm.operation}`);
-      }
-      upsertPerm.run(role_key, perm.section, perm.operation, perm.allowed === false || perm.allowed === 0 ? 0 : 1, ts);
+    conn.prepare('DELETE FROM rbac_role_permissions WHERE role_key = ?').run(role_key);
+    for (const perm of normalizedPermissions) {
+      upsertPerm.run(role_key, perm.section, perm.operation, perm.allowed ? 1 : 0, ts);
     }
   }
 
@@ -448,6 +481,19 @@ export function assignScopedRole(dbOrInput, maybeInput) {
 
   if (!admin_id || !role_key) throw new Error('admin_id and role_key are required');
   if (!VALID_SCOPES.has(scope_type)) throw new Error(`Invalid scope_type: ${scope_type}`);
+  if (typeof scope_target !== 'string' || !scope_target.trim()) throw new Error('scope_target is required');
+  const validateScopeDate = (value, field) => {
+    if (value === null || value === undefined || value === '') return null;
+    if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) {
+      throw new Error(`${field} must be a valid date string`);
+    }
+    return new Date(value).toISOString();
+  };
+  const startsAt = validateScopeDate(starts_at, 'starts_at');
+  const expiresAt = validateScopeDate(expires_at, 'expires_at');
+  if (startsAt && expiresAt && Date.parse(expiresAt) <= Date.parse(startsAt)) {
+    throw new Error('expires_at must be after starts_at');
+  }
   if (role_key === 'super_admin' && granted_by !== 'system_bootstrap') {
     assertSuperAdminActor(conn, granted_by, 'super_admin');
   }
@@ -457,7 +503,7 @@ export function assignScopedRole(dbOrInput, maybeInput) {
   conn.prepare(`
     INSERT INTO admin_scopes (id, admin_id, role_key, scope_type, scope_target, starts_at, expires_at, is_active, granted_by, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
-  `).run(id, String(admin_id), role_key, scope_type, String(scope_target), starts_at, expires_at, granted_by, ts, ts);
+  `).run(id, String(admin_id), role_key, scope_type, scope_target.trim(), startsAt, expiresAt, granted_by, ts, ts);
 
   return conn.prepare('SELECT * FROM admin_scopes WHERE id = ?').get(id);
 }

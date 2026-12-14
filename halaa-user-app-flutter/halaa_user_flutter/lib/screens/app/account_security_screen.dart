@@ -6,6 +6,8 @@ import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show OtpType, UserAttributes;
 
 import '../../models/halaa_models.dart';
 import '../../services/auth_i18n.dart';
@@ -253,28 +255,35 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
       );
       return;
     }
+    final identifierType = detectIdentifierType(target);
+    if (identifierType != 'email' && identifierType != 'phone') {
+      _showSnack(
+        widget.isArabic
+            ? 'استخدم البريد الإلكتروني أو رقم الهاتف الموثّق بالحساب.'
+            : 'Use the email address or verified phone linked to this account.',
+        isError: true,
+      );
+      return;
+    }
     if (_busyAction) return;
     setState(() => _busyAction = true);
     try {
-      final uri = Uri.parse('$_baseUrl/api/auth/recovery/request');
-      final identifierType = detectIdentifierType(target);
-      final response = await http
-          .post(
-            uri,
-            headers: await _headers(),
-            body: jsonEncode({
-              'identifier': target,
-              'identifierType': identifierType,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
+      final authService = widget.authService ?? SupabaseAuthService.instance;
+      if (identifierType == 'email') {
+        await authService.auth.resetPasswordForEmail(
+          target,
+          redirectTo: authService.redirect,
+        );
+        _showSnack(
+          AuthI18n.tr('recovery_email_sent', isArabic: widget.isArabic),
+        );
+      } else {
+        await authService.auth.signInWithOtp(
+          phone: target,
+          shouldCreateUser: false,
+        );
         if (mounted) setState(() => _recoveryCodeRequested = true);
         _showSnack(AuthI18n.tr('otp_sent', isArabic: widget.isArabic));
-      } else {
-        final body = _safeDecode(response.body);
-        _showSnack(_mapHttpStatus(response.statusCode, body), isError: true);
       }
     } catch (e) {
       _showSnack(_mapNetworkError(e), isError: true);
@@ -302,6 +311,15 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
       );
       return;
     }
+    if (newPassword.length < 6) {
+      _showSnack(
+        widget.isArabic
+            ? 'يجب ألا تقل كلمة المرور عن 6 أحرف.'
+            : 'Password must contain at least 6 characters.',
+        isError: true,
+      );
+      return;
+    }
     if (code.isEmpty) {
       _showSnack(
         AuthI18n.tr('otp_expired', isArabic: widget.isArabic),
@@ -313,32 +331,38 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
     if (_busyAction) return;
     setState(() => _busyAction = true);
     try {
-      final uri = Uri.parse('$_baseUrl/api/auth/recovery/complete');
-      final response = await http
-          .post(
-            uri,
-            headers: await _headers(),
-            body: jsonEncode({
-              'identifier': target,
-              'identifierType': detectIdentifierType(target),
-              'code': code,
-              'newPassword': newPassword,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (detectIdentifierType(target) != 'phone') {
+        _showSnack(
+          widget.isArabic
+              ? 'رمز التحقق متاح لاستعادة الهاتف فقط.'
+              : 'Code verification is available for phone recovery only.',
+          isError: true,
+        );
+        return;
+      }
+      final authService = widget.authService ?? SupabaseAuthService.instance;
+      await authService.auth.verifyOTP(
+        type: OtpType.sms,
+        token: code,
+        phone: target,
+      );
+      await authService.auth.updateUser(
+        UserAttributes(password: newPassword),
+      );
+      try {
+        await authService.syncCurrentUserToServer();
+      } catch (_) {
+        // Recovery has succeeded; profile sync can retry on the next request.
+      }
+      if (mounted) {
         _otpCtrl.clear();
         _newPasswordCtrl.clear();
-        if (mounted) setState(() => _recoveryCodeRequested = false);
-        _showSnack(
-          AuthI18n.tr('recovery_completed', isArabic: widget.isArabic),
-        );
-        await _loadAccountSecurity();
-      } else {
-        final body = _safeDecode(response.body);
-        _showSnack(_mapHttpStatus(response.statusCode, body), isError: true);
+        setState(() => _recoveryCodeRequested = false);
       }
+      _showSnack(
+        AuthI18n.tr('recovery_completed', isArabic: widget.isArabic),
+      );
+      await _loadAccountSecurity();
     } catch (e) {
       _showSnack(_mapNetworkError(e), isError: true);
     } finally {
@@ -956,8 +980,8 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
             style: const TextStyle(color: Colors.white),
             decoration: InputDecoration(
               labelText: widget.isArabic
-                  ? 'البريد الإلكتروني أو الهاتف أو اسم المستخدم'
-                  : 'Email, phone, or username',
+                  ? 'البريد الإلكتروني أو الهاتف الموثّق'
+                  : 'Email or verified phone',
               labelStyle: const TextStyle(color: Colors.white60),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),

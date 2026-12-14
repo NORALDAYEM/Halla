@@ -10,7 +10,8 @@ import '../services/auth_i18n.dart';
 import '../services/halaa_storage.dart';
 import '../models/halaa_models.dart';
 import '../services/supabase_auth_service.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthException, OtpType, UserAttributes;
 
 /// Translucent frosted-glass dialog that automatically adapts to the active page theme.
 Future<T?> showHalaaGlassDialog<T>({
@@ -252,7 +253,20 @@ Future<void> showEmailAccessPopup({
                   ),
                 ),
                 TextButton(
-                  onPressed: busy ? null : () => _showAccountRecoveryDialog(ctx, primary),
+                onPressed: busy
+                    ? null
+                    : () async {
+                        Navigator.of(ctx).pop();
+                        await Future<void>.delayed(Duration.zero);
+                        if (context.mounted) {
+                          await _showPasswordRecoveryDialog(
+                            context,
+                            authService,
+                            title: 'استعادة الحساب',
+                            useGlassFields: true,
+                          );
+                        }
+                      },
                   child: const Text('نسيت كلمة المرور؟', style: TextStyle(fontSize: 13)),
                 ),
               ],
@@ -406,154 +420,203 @@ Future<void> showEmailAccessPopup({
     ),
   );
 }
-Future<void> _showAccountRecoveryDialog(BuildContext context, Color primary) async {
-  final idCtrl = TextEditingController();
-  final codeCtrl = TextEditingController();
-  final newPassCtrl = TextEditingController();
-  bool otpSent = false;
-  bool busy = false;
-  String? errorMsg;
-  String? infoMsg;
-  await showHalaaGlassDialog<void>(
-    context: context,
-    title: 'استعادة الحساب',
-    child: StatefulBuilder(
-      builder: (ctx, update) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: idCtrl,
-            enabled: !otpSent && !busy,
-            textDirection: TextDirection.ltr,
-            style: const TextStyle(color: Colors.white),
-            decoration: _glassFieldDeco('البريد الإلكتروني أو اسم المستخدم أو الهاتف', primary),
-          ),
-          if (otpSent) ...[
-            const SizedBox(height: 10),
-            TextField(
-              controller: codeCtrl,
-              enabled: !busy,
-              textDirection: TextDirection.ltr,
-              style: const TextStyle(color: Colors.white),
-              decoration: _glassFieldDeco('رمز التحقق', primary),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: newPassCtrl,
-              enabled: !busy,
-              obscureText: true,
-              textDirection: TextDirection.ltr,
-              style: const TextStyle(color: Colors.white),
-              decoration: _glassFieldDeco('كلمة المرور الجديدة', primary),
-            ),
-          ],
-          if (infoMsg != null) ...[
-            const SizedBox(height: 10),
-            Text(infoMsg!, style: const TextStyle(color: Colors.greenAccent, fontSize: 13)),
-          ],
-          if (errorMsg != null) ...[
-            const SizedBox(height: 10),
-            Text(errorMsg!, style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
-          ],
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: busy ? null : () async {
-                final identifier = idCtrl.text.trim();
-                if (identifier.isEmpty) {
-                  update(() => errorMsg = AuthI18n.tr('enter_identifier'));
-                  return;
-                }
-                update(() { busy = true; errorMsg = null; infoMsg = null; });
-                try {
-                  final cfg = await HalaaStorage().loadConfig();
-                  if (!otpSent) {
-                    final resp = await http.post(
-                      Uri.parse('${cfg.serverEndpoint}/api/auth/recovery/request'),
-                      headers: {'Content-Type': 'application/json'},
-                      body: jsonEncode({'identifier': identifier}),
-                    ).timeout(const Duration(seconds: 15));
-                    if (resp.statusCode == 429) {
-                      if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('too_many_attempts'));
-                    } else if (resp.statusCode >= 200 && resp.statusCode < 300) {
-                      if (ctx.mounted) update(() { otpSent = true; infoMsg = AuthI18n.tr('otp_sent'); });
-                    } else {
-                      if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('generic_error'));
-                    }
-                  } else {
-                    final code = codeCtrl.text.trim();
-                    final newPass = newPassCtrl.text;
-                    if (code.isEmpty || newPass.length < 6) {
-                      if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('enter_password'));
-                      return;
-                    }
-                    final resp = await http.post(
-                      Uri.parse('${cfg.serverEndpoint}/api/auth/recovery/complete'),
-                      headers: {'Content-Type': 'application/json'},
-                      body: jsonEncode({'identifier': identifier, 'code': code, 'newPassword': newPass}),
-                    ).timeout(const Duration(seconds: 15));
-                    if (resp.statusCode >= 200 && resp.statusCode < 300) {
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(AuthI18n.tr('recovery_completed'))),
-                        );
-                      }
-                    } else if (resp.statusCode == 429) {
-                      if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('too_many_attempts'));
-                    } else if (resp.statusCode == 400 || resp.statusCode == 410) {
-                      if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('otp_expired'));
-                    } else {
-                      if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('invalid_credentials'));
-                    }
-                  }
-                } on SocketException catch (_) {
-                  if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('check_internet'));
-                } on TimeoutException catch (_) {
-                  if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('server_unreachable'));
-                } catch (_) {
-                  if (ctx.mounted) update(() => errorMsg = AuthI18n.tr('generic_error'));
-                } finally {
-                  if (ctx.mounted) update(() => busy = false);
-                }
-              },
-              style: ElevatedButton.styleFrom(backgroundColor: primary, foregroundColor: Colors.white),
-              child: Text(busy ? '...' : (otpSent ? 'تأكيد الاستعادة' : 'إرسال رمز التحقق')),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-
-
 /// 2. Reset Password Popup (#reset-options)
-Future<void> showResetPasswordPopup(BuildContext context, {required SupabaseAuthService authService}) async {
-  String email = '';
+Future<void> showResetPasswordPopup(
+  BuildContext context, {
+  required SupabaseAuthService authService,
+}) => _showPasswordRecoveryDialog(
+  context,
+  authService,
+  title: 'استعادة كلمة المرور',
+  useGlassFields: false,
+);
+
+Future<void> _showPasswordRecoveryDialog(
+  BuildContext context,
+  SupabaseAuthService authService, {
+  required String title,
+  required bool useGlassFields,
+}) async {
+  final identifierCtrl = TextEditingController();
+  final codeCtrl = TextEditingController();
+  final passwordCtrl = TextEditingController();
+  final primary = Theme.of(context).colorScheme.primary;
   String? feedback;
   bool busy = false;
-  await showHalaaGlassDialog<void>(context: context, title: 'استعادة كلمة المرور',
-    child: StatefulBuilder(builder: (ctx, update) => Column(mainAxisSize: MainAxisSize.min, children: [
-      TextField(keyboardType: TextInputType.emailAddress, textDirection: TextDirection.ltr,
-        decoration: const InputDecoration(labelText: 'البريد الإلكتروني'), onChanged: (v) => email = v.trim()),
-      if (feedback != null) Text(feedback!),
-      FilledButton(onPressed: busy ? null : () async {
-        if (!email.contains('@')) { update(() => feedback = 'أدخل بريدك الإلكتروني'); return; }
-        update(() => busy = true);
-        try {
-          await authService.auth.resetPasswordForEmail(email, redirectTo: authService.redirect);
-          if (ctx.mounted) {
-            ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('إذا كان البريد مسجلاً، ستصلك رسالة استعادة.')));
-            Navigator.pop(ctx);
-          }
-        } catch (_) {
-          if (ctx.mounted) update(() { busy = false; feedback = 'تعذّر إرسال الطلب. حاول مجدداً.'; });
-        }
-      }, child: Text(busy ? 'جارٍ الإرسال…' : 'إرسال رابط الاستعادة')),
-    ])));
+  bool phoneOtpSent = false;
+  bool feedbackIsError = false;
+
+  InputDecoration fieldDecoration(String label) => useGlassFields
+      ? _glassFieldDeco(label, primary)
+      : InputDecoration(labelText: label, border: const OutlineInputBorder());
+
+  try {
+    await showHalaaGlassDialog<void>(
+      context: context,
+      title: title,
+      child: StatefulBuilder(
+        builder: (ctx, update) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: identifierCtrl,
+              enabled: !phoneOtpSent && !busy,
+              keyboardType: TextInputType.text,
+              textDirection: TextDirection.ltr,
+              style: useGlassFields ? const TextStyle(color: Colors.white) : null,
+              decoration: fieldDecoration('البريد الإلكتروني أو رقم الهاتف الموثّق'),
+            ),
+            if (phoneOtpSent) ...[
+              const SizedBox(height: 10),
+              TextField(
+                controller: codeCtrl,
+                enabled: !busy,
+                keyboardType: TextInputType.number,
+                autofillHints: const [AutofillHints.oneTimeCode],
+                textDirection: TextDirection.ltr,
+                style: useGlassFields ? const TextStyle(color: Colors.white) : null,
+                decoration: fieldDecoration('رمز التحقق'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: passwordCtrl,
+                enabled: !busy,
+                obscureText: true,
+                textDirection: TextDirection.ltr,
+                style: useGlassFields ? const TextStyle(color: Colors.white) : null,
+                decoration: fieldDecoration('كلمة المرور الجديدة'),
+              ),
+            ],
+            if (feedback != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                feedback!,
+                style: TextStyle(
+                  color: feedbackIsError ? Colors.redAccent : Colors.greenAccent,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        final identifier = identifierCtrl.text.trim();
+                        final type = AuthI18n.detectIdentifierType(identifier);
+                        if (type != 'email' && type != 'phone') {
+                          update(() {
+                            feedback = 'أدخل بريداً إلكترونياً أو رقم هاتف موثّقاً.';
+                            feedbackIsError = true;
+                          });
+                          return;
+                        }
+                        if (type == 'phone' &&
+                            phoneOtpSent &&
+                            (codeCtrl.text.trim().isEmpty || passwordCtrl.text.length < 6)) {
+                          update(() {
+                            feedback = 'أدخل رمز التحقق وكلمة مرور من 6 أحرف على الأقل.';
+                            feedbackIsError = true;
+                          });
+                          return;
+                        }
+
+                        update(() {
+                          busy = true;
+                          feedback = null;
+                          feedbackIsError = false;
+                        });
+                        try {
+                          if (type == 'email') {
+                            await authService.auth.resetPasswordForEmail(
+                              identifier,
+                              redirectTo: authService.redirect,
+                            );
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('إذا كان البريد مسجلاً، ستصلك رسالة استعادة.'),
+                                ),
+                              );
+                            }
+                          } else if (!phoneOtpSent) {
+                            await authService.auth.signInWithOtp(
+                              phone: identifier,
+                              shouldCreateUser: false,
+                            );
+                            if (ctx.mounted) {
+                              update(() {
+                                phoneOtpSent = true;
+                                feedback = 'أرسلنا رمز تحقق إلى رقم الهاتف الموثّق.';
+                                feedbackIsError = false;
+                              });
+                            }
+                          } else {
+                            await authService.auth.verifyOTP(
+                              type: OtpType.sms,
+                              token: codeCtrl.text.trim(),
+                              phone: identifier,
+                            );
+                            await authService.auth.updateUser(
+                              UserAttributes(password: passwordCtrl.text),
+                            );
+                            try {
+                              await authService.syncCurrentUserToServer();
+                            } catch (_) {
+                              // Password recovery has succeeded; profile sync can retry later.
+                            }
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('تم تغيير كلمة المرور بنجاح.'),
+                                ),
+                              );
+                            }
+                          }
+                        } on AuthException catch (_) {
+                          if (ctx.mounted) {
+                            update(() {
+                              feedback = phoneOtpSent
+                                  ? 'تعذر التحقق من الرمز أو تغيير كلمة المرور.'
+                                  : 'تعذر إرسال الطلب. تحقق من بيانات الحساب وإعدادات الاستعادة.';
+                              feedbackIsError = true;
+                            });
+                          }
+                        } catch (_) {
+                          if (ctx.mounted) {
+                            update(() {
+                              feedback = phoneOtpSent
+                                  ? 'تعذر التحقق من الرمز أو تغيير كلمة المرور.'
+                                  : 'تعذر إرسال الطلب. حاول مجدداً.';
+                              feedbackIsError = true;
+                            });
+                          }
+                        } finally {
+                          if (ctx.mounted) update(() => busy = false);
+                        }
+                      },
+                child: Text(
+                  busy
+                      ? 'جارٍ الإرسال…'
+                      : phoneOtpSent
+                          ? 'تأكيد الرمز وتغيير كلمة المرور'
+                          : 'إرسال رابط الاستعادة أو رمز الهاتف',
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  } finally {
+    identifierCtrl.dispose();
+    codeCtrl.dispose();
+    passwordCtrl.dispose();
+  }
 }
 
 /// 3. Service Terms Popup (#service-terms) — Verbatim 7 sections

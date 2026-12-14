@@ -125,8 +125,7 @@ export function initUsersDb(dbOrPath) {
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       PRIMARY KEY (user_id, permission_code),
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-      FOREIGN KEY (permission_code) REFERENCES permissions(code) ON DELETE CASCADE,
-      FOREIGN KEY (granted_by) REFERENCES users(id) ON DELETE SET NULL
+      FOREIGN KEY (permission_code) REFERENCES permissions(code) ON DELETE CASCADE
     );
 
     CREATE TABLE IF NOT EXISTS user_auth_providers (
@@ -179,6 +178,32 @@ export function initUsersDb(dbOrPath) {
     CREATE INDEX IF NOT EXISTS idx_user_rooms_status ON user_rooms(status);
     CREATE INDEX IF NOT EXISTS idx_user_rooms_category ON user_rooms(category);
   `);
+
+  const hasGrantorUserForeignKey = db.prepare('PRAGMA foreign_key_list(user_permissions)').all()
+    .some((foreignKey) => foreignKey.from === 'granted_by');
+  if (hasGrantorUserForeignKey) {
+    db.exec(`
+      PRAGMA foreign_keys = OFF;
+      BEGIN IMMEDIATE;
+      CREATE TABLE user_permissions_rebuilt (
+        user_id TEXT NOT NULL,
+        permission_code TEXT NOT NULL,
+        granted INTEGER NOT NULL DEFAULT 1,
+        granted_by TEXT,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (user_id, permission_code),
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (permission_code) REFERENCES permissions(code) ON DELETE CASCADE
+      );
+      INSERT INTO user_permissions_rebuilt (user_id, permission_code, granted, granted_by, updated_at)
+      SELECT user_id, permission_code, granted, granted_by, updated_at FROM user_permissions;
+      DROP TABLE user_permissions;
+      ALTER TABLE user_permissions_rebuilt RENAME TO user_permissions;
+      CREATE INDEX IF NOT EXISTS idx_user_permissions_user_id ON user_permissions(user_id);
+      COMMIT;
+      PRAGMA foreign_keys = ON;
+    `);
+  }
 
   const insertLevel = db.prepare(`
     INSERT INTO user_levels (level_number, title_ar, min_xp, max_rooms, max_mics, badge_color)

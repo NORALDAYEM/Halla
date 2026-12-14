@@ -77,6 +77,7 @@ function centralAdminIdentity(req) {
       app_metadata: { halaa_admin: true },
       user_metadata: { username: actor.username, nickname: actor.username, display_name: actor.username },
       isCentralAdmin: true,
+      isSuperOwner: actor.isSuperOwner === true,
     };
   } catch {
     return null;
@@ -176,6 +177,17 @@ const centralAdmin = createCentralAdminSystem({
     return {room:data.room,target,action:data.action};
   },
 }); const DEFAULT_ROOM_LEVELS = [{level:1,name:'غرفة مبتدئة',micCount:9,maxVisitors:50,upgradePoints:0},{level:2,name:'غرفة نشطة',micCount:10,maxVisitors:100,upgradePoints:500},{level:3,name:'غرفة مميزة',micCount:12,maxVisitors:200,upgradePoints:2000},{level:4,name:'غرفة ذهبية',micCount:14,maxVisitors:500,upgradePoints:5000},{level:5,name:'غرفة ماسية',micCount:16,maxVisitors:1000,upgradePoints:10000}];
+if (centralAdmin.superOwner?.id) {
+  const rootScope = db.prepare("SELECT 1 FROM admin_scopes WHERE admin_id = ? AND role_key = 'super_admin' LIMIT 1").get(centralAdmin.superOwner.id);
+  if (!rootScope) {
+    assignScopedRole(db, {
+      admin_id: centralAdmin.superOwner.id,
+      role_key: 'super_admin',
+      scope_type: 'global',
+      granted_by: 'system_bootstrap',
+    });
+  }
+}
 const DEFAULT_ROOM_CONFIG = {micCount:9,roomLevel:1,levels:DEFAULT_ROOM_LEVELS,allowGuestMic:true,allowGuestEntry:true, allowGuestGifts:true,allowGifts:true,allowChat:true,welcomeMessage:'أهلاً بكم في غرفة هلاا الصوتية',roomTitleArabic:''};
 const normalizeRoomConfig = (raw={}) => { const c = {...DEFAULT_ROOM_CONFIG,...(raw&&typeof raw==='object'?raw:{})}; const m = Number(c.micCount), l = Number(c.roomLevel); c.micCount = Number.isInteger(m)?Math.min(16,Math.max(2,m)):9; c.roomLevel = Number.isInteger(l)?Math.min(10,Math.max(1,l)):1; c.levels = Array.isArray(c.levels)&&c.levels.length?c.levels:DEFAULT_ROOM_LEVELS; c.allowGuestMic = Boolean(c.allowGuestMic); c.allowGuestEntry = Boolean(c.allowGuestEntry); c.allowGuestGifts = Boolean(c.allowGuestGifts); c.allowGifts = Boolean(c.allowGifts); c.allowChat = Boolean(c.allowChat); c.welcomeMessage = typeof c.welcomeMessage==='string'&&c.welcomeMessage.trim()?c.welcomeMessage:DEFAULT_ROOM_CONFIG.welcomeMessage; c.roomTitleArabic = typeof c.roomTitleArabic==='string'?c.roomTitleArabic:''; return c; };
 if (!read('rooms-config:global')) write('rooms-config:global', DEFAULT_ROOM_CONFIG); const getRoomConfig = (room='') => { const g = read('rooms-config:global') || DEFAULT_ROOM_CONFIG; const r = room ? (read('rooms-config:'+room) || {}) : {}; return normalizeRoomConfig({...g,...r}); };
@@ -183,6 +195,35 @@ createServer(async(req,res)=>{
   try {
     if (await centralAdmin.handleRequest(req, res)) return;
     const path=new URL(req.url,'http://localhost').pathname;
+    const ensureTrustedAdminScope = (user) => {
+      if (!user?.id) return;
+      const metadata = user.app_metadata || {};
+      const roleKey = user.isSuperOwner || metadata.halaa_super_admin === true || metadata.halaa_admin_role === 'super_admin'
+        ? 'super_admin'
+        : (typeof metadata.halaa_admin_role === 'string' ? metadata.halaa_admin_role : null);
+      if (!roleKey || !listRoles(db).some((role) => role.role_key === roleKey)) return;
+      const scopeExists = db.prepare('SELECT 1 FROM admin_scopes WHERE admin_id = ? LIMIT 1').get(String(user.id));
+      if (!scopeExists) {
+        assignScopedRole(db, { admin_id: user.id, role_key: roleKey, scope_type: 'global', granted_by: 'system_bootstrap' });
+      }
+    };
+    const requireCoreAdmin = async () => {
+      if ((req.headers.authorization || '').startsWith('Bearer ')) {
+        const user = await identity(req);
+        if (user.app_metadata?.halaa_admin !== true) fail(403, 'Forbidden');
+        ensureTrustedAdminScope(user);
+        return user.id;
+      }
+      const secret = env.HALAA_ADMIN_SECRET;
+      if (secret && req.headers['x-admin-secret'] === secret) return 'admin_secret';
+      fail(403, 'Forbidden');
+    };
+    const requireRbac = async (section, operation, scope = {}) => {
+      const adminId = await requireCoreAdmin();
+      const check = checkAdminPermission(db, { admin_id: adminId, section, operation, ...scope });
+      if (!check.allowed) fail(403, check.reason || 'Forbidden');
+      return { adminId, check };
+    };
     if(req.method==='GET' && ['/health','/healthz'].includes(path)) return json(res,200,{ok:true,service:'halaa-room-service',voice:{provider:'zego',configured:zegoReady},authConfigured:authReady});
     if(path.startsWith('/api/') && req.headers.origin==='https://noraldayem.github.io'){
       res.setHeader('Access-Control-Allow-Origin',req.headers.origin);
@@ -194,17 +235,17 @@ createServer(async(req,res)=>{
     }
     const MEDIA_CATEGORIES = ['badges', 'gifts', 'mic-shapes', 'mic-backgrounds', 'rooms', 'backgrounds', 'avatars', 'moments', 'files'];
     const isSafeMediaKey = (key) => typeof key === 'string' && key.startsWith('app-media/') && key.length > 10 && !key.includes('..') && !key.includes('\\') && !key.includes('\0');
-    if(req.method === 'GET' && path === '/api/media/status') { const cfg = getIdriveConfig(); return json(res, 200, { configured: isIdriveConfigured(), bucket: cfg.bucket, region: cfg.region, endpoint: cfg.endpoint, categories: MEDIA_CATEGORIES }); }
-    if(req.method === 'POST' && path === '/api/media/upload') { if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); const chunks = []; let bytes = 0; for await (const c of req) { bytes += c.length; if (bytes > 26214400) fail(413, 'Payload too large'); chunks.push(c); } let data; try { data = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { fail(400, 'Invalid JSON'); } const category = typeof data.category === 'string' ? data.category.trim() : ''; if (!MEDIA_CATEGORIES.includes(category)) return json(res, 400, { error: 'Invalid category' }); let rawB64 = typeof data.dataBase64 === 'string' ? data.dataBase64.trim() : ''; if (!rawB64) return json(res, 400, { error: 'Missing dataBase64' }); let detectedType = ''; const m = rawB64.match(/^data:([^;]+);base64,(.*)$/i); if (m) { detectedType = m[1]; rawB64 = m[2]; } const buf = Buffer.from(rawB64, 'base64'); if (!buf.length) return json(res, 400, { error: 'Empty file data' }); const rawName = typeof data.filename === 'string' && data.filename.trim() ? data.filename.trim() : 'file'; const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.{2,}/g, '.').replace(/^[._]+/, '') || 'file'; const contentType = (typeof data.contentType === 'string' && data.contentType.trim()) || detectedType || 'application/octet-stream'; const key = 'app-media/' + category + '/' + Date.now() + '-' + safeName; await uploadToIdrive({ key, body: buf, contentType }); return json(res, 200, { ok: true, key, category, filename: safeName, contentType, size: buf.length, url: '/api/media/file/' + key }); }
-    if (req.method === 'GET' && path === '/api/media/list') { if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); const cat = (new URL(req.url, 'http://localhost').searchParams.get('category') || '').trim(); if (cat && !MEDIA_CATEGORIES.includes(cat)) return json(res, 400, { error: 'Invalid category' }); const prefix = cat ? 'app-media/' + cat + '/' : 'app-media/'; const listed = await listFromIdrive(prefix); const files = (listed.items || []).filter((i) => isSafeMediaKey(i.key)).map((i) => ({ ...i, url: '/api/media/file/' + i.key })); return json(res, 200, { ok: true, prefix, files }); }
+    if(req.method === 'GET' && path === '/api/media/status') { await requireRbac('content', 'view'); const cfg = getIdriveConfig(); return json(res, 200, { configured: isIdriveConfigured(), bucket: cfg.bucket, region: cfg.region, endpoint: cfg.endpoint, categories: MEDIA_CATEGORIES }); }
+    if(req.method === 'POST' && path === '/api/media/upload') { await requireRbac('content', 'create'); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); const chunks = []; let bytes = 0; for await (const c of req) { bytes += c.length; if (bytes > 26214400) fail(413, 'Payload too large'); chunks.push(c); } let data; try { data = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { fail(400, 'Invalid JSON'); } const category = typeof data.category === 'string' ? data.category.trim() : ''; if (!MEDIA_CATEGORIES.includes(category)) return json(res, 400, { error: 'Invalid category' }); let rawB64 = typeof data.dataBase64 === 'string' ? data.dataBase64.trim() : ''; if (!rawB64) return json(res, 400, { error: 'Missing dataBase64' }); let detectedType = ''; const m = rawB64.match(/^data:([^;]+);base64,(.*)$/i); if (m) { detectedType = m[1]; rawB64 = m[2]; } const buf = Buffer.from(rawB64, 'base64'); if (!buf.length) return json(res, 400, { error: 'Empty file data' }); const rawName = typeof data.filename === 'string' && data.filename.trim() ? data.filename.trim() : 'file'; const safeName = rawName.replace(/\.{2,}/g, '.').replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^[._]+/, '') || 'file'; const contentType = (typeof data.contentType === 'string' && data.contentType.trim()) || detectedType || 'application/octet-stream'; const key = 'app-media/' + category + '/' + Date.now() + '-' + safeName; await uploadToIdrive({ key, body: buf, contentType }); return json(res, 200, { ok: true, key, category, filename: safeName, contentType, size: buf.length, url: '/api/media/file/' + key }); }
+    if (req.method === 'GET' && path === '/api/media/list') { await requireRbac('content', 'view'); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); const cat = (new URL(req.url, 'http://localhost').searchParams.get('category') || '').trim(); if (cat && !MEDIA_CATEGORIES.includes(cat)) return json(res, 400, { error: 'Invalid category' }); const prefix = cat ? 'app-media/' + cat + '/' : 'app-media/'; const listed = await listFromIdrive(prefix); const files = (listed.items || []).filter((i) => isSafeMediaKey(i.key)).map((i) => ({ ...i, url: '/api/media/file/' + i.key })); return json(res, 200, { ok: true, prefix, files }); }
     if(req.method === 'GET' && path.startsWith('/api/media/file/')) { let key = ''; try { key = decodeURIComponent(path.slice('/api/media/file/'.length)); } catch { return json(res, 400, { error: 'Invalid key' }); } if (!isSafeMediaKey(key)) return json(res, 403, { error: 'Forbidden media path' }); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); try { const file = await getFromIdrive(key); res.writeHead(200, { 'Content-Type': file.contentType || 'application/octet-stream', 'Content-Length': String(file.body.length), 'Cache-Control': 'public, max-age=31536000' }); return res.end(file.body); } catch (err) { if (String(err?.message || '').includes('(404)')) return json(res, 404, { error: 'File not found' }); return json(res, 502, { error: err?.message || 'IDrive fetch failed' }); } }
-    if(req.method === 'DELETE' && path.startsWith('/api/media/file/')) { let key = ''; try { key = decodeURIComponent(path.slice('/api/media/file/'.length)); } catch { return json(res, 400, { error: 'Invalid key' }); } if (!isSafeMediaKey(key)) return json(res, 403, { error: 'Forbidden media path' }); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); await deleteFromIdrive(key); return json(res, 200, { ok: true, deleted: true, key }); }
+    if(req.method === 'DELETE' && path.startsWith('/api/media/file/')) { await requireRbac('content', 'delete'); let key = ''; try { key = decodeURIComponent(path.slice('/api/media/file/'.length)); } catch { return json(res, 400, { error: 'Invalid key' }); } if (!isSafeMediaKey(key)) return json(res, 403, { error: 'Forbidden media path' }); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); await deleteFromIdrive(key); return json(res, 200, { ok: true, deleted: true, key }); }
     if(req.method==='GET' && ['/','/halaa_voice_app.html','/halaa_mobile_screens_showcase.html'].includes(path)){
       const file=path.includes('showcase')?'halaa_mobile_screens_showcase.html':'halaa_voice_app.html';
       const content=await readFile(new URL('../'+file,import.meta.url));
       res.writeHead(200,{'content-type':'text/html; charset=utf-8','referrer-policy':'no-referrer'});return res.end(content);
-    } if(req.method==='GET' && path==='/api/rooms/config'){const room=new URL(req.url,'http://localhost').searchParams.get('room')||'';if(room&&!validRoom(room))fail(404,'Room not found');const cfg=getRoomConfig(room);return json(res,200,{ok:true,room:room||'global',...cfg,config:cfg});}
-    if(req.method==='POST' && path==='/api/rooms/config'){const data=await body(req);const room=typeof data.room==='string'?data.room:(typeof data.roomId==='string'?data.roomId:'');if(room&&!validRoom(room))fail(404,'Room not found');const patch=(data.config&&typeof data.config==='object')?data.config:data;if(patch.micCount!==undefined){const m=Number(patch.micCount);if(!Number.isInteger(m)||m<2||m>16)fail(400,'micCount must be between 2 and 16');}if(patch.roomLevel!==undefined){const l=Number(patch.roomLevel);if(!Number.isInteger(l)||l<1||l>10)fail(400,'roomLevel must be between 1 and 10');}const key=room?'rooms-config:'+room:'rooms-config:global';const prev=read(key)||(room?{}:DEFAULT_ROOM_CONFIG);const allowed=['micCount','roomLevel','levels','allowGuestMic','allowGuestEntry','allowGuestGifts','allowGifts','allowChat','welcomeMessage','roomTitleArabic'];const next={...prev};for(const k of allowed)if(patch[k]!==undefined)next[k]=patch[k];write(key,room?next:normalizeRoomConfig(next));const cfg=getRoomConfig(room);return json(res,200,{ok:true,room:room||'global',...cfg,config:cfg});}
+} if(req.method==='GET' && path==='/api/rooms/config'){await requireRbac('voice_rooms','view');const room=new URL(req.url,'http://localhost').searchParams.get('room')||'';if(room&&!validRoom(room))fail(404,'Room not found');const cfg=getRoomConfig(room);const response={...cfg,maxMics:cfg.micCount,level:cfg.roomLevel};return json(res,200,{ok:true,room:room||'global',...response,config:response});}
+if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_rooms','edit');const data=await body(req);const room=typeof data.room==='string'?data.room:(typeof data.roomId==='string'?data.roomId:'');if(room&&!validRoom(room))fail(404,'Room not found');const rawPatch=(data.config&&typeof data.config==='object')?data.config:data;const patch={...rawPatch,micCount:rawPatch.micCount??rawPatch.maxMics,roomLevel:rawPatch.roomLevel??rawPatch.level};if(patch.micCount!==undefined){const m=Number(patch.micCount);if(!Number.isInteger(m)||m<2||m>16)fail(400,'micCount must be between 2 and 16');}if(patch.roomLevel!==undefined){const l=Number(patch.roomLevel);if(!Number.isInteger(l)||l<1||l>10)fail(400,'roomLevel must be between 1 and 10');}for(const k of ['allowGuestMic','allowGuestEntry','allowGuestGifts','allowGifts','allowChat'])if(patch[k]!==undefined&&typeof patch[k]!=='boolean')fail(400,`${k} must be a boolean`);if(patch.welcomeMessage!==undefined&&(typeof patch.welcomeMessage!=='string'||patch.welcomeMessage.length>500))fail(400,'welcomeMessage must be 500 characters or fewer');if(patch.roomTitleArabic!==undefined&&(typeof patch.roomTitleArabic!=='string'||patch.roomTitleArabic.length>100))fail(400,'roomTitleArabic must be 100 characters or fewer');if(patch.levels!==undefined&&(!Array.isArray(patch.levels)||patch.levels.length>10))fail(400,'levels must be an array of at most 10 entries');const key=room?'rooms-config:'+room:'rooms-config:global';const prev=read(key)||(room?{}:DEFAULT_ROOM_CONFIG);const allowed=['micCount','roomLevel','levels','allowGuestMic','allowGuestEntry','allowGuestGifts','allowGifts','allowChat','welcomeMessage','roomTitleArabic'];const next={...prev};for(const k of allowed)if(patch[k]!==undefined)next[k]=patch[k];write(key,room?next:normalizeRoomConfig(next));const cfg=getRoomConfig(room);const response={...cfg,maxMics:cfg.micCount,level:cfg.roomLevel};return json(res,200,{ok:true,room:room||'global',...response,config:response});}
     if(req.method==='GET' && path==='/api/presence')return json(res,200,await presence());
     if(req.method==='GET' && path==='/api/config') return json(res,200,{authUrl:env.SUPABASE_URL||'',publicKey:env.SUPABASE_PUBLISHABLE_KEY||'',voiceReady:voiceReady||zegoReady,zegoAppId,zegoReady,ad:read('homeAd'),rooms:db.prepare("SELECT value FROM settings WHERE key LIKE 'room:%' ORDER BY rowid DESC LIMIT 200").all().map(row=>{const {id,title,category}=JSON.parse(row.value);return {id,title,category};})});
     if(req.method==='GET' && path==='/api/zego/token') return json(res,405,{error:'Use authenticated POST'});
@@ -280,44 +321,311 @@ createServer(async(req,res)=>{
     }
       return json(res,200,centralAdmin.ledgerService.sendGift({senderId:user.id,recipientId:data.recipientId,giftId:data.giftId,roomId:data.room,idempotencyKey:data.idempotencyKey}));
     }
-  if(req.method==='GET' && path==='/api/users/levels') return json(res, 200, getLevelsAndPermissions(db));
-  if(req.method==='GET' && path==='/api/users') { const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, listUsers(db, { search: q.get('search') || q.get('q') || q.get('username') || q.get('email') || q.get('phone') || undefined, ip: q.get('ip') || undefined, country_code: q.get('country_code') || q.get('country') || undefined, gender: q.get('gender') || undefined, level: q.get('level') ? Number(q.get('level')) : undefined, role: q.get('role') || undefined, status: q.get('status') || undefined, limit: q.get('limit') ? Number(q.get('limit')) : undefined, offset: q.get('offset') ? Number(q.get('offset')) : undefined })); }
-  if(req.method==='POST' && path==='/api/users') { const data = await body(req); const ip = data.last_ip || data.ip || clientIp(req); const saved = upsertUser(db, { ...data, last_ip: ip }); if (saved?.id && ip) recordUserIp(db, saved.id, ip, data.action || 'register', req.headers['user-agent'] || null, data.country_code || null); return json(res, 200, getUserFullProfile(db, saved.id) || saved); }
+  const assertRolePermissionsDelegable = (permissions, adminId, actorRoleKey) => {
+    if (!Array.isArray(permissions)) fail(400, 'permissions must be an array');
+    if (actorRoleKey === 'super_admin') return;
+    for (const permission of permissions) {
+      if (permission?.allowed !== true && permission?.allowed !== 1) continue;
+      const canGrant = checkAdminPermission(db, {
+        admin_id: adminId,
+        section: permission.section,
+        operation: permission.operation,
+        scope_type: 'global',
+        scope_target: '*',
+      });
+      if (!canGrant.allowed) fail(403, 'FORBIDDEN_PERMISSION_DELEGATION');
+    }
+  };
+  if (req.method === 'GET' && path === '/api/users/levels') {
+    await requireRbac('users', 'view');
+    return json(res, 200, getLevelsAndPermissions(db));
+  }
+  if (req.method === 'GET' && path === '/api/users') {
+    await requireRbac('users', 'view');
+    const q = new URL(req.url, 'http://localhost').searchParams;
+    return json(res, 200, listUsers(db, {
+      search: q.get('search') || q.get('q') || q.get('username') || q.get('email') || q.get('phone') || undefined,
+      ip: q.get('ip') || undefined,
+      country_code: q.get('country_code') || q.get('country') || undefined,
+      gender: q.get('gender') || undefined,
+      level: q.get('level') ? Number(q.get('level')) : undefined,
+      role: q.get('role') || undefined,
+      status: q.get('status') || undefined,
+      limit: q.get('limit') ? Number(q.get('limit')) : undefined,
+      offset: q.get('offset') ? Number(q.get('offset')) : undefined,
+    }));
+  }
+  if (req.method === 'POST' && path === '/api/users') {
+    const data = await body(req);
+    const user = await identity(req);
+    if (user.app_metadata?.halaa_admin === true) {
+      const { check } = await requireRbac('users', 'create');
+      if (data.id && getUserFullProfile(db, String(data.id))) fail(409, 'User already exists');
+      if (data.role !== undefined && !['user', 'vip', 'moderator', 'admin', 'super_admin'].includes(data.role)) fail(400, 'Invalid user role');
+      if (data.status !== undefined && !['active', 'suspended', 'banned'].includes(data.status)) fail(400, 'Invalid user status');
+      if (['admin', 'super_admin'].includes(data.role) && check.role_key !== 'super_admin') fail(403, 'Only super_admin can create a privileged user role');
+      if (data.status && data.status !== 'active') await requireRbac('moderation', 'ban');
+      const saved = upsertUser(db, { ...data, last_ip: clientIp(req) });
+      if (saved?.id) recordUserIp(db, saved.id, clientIp(req), 'admin-create', req.headers['user-agent'] || null, data.country_code || null);
+      return json(res, 200, getUserFullProfile(db, saved.id) || saved);
+    }
+    if (typeof data.id === 'string' && data.id !== user.id) fail(403, 'Cannot sync another user profile');
+    const metadata = user.user_metadata || {};
+    const safeProfile = {
+      id: user.id,
+      username: data.username ?? metadata.username ?? metadata.nickname ?? user.email ?? user.id,
+      display_name: data.display_name ?? metadata.full_name ?? metadata.name ?? metadata.nickname ?? user.email ?? user.id,
+      email: user.email || null,
+      phone: user.phone || null,
+      gender: data.gender,
+      country_code: data.country_code,
+      country_name: data.country_name,
+      facebook_id: data.facebook_id,
+      google_id: data.google_id,
+      gmail_email: data.gmail_email,
+      last_ip: clientIp(req),
+      last_login_at: new Date().toISOString(),
+    };
+    const saved = upsertUser(db, safeProfile);
+    if (saved?.id) recordUserIp(db, saved.id, clientIp(req), 'sync', req.headers['user-agent'] || null, safeProfile.country_code || null);
+    return json(res, 200, getUserFullProfile(db, saved.id) || saved);
+  }
   const permMatch = path.match(/^\/api\/users\/([^/]+)\/permissions$/);
-  if(req.method==='POST' && permMatch) { const id = decodeURIComponent(permMatch[1]); const data = await body(req); const code = data.code || data.permission; if(!code) fail(400, 'Permission code required'); const granted = data.granted !== undefined ? Boolean(data.granted) : true; setUserPermission(db, id, code, granted, data.by || data.granted_by || null); return json(res, 200, { ok: true, profile: getUserFullProfile(db, id) }); }
+  if (req.method === 'POST' && permMatch) {
+    const id = decodeURIComponent(permMatch[1]);
+    const data = await body(req);
+    const code = data.permissionCode || data.code || data.permission;
+    if (typeof code !== 'string' || !code.trim()) fail(400, 'Permission code required');
+    if (typeof data.granted !== 'boolean') fail(400, 'granted must be a boolean');
+    const operation = data.granted ? 'grant' : 'revoke';
+    const { adminId } = await requireRbac('permissions', operation);
+    if (!getUserFullProfile(db, id)) fail(404, 'User not found');
+    if (!db.prepare('SELECT 1 FROM permissions WHERE code = ?').get(code.trim())) fail(400, 'Unknown permission code');
+    setUserPermission(db, id, code.trim(), data.granted, adminId);
+    return json(res, 200, { ok: true, profile: getUserFullProfile(db, id) });
+  }
   const userMatch = path.match(/^\/api\/users\/([^/]+)$/);
-  if(req.method==='GET' && userMatch) { const profile = getUserFullProfile(db, decodeURIComponent(userMatch[1])); if(!profile) fail(404, 'User not found'); return json(res, 200, profile); }
-  if(req.method==='PATCH' && userMatch) { const id = decodeURIComponent(userMatch[1]); const updated = updateUser(db, id, await body(req)); if(!updated) fail(404, 'User not found'); return json(res, 200, getUserFullProfile(db, id) || updated); }
- const resolveCoreUserId = async (data = {}, q = null) => { if ((req.headers.authorization || '').startsWith('Bearer ') && authReady) return (await identity(req)).id; const hid = req.headers['x-user-id']; if (typeof hid === 'string' && hid.trim()) return hid.trim(); const qid = q?.get('user_id'); if (typeof qid === 'string' && qid.trim()) return qid.trim(); if (typeof data?.user_id === 'string' && data.user_id.trim()) return data.user_id.trim(); fail(401, 'Unauthorized'); };
-const requireCoreAdmin = async () => { if ((req.headers.authorization || '').startsWith('Bearer ') && authReady) { const u = await identity(req); if (u.app_metadata?.halaa_admin !== true) fail(403, 'Forbidden'); return u.id; } const sec = env.HALAA_ADMIN_SECRET; if (sec && req.headers['x-admin-secret'] === sec) return String(req.headers['x-admin-id'] || 'admin'); if (!authReady && !sec && req.headers['x-admin-id']) return String(req.headers['x-admin-id']); fail(403, 'Forbidden'); };
+  if (req.method === 'GET' && userMatch) {
+    await requireRbac('users', 'view');
+    const profile = getUserFullProfile(db, decodeURIComponent(userMatch[1]));
+    if (!profile) fail(404, 'User not found');
+    return json(res, 200, profile);
+  }
+  if (req.method === 'PATCH' && userMatch) {
+    const id = decodeURIComponent(userMatch[1]);
+    const { adminId, check } = await requireRbac('users', 'edit');
+    const patch = await body(req);
+    if (id === adminId && ('role' in patch || 'status' in patch)) fail(403, 'Cannot change your own role or status');
+    if (patch.role !== undefined && !['user', 'vip', 'moderator', 'admin', 'super_admin'].includes(patch.role)) fail(400, 'Invalid user role');
+    if (patch.status !== undefined && !['active', 'suspended', 'banned'].includes(patch.status)) fail(400, 'Invalid user status');
+    if (['admin', 'super_admin'].includes(patch.role) && check.role_key !== 'super_admin') {
+      fail(403, 'Only super_admin can set a privileged user role');
+    }
+    if (patch.status !== undefined) await requireRbac('moderation', patch.status === 'active' ? 'unban' : 'ban');
+    const updated = updateUser(db, id, patch);
+    if (!updated) fail(404, 'User not found');
+    return json(res, 200, getUserFullProfile(db, id) || updated);
+  }
+const resolveCoreUserId = async () => {
+  if (!(req.headers.authorization || '').startsWith('Bearer ')) fail(401, 'Unauthorized');
+  return (await identity(req)).id;
+};
+
 try { if (req.method === 'POST' && path === '/api/auth/session/sync') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, await withUnifiedAuth(() => syncVerifiedIdentity(db, { ...data, user_id: userId, ip_address: clientIp(req), user_agent: req.headers['user-agent'] || '' }))); } if (req.method === 'POST' && path === '/api/auth/unified-login') { const data = await body(req); return json(res, 200, await withUnifiedAuth(() => loginUnified(db, { ...data, ip_address: clientIp(req), user_agent: req.headers['user-agent'] || '' }))); } if (req.method === 'GET' && path === '/api/auth/account-security') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, await withUnifiedAuth(() => ({ sessions: listUserSessions(db, userId) }))); } if (req.method === 'POST' && path === '/api/auth/sessions/revoke') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, await withUnifiedAuth(() => revokeAuthSession(db, { ...data, user_id: userId, ip_address: clientIp(req) }))); } if (req.method === 'POST' && path === '/api/auth/sessions/revoke-all') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, await withUnifiedAuth(() => revokeAllUserSessions(db, { ...data, user_id: userId, ip_address: clientIp(req) }))); } if (req.method === 'POST' && path === '/api/auth/recovery/request') { const data = await body(req); return json(res, 200, await withUnifiedAuth(() => issueVerificationCode(db, { ...data, ip_address: clientIp(req) }))); } if (req.method === 'POST' && path === '/api/auth/recovery/complete') { const data = await body(req); return json(res, 200, await withUnifiedAuth(() => completeAccountRecovery(db, { ...data, ip_address: clientIp(req) }))); }
   if (req.method === 'POST' && path === '/auth/login') { const data = await body(req); return json(res, 200, loginWithIdentity(db, { ...data, ip_address: clientIp(req) })); }
   if (req.method === 'POST' && path === '/auth/link-account') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, linkExternalAccount(db, { ...data, user_id: userId })); }
   if (req.method === 'POST' && path === '/auth/unlink-account') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, unlinkExternalAccount(db, { ...data, user_id: userId })); }
   if (req.method === 'GET' && path === '/users/me') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); const p = getMeProfile(db, userId); if (!p) fail(404, 'User not found'); return json(res, 200, p); }
   if (req.method === 'GET' && path === '/wallet/balance') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, getWalletBalance(db, userId)); }
-  if (req.method === 'GET' && path === '/wallet/transactions') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, { transactions: getWalletTransactions(db, userId, Number(q.get('limit') || 50)) }); }
-  if (req.method === 'POST' && path === '/wallet/transfer') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, transferGold(db, { ...data, from_user_id: data.from_user_id || userId })); }
-  if (req.method === 'POST' && path === '/wallet/admin-adjustment') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminAdjustGold(db, { ...data, admin_actor_id: data.admin_actor_id || adminId, ip_address: clientIp(req) })); }
+  if (req.method === 'GET' && path === '/wallet/transactions') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId(); return json(res, 200, { transactions: getWalletTransactions(db, userId, Number(q.get('limit') || 50), Number(q.get('offset') || 0)) }); }
+  if (req.method === 'POST' && path === '/wallet/transfer') { const data = await body(req); const userId = await resolveCoreUserId(); const targetId = data.to_user_id || data.toUserId; const amount = Number(data.amount); if (typeof targetId !== 'string' || !targetId.trim()) fail(400, 'toUserId required'); if (!Number.isFinite(amount) || amount <= 0) fail(400, 'amount must be greater than zero'); if (targetId === userId) fail(400, 'Cannot transfer gold to the same user'); const balance = getWalletBalance(db, userId); if (balance.gold_balance < amount) fail(409, 'Insufficient gold balance'); return json(res, 200, transferGold(db, { to_user_id: targetId, from_user_id: userId, amount, reason: data.reason, room_id: data.room_id || data.roomId || null, idempotency_key: data.idempotency_key || data.idempotencyKey || null, metadata: data.metadata || {} })); }
+  if (req.method === 'POST' && path === '/wallet/admin-adjustment') { const { adminId } = await requireRbac('wallets', 'grant'); const data = await body(req); return json(res, 200, adminAdjustGold(db, { ...data, amount_delta: data.amount_delta ?? data.amount, admin_actor_id: adminId, ip_address: clientIp(req) })); }
   if (req.method === 'GET' && path === '/levels/progress') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, getLevelProgress(db, userId)); }
-  if (req.method === 'POST' && path === '/levels/xp') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, addUserXp(db, userId, Number(data.xp_delta ?? data.xp ?? 0), data.reason || 'activity')); }
-  if (req.method === 'POST' && path === '/admin/levels') { await requireCoreAdmin(); const data = await body(req); return json(res, 200, upsertLevelRule(db, data)); }
+  if (req.method === 'POST' && path === '/levels/xp') { const { adminId } = await requireRbac('users', 'edit'); const data = await body(req); if (typeof data.user_id !== 'string' || !data.user_id.trim()) fail(400, 'user_id required'); return json(res, 200, addUserXp(db, data.user_id, Number(data.xp_delta ?? data.xp ?? 0), data.reason || `admin:${adminId}`)); }
+  if (req.method === 'POST' && path === '/admin/levels') { await requireRbac('users', 'edit'); const data = await body(req); return json(res, 200, upsertLevelRule(db, data)); }
   if (req.method === 'GET' && path === '/badges') return json(res, 200, { badges: listBadges(db) });
   if (req.method === 'GET' && path === '/badges/my') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, { badges: getUserBadges(db, userId) }); }
-  if (req.method === 'POST' && path === '/badges/purchase') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, purchaseBadge(db, { ...data, user_id: userId })); }
-  if (req.method === 'POST' && path === '/admin/badges') { await requireCoreAdmin(); const data = await body(req); return json(res, 200, upsertBadge(db, data)); }
-  if (req.method === 'POST' && path === '/admin/badges/grant') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminGrantBadge(db, { ...data, granted_by: data.granted_by || adminId })); }
-  if (req.method === 'POST' && path === '/admin/badges/revoke') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminRevokeBadge(db, { ...data, revoked_by: data.revoked_by || adminId })); }
+  if (req.method === 'POST' && path === '/badges/purchase') { const data = await body(req); const userId = await resolveCoreUserId(); return json(res, 200, purchaseBadge(db, { user_id: userId, badge_code: data.badge_code || data.badgeCode || data.badgeId, idempotency_key: data.idempotency_key || data.idempotencyKey || null })); }
+  if (req.method === 'POST' && path === '/admin/badges') { await requireRbac('users', 'edit'); const data = await body(req); return json(res, 200, upsertBadge(db, data)); }
+  if (req.method === 'POST' && path === '/admin/badges/grant') { const { adminId } = await requireRbac('users', 'edit'); const data = await body(req); return json(res, 200, adminGrantBadge(db, { ...data, granted_by: adminId })); }
+  if (req.method === 'POST' && path === '/admin/badges/revoke') { const { adminId } = await requireRbac('users', 'edit'); const data = await body(req); return json(res, 200, adminRevokeBadge(db, { ...data, revoked_by: adminId })); }
   if (req.method === 'GET' && path === '/rooms/my') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, { rooms: getUserRooms(db, userId) }); }
-  if (req.method === 'POST' && path === '/rooms/private') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, createOrUpdatePrivateRoom(db, { ...data, owner_user_id: data.owner_user_id || userId })); }
-  if (req.method === 'POST' && path === '/rooms/members') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, manageRoomMember(db, { ...data, assigned_by: data.assigned_by || userId })); }
-  if (req.method === 'GET' && path === '/admin/users') { await requireCoreAdmin(); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, listUsers(db, { search: q.get('search') || '', role: q.get('role') || '', status: q.get('status') || '', limit: Number(q.get('limit') || 50), offset: Number(q.get('offset') || 0) })); }
-  if (req.method === 'GET' && path === '/admin/dashboard-summary') { await requireCoreAdmin(); return json(res, 200, getAdminDashboardSummary(db)); }
-  if (req.method === 'GET' && path === '/admin/audit-logs') { await requireCoreAdmin(); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, { logs: getAuditLogs(db, { limit: Number(q.get('limit') || 100), action: q.get('action') || null, target_id: q.get('target_id') || null }) }); }
-const requireRbac = async (section, operation, scope = {}) => { const adminId = await requireCoreAdmin(); const check = checkAdminPermission(db, { admin_id: adminId, section, operation, ...scope }); if (!check.allowed) fail(403, check.reason || 'Forbidden'); return { adminId, check }; }; if (req.method === 'GET' && path === '/admin/rbac/catalog') { await requireRbac('roles', 'view'); return json(res, 200, getRbacCatalog()); } if (req.method === 'GET' && path === '/admin/rbac/roles') { await requireRbac('roles', 'view'); return json(res, 200, { roles: listRoles(db) }); } if (req.method === 'POST' && path === '/admin/rbac/roles') { const { adminId, check } = await requireRbac('roles', 'edit'); const data = await body(req); if ((data.role_key === 'super_admin' || data.roleCode === 'super_admin') && check.role_key !== 'super_admin') fail(403, 'FORBIDDEN_SUPER_ADMIN'); return json(res, 200, createOrUpdateRole(db, { ...data, role_key: data.role_key || data.roleCode, actor_admin_id: adminId })); } if (req.method === 'POST' && path === '/admin/rbac/roles/clone') { const { adminId, check } = await requireRbac('roles', 'create'); const data = await body(req); if ((data.target_role_key === 'super_admin' || data.targetKey === 'super_admin') && check.role_key !== 'super_admin') fail(403, 'FORBIDDEN_SUPER_ADMIN'); return json(res, 200, cloneRole(db, data.source_role_key || data.sourceKey, data.target_role_key || data.targetKey, { ...data, actor_admin_id: adminId })); } if (req.method === 'GET' && path === '/admin/rbac/roles/compare') { await requireRbac('roles', 'view'); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, compareRoles(db, q.get('roleA') || q.get('a'), q.get('roleB') || q.get('b'))); } const rbacRoleDelMatch = path.match(/^\/admin\/rbac\/roles\/([^/]+)$/); if (req.method === 'DELETE' && rbacRoleDelMatch) { const { adminId, check } = await requireRbac('roles', 'delete'); const roleCode = decodeURIComponent(rbacRoleDelMatch[1]); if (roleCode === 'super_admin' && check.role_key !== 'super_admin') fail(403, 'FORBIDDEN_SUPER_ADMIN'); return json(res, 200, deleteRole(db, roleCode, adminId)); } if (req.method === 'POST' && path === '/admin/rbac/scopes') { const { adminId } = await requireRbac('roles', 'edit'); const data = await body(req); return json(res, 200, assignScopedRole(db, { ...data, granted_by: data.granted_by || adminId })); } if (req.method === 'POST' && path === '/admin/rbac/check') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, checkAdminPermission(db, { ...data, admin_id: data.admin_id || adminId })); } if (req.method === 'POST' && path === '/admin/rbac/freeze') { const { adminId } = await requireRbac('admins', 'freeze'); const data = await body(req); return json(res, 200, freezeAdminAccount(db, { ...data, actor_admin_id: adminId })); }
-    if (req.method === 'GET' && path === '/api/admin/auth/overview') { await requireCoreAdmin(); return json(res, 200, { overview: adminGetAuthOverview(db), stats: adminGetLoginStats(db) }); } if (req.method === 'GET' && path === '/api/admin/auth/search') { await requireCoreAdmin(); const q = new URL(req.url, 'http://localhost').searchParams.get('q') || ''; return json(res, 200, { users: adminSearchUsersByAnyIdentifier(db, q) }); } if (req.method === 'POST' && path === '/api/admin/auth/settings') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminSetAuthSetting(db, { settingKey: data.settingKey, settingValue: data.settingValue, updatedBy: data.updatedBy || adminId })); } if (req.method === 'POST' && path === '/api/admin/auth/restrict') { const adminId = await requireCoreAdmin(); const data = await body(req); return json(res, 200, adminRestrictUser(db, { userId: data.userId, restrictionType: data.restrictionType, reason: data.reason, issuedBy: data.issuedBy || adminId, expiresAt: data.expiresAt, active: data.active })); }
-     if (req.method === 'GET' && path === '/admin/feature-flags') { await requireRbac('feature_flags', 'view'); return json(res, 200, { flags: listFeatureFlags(db) }); } if (req.method === 'POST' && path === '/admin/feature-flags') { const { adminId } = await requireRbac('feature_flags', 'toggle'); const data = await body(req); return json(res, 200, setFeatureFlag(db, { ...data, updated_by: adminId })); } if (req.method === 'GET' && path === '/admin/economy') { await requireRbac('economy', 'view'); return json(res, 200, getEconomySettings(db)); } if (req.method === 'POST' && path === '/admin/economy') { const { adminId } = await requireRbac('economy', 'edit'); const data = await body(req); return json(res, 200, updateEconomySettings(db, { settings: data.settings || data, updated_by: adminId })); } if (req.method === 'GET' && path === '/admin/tasks') { await requireRbac('tasks', 'view'); return json(res, 200, { tasks: listTasks(db) }); } if (req.method === 'POST' && path === '/admin/tasks') { const { adminId } = await requireRbac('tasks', 'edit'); const data = await body(req); return json(res, 200, upsertTask(db, data)); } if (req.method === 'GET' && path === '/admin/frames') { await requireRbac('frames', 'view'); return json(res, 200, { frames: listFrames(db) }); } if (req.method === 'POST' && path === '/admin/frames') { const { adminId } = await requireRbac('frames', 'edit'); const data = await body(req); return json(res, 200, upsertFrame(db, data)); } if (req.method === 'GET' && path === '/admin/restrictions') { await requireRbac('moderation', 'view'); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, { restrictions: listUserRestrictions(db, q.get('user_id') || q.get('userId') || null) }); } if (req.method === 'POST' && path === '/admin/restrictions') { const { adminId } = await requireRbac('moderation', 'ban'); const data = await body(req); return json(res, 200, addUserRestriction(db, { ...data, issued_by: data.issued_by || adminId })); } if (req.method === 'POST' && path === '/admin/room-permissions') { const { adminId } = await requireRbac('rooms', 'edit'); const data = await body(req); return json(res, 200, setRoomPermission(db, { ...data, updated_by: adminId })); } if (req.method === 'GET' && path === '/admin/remote-config') { await requireRbac('remote_config', 'view'); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, getRemoteConfig(db, q.get('key') || q.get('config_key') || null)); } if (req.method === 'POST' && path === '/admin/remote-config') { const { adminId } = await requireRbac('remote_config', 'edit'); const data = await body(req); return json(res, 200, setRemoteConfig(db, { ...data, updated_by: adminId })); }
-} catch (e) { if (!e.status && !e.statusCode) e.status = 400; throw e; }
+  if (req.method === 'POST' && path === '/rooms/private') {
+    const data = await body(req);
+    const user = await identity(req);
+    const userId = user.id;
+    const roomName = data.title_ar || data.title || data.name;
+    if (typeof roomName !== 'string' || !roomName.trim() || roomName.trim().length > 64) fail(400, 'Room name must contain 1 to 64 characters');
+    let micCount = 8;
+    if (user.app_metadata?.halaa_admin === true) {
+      await requireRbac('voice_rooms', 'create');
+    } else {
+      const profile = getUserFullProfile(db, userId);
+      if (!profile?.permissions?.some((permission) => permission.code === 'room.create' && permission.granted !== false)) fail(403, 'Room creation permission required');
+      const roomLimit = Math.max(1, Number(profile.level_max_rooms) || 1);
+      const micLimit = Math.max(2, Number(profile.level_max_mics) || 6);
+      const ownedRooms = db.prepare("SELECT COUNT(*) AS count FROM rooms WHERE owner_user_id = ? AND status = 'active'").get(userId).count;
+      if (ownedRooms >= roomLimit) fail(409, 'Room limit reached for the current level');
+      micCount = Math.min(8, micLimit);
+      if (data.mic_count !== undefined) {
+        const requestedMicCount = Number(data.mic_count);
+        if (!Number.isInteger(requestedMicCount) || requestedMicCount < 2 || requestedMicCount > micLimit) fail(400, 'Invalid room mic count for the current level');
+        micCount = requestedMicCount;
+      }
+    }
+    return json(res, 200, createOrUpdatePrivateRoom(db, {
+      owner_user_id: userId,
+      title_ar: roomName.trim(),
+      description: typeof data.description === 'string' ? data.description.trim() : '',
+      category: typeof data.category === 'string' ? data.category.slice(0, 40) : 'general',
+      privacy: 'private',
+      max_members: data.max_members ?? data.maxMembers ?? 20,
+      mic_count: micCount,
+    }));
+  }
+  if (req.method === 'POST' && path === '/rooms/members') {
+    const data = await body(req);
+    const user = await identity(req);
+    const roomId = typeof data.room_id === 'string' ? data.room_id : '';
+    if (!roomId) fail(400, 'room_id required');
+    const room = db.prepare('SELECT owner_user_id FROM rooms WHERE room_id = ?').get(roomId);
+    if (!room) fail(404, 'Room not found');
+    let isAdmin = false;
+    if (room.owner_user_id !== user.id) {
+      if (user.app_metadata?.halaa_admin !== true) fail(403, 'Only the room owner may manage members');
+      await requireRbac('voice_rooms', 'edit', { scope_type: 'room', scope_target: roomId });
+      isAdmin = true;
+    }
+    const role = data.role || 'member';
+    if (!['member', 'moderator', 'speaker', 'listener', 'owner'].includes(role)) fail(400, 'Invalid room member role');
+    if (role === 'owner' && data.user_id !== room.owner_user_id) fail(403, 'Only the existing owner may keep the owner role');
+    for (const key of ['can_speak', 'can_chat', 'banned']) {
+      if (data[key] !== undefined && ![true, false, 0, 1].includes(data[key])) fail(400, `${key} must be a boolean`);
+    }
+    return json(res, 200, manageRoomMember(db, {
+      ...data,
+      role,
+      assigned_by: user.id,
+      actor_user_id: user.id,
+      is_admin: isAdmin,
+    }));
+  }
+  if (req.method === 'GET' && path === '/admin/users') { await requireRbac('users', 'view'); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, listUsers(db, { search: q.get('search') || '', role: q.get('role') || '', status: q.get('status') || '', limit: Number(q.get('limit') || 50), offset: Number(q.get('offset') || 0) })); }
+  if (req.method === 'GET' && path === '/admin/dashboard-summary') { await requireRbac('dashboard', 'view'); return json(res, 200, getAdminDashboardSummary(db)); }
+  if (req.method === 'GET' && path === '/admin/audit-logs') { await requireRbac('audit_logs', 'view'); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, { logs: getAuditLogs(db, { limit: Number(q.get('limit') || 100), action: q.get('action') || null, target_id: q.get('target_id') || null }) }); }
+  if (req.method === 'GET' && path === '/admin/rbac/catalog') { await requireRbac('roles', 'view'); return json(res, 200, getRbacCatalog()); }
+  if (req.method === 'GET' && path === '/admin/rbac/roles') { await requireRbac('roles', 'view'); return json(res, 200, { roles: listRoles(db) }); }
+  if (req.method === 'POST' && path === '/admin/rbac/roles') {
+    const data = await body(req);
+    const roleKey = data.role_key || data.roleCode;
+    const exists = listRoles(db).some((role) => role.role_key === roleKey);
+    const { adminId, check } = await requireRbac('roles', exists ? 'edit' : 'create');
+    if (roleKey === 'super_admin' && check.role_key !== 'super_admin') fail(403, 'FORBIDDEN_SUPER_ADMIN');
+    assertRolePermissionsDelegable(data.permissions, adminId, check.role_key);
+    return json(res, 200, createOrUpdateRole(db, { ...data, role_key: roleKey, actor_admin_id: adminId }));
+  }
+  if (req.method === 'POST' && path === '/admin/rbac/roles/clone') {
+    const data = await body(req);
+    const { adminId, check } = await requireRbac('roles', 'create');
+    const targetRoleKey = data.target_role_key || data.targetKey;
+    if (targetRoleKey === 'super_admin' && check.role_key !== 'super_admin') fail(403, 'FORBIDDEN_SUPER_ADMIN');
+    const source = listRoles(db).find((role) => role.role_key === (data.source_role_key || data.sourceKey));
+    if (!source) fail(404, 'Source role not found');
+    assertRolePermissionsDelegable(source.permissions, adminId, check.role_key);
+    return json(res, 200, cloneRole(db, data.source_role_key || data.sourceKey, targetRoleKey, { ...data, actor_admin_id: adminId }));
+  }
+  if (req.method === 'GET' && path === '/admin/rbac/roles/compare') {
+    await requireRbac('roles', 'view');
+    const q = new URL(req.url, 'http://localhost').searchParams;
+    return json(res, 200, compareRoles(db, q.get('roleA') || q.get('a'), q.get('roleB') || q.get('b')));
+  }
+  const rbacRoleDelMatch = path.match(/^\/admin\/rbac\/roles\/([^/]+)$/);
+  if (req.method === 'DELETE' && rbacRoleDelMatch) {
+    const { adminId, check } = await requireRbac('roles', 'delete');
+    const roleCode = decodeURIComponent(rbacRoleDelMatch[1]);
+    if (roleCode === 'super_admin' && check.role_key !== 'super_admin') fail(403, 'FORBIDDEN_SUPER_ADMIN');
+    return json(res, 200, deleteRole(db, roleCode, adminId));
+  }
+  if (req.method === 'POST' && path === '/admin/rbac/scopes') {
+    const { adminId } = await requireRbac('roles', 'grant');
+    const data = await body(req);
+    if (String(data.admin_id || '') === String(adminId)) fail(403, 'Cannot assign or escalate your own role');
+    const targetRole = listRoles(db).find((role) => role.role_key === data.role_key && role.is_active);
+    if (!targetRole) fail(400, 'Active target role required');
+    const scopeType = data.scope_type || 'global';
+    const scopeTarget = scopeType === 'global' ? '*' : String(data.scope_target || '').trim();
+    if (scopeType !== 'global' && !scopeTarget) fail(400, 'scope_target required for scoped role grants');
+    for (const permission of targetRole.permissions) {
+      if (!permission.allowed) continue;
+      const allowedAtScope = checkAdminPermission(db, {
+        admin_id: adminId,
+        section: permission.section,
+        operation: permission.operation,
+        scope_type: scopeType,
+        scope_target: scopeTarget,
+      });
+      if (!allowedAtScope.allowed) fail(403, 'FORBIDDEN_PERMISSION_DELEGATION');
+    }
+    return json(res, 200, assignScopedRole(db, { ...data, scope_type: scopeType, scope_target: scopeTarget, granted_by: adminId }));
+  }
+  if (req.method === 'POST' && path === '/admin/rbac/check') {
+    const adminId = await requireCoreAdmin();
+    const data = await body(req);
+    return json(res, 200, checkAdminPermission(db, { ...data, admin_id: adminId }));
+  }
+  if (req.method === 'POST' && path === '/admin/rbac/freeze') {
+    const { adminId } = await requireRbac('admins', 'edit');
+    const data = await body(req);
+    return json(res, 200, freezeAdminAccount(db, { ...data, actor_admin_id: adminId }));
+  }
+  if (req.method === 'GET' && path === '/api/admin/auth/overview') {
+    await requireRbac('admins', 'view');
+    return json(res, 200, { overview: adminGetAuthOverview(db), stats: adminGetLoginStats(db) });
+  }
+  if (req.method === 'GET' && path === '/api/admin/auth/search') {
+    await requireRbac('users', 'view');
+    const q = new URL(req.url, 'http://localhost').searchParams.get('q') || '';
+    return json(res, 200, { users: adminSearchUsersByAnyIdentifier(db, q) });
+  }
+  if (req.method === 'POST' && path === '/api/admin/auth/settings') {
+    const { adminId } = await requireRbac('admins', 'manage_settings');
+    const data = await body(req);
+    return json(res, 200, adminSetAuthSetting(db, { settingKey: data.settingKey, settingValue: data.settingValue, updatedBy: adminId }));
+  }
+  if (req.method === 'POST' && path === '/api/admin/auth/restrict') {
+    const data = await body(req);
+    if (typeof data.active !== 'boolean') fail(400, 'active must be a boolean');
+    const { adminId } = await requireRbac('moderation', data.active ? 'ban' : 'unban');
+    return json(res, 200, adminRestrictUser(db, { userId: data.userId, restrictionType: data.restrictionType, reason: data.reason, issuedBy: adminId, expiresAt: data.expiresAt, active: data.active }));
+  }
+  if (req.method === 'GET' && path === '/admin/feature-flags') {
+    await requireRbac('feature_flags', 'view');
+    return json(res, 200, { flags: listFeatureFlags(db) });
+  }
+  if (req.method === 'POST' && path === '/admin/feature-flags') {
+    const data = await body(req);
+    const flagKey = data.flag_key || data.flagKey;
+    if (typeof data.enabled !== 'boolean') fail(400, 'enabled must be a boolean');
+    const { adminId } = await requireRbac('feature_flags', data.enabled ? 'enable' : 'disable');
+    return json(res, 200, setFeatureFlag(db, { flag_key: flagKey, enabled: data.enabled, reason: data.reason, warning_message: data.warning_message, updated_by: adminId }));
+  }
+  if (req.method === 'GET' && path === '/admin/economy') { await requireRbac('economy', 'view'); return json(res, 200, getEconomySettings(db)); }
+  if (req.method === 'POST' && path === '/admin/economy') { const { adminId } = await requireRbac('economy', 'edit'); const data = await body(req); return json(res, 200, updateEconomySettings(db, { settings: data.settings || data, updated_by: adminId })); }
+  if (req.method === 'GET' && path === '/admin/tasks') { await requireRbac('tasks', 'view'); return json(res, 200, { tasks: listTasks(db) }); }
+  if (req.method === 'POST' && path === '/admin/tasks') { const { adminId } = await requireRbac('tasks', 'edit'); const data = await body(req); return json(res, 200, upsertTask(db, { ...data, updated_by: adminId })); }
+  if (req.method === 'GET' && path === '/admin/frames') { await requireRbac('frames', 'view'); return json(res, 200, { frames: listFrames(db) }); }
+  if (req.method === 'POST' && path === '/admin/frames') { const { adminId } = await requireRbac('frames', 'edit'); const data = await body(req); return json(res, 200, upsertFrame(db, { ...data, updated_by: adminId })); }
+  if (req.method === 'GET' && path === '/admin/restrictions') { await requireRbac('moderation', 'view'); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, { restrictions: listUserRestrictions(db, q.get('user_id') || q.get('userId') || null) }); }
+  if (req.method === 'POST' && path === '/admin/restrictions') {
+    const data = await body(req);
+    if (typeof data.active !== 'boolean') fail(400, 'active must be a boolean');
+    const { adminId } = await requireRbac('moderation', data.active ? 'ban' : 'unban');
+    return json(res, 200, addUserRestriction(db, { ...data, issued_by: adminId }));
+  }
+  if (req.method === 'POST' && path === '/admin/room-permissions') { const { adminId } = await requireRbac('voice_rooms', 'edit'); const data = await body(req); return json(res, 200, setRoomPermission(db, { ...data, updated_by: adminId })); }
+  if (req.method === 'GET' && path === '/admin/remote-config') { await requireRbac('remote_config', 'view'); const q = new URL(req.url, 'http://localhost').searchParams; return json(res, 200, getRemoteConfig(db, q.get('key') || q.get('config_key') || null)); }
+  if (req.method === 'POST' && path === '/admin/remote-config') { const { adminId } = await requireRbac('remote_config', 'edit'); const data = await body(req); return json(res, 200, setRemoteConfig(db, { ...data, updated_by: adminId })); }
+} catch (e) { if (!e.status && !e.statusCode) e.status = String(e.message || '').startsWith('FORBIDDEN') ? 403 : 400; throw e; }
     if(req.method!=='POST' || !['/api/ad','/api/voice','/api/moderate','/api/rooms'].includes(path)) return json(res,404,{});
     const user=await identity(req), data=await body(req);
     if(path==='/api/rooms'){
@@ -330,7 +638,7 @@ const requireRbac = async (section, operation, scope = {}) => { const adminId = 
       return json(res,201,{id});
     }
     if(path==='/api/ad'){
-      if(user.app_metadata?.halaa_admin!==true) fail(403,'تعديل الإعلان متاح للإدارة فقط');
+      await requireRbac('content', 'edit');
       if(!validAd(data)) fail(400,'تحقق من بيانات الإعلان ومواعيده');
       write('homeAd',data);return json(res,200,{ok:true});
     }

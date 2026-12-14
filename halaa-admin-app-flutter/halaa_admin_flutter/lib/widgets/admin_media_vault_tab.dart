@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../core/api/halaa_central_admin_api.dart';
 
@@ -66,7 +65,8 @@ const List<_MediaCategoryMeta> _kMediaCategories = [
   ),
 ];
 class AdminMediaVaultTab extends StatefulWidget {
-  const AdminMediaVaultTab({super.key});
+  final HalaaCentralAdminApi api;
+  const AdminMediaVaultTab({super.key, required this.api});
 
   @override
   State<AdminMediaVaultTab> createState() => _AdminMediaVaultTabState();
@@ -114,15 +114,14 @@ class _AdminMediaVaultTabState extends State<AdminMediaVaultTab> {
       _statusError = null;
     });
     try {
-      final res = await http.get(Uri.parse('$_baseUrl/api/media/status'));
-      final decoded = jsonDecode(res.body);
-      if (res.statusCode >= 200 && res.statusCode < 300 && decoded is Map) {
+      final decoded = await widget.api.getMediaStatus();
+      if (decoded.isNotEmpty) {
         setState(() {
-          _statusData = Map<String, dynamic>.from(decoded);
+          _statusData = decoded;
         });
       } else {
         setState(() {
-          _statusError = 'HTTP ${res.statusCode}';
+          _statusError = 'لم تصل بيانات حالة التخزين';
         });
       }
     } catch (e) {
@@ -144,9 +143,8 @@ class _AdminMediaVaultTabState extends State<AdminMediaVaultTab> {
       _listError = null;
     });
     try {
-      final res = await http.get(Uri.parse('$_baseUrl/api/media/list'));
-      final decoded = jsonDecode(res.body);
-      if (res.statusCode >= 200 && res.statusCode < 300 && decoded is Map) {
+      final decoded = await widget.api.listMediaFiles();
+      if (decoded.isNotEmpty) {
         final rawList = (decoded['files'] ?? decoded['items'] ?? []) as List;
         setState(() {
           _files = rawList
@@ -156,7 +154,7 @@ class _AdminMediaVaultTabState extends State<AdminMediaVaultTab> {
         });
       } else {
         setState(() {
-          _listError = 'HTTP ${res.statusCode}';
+          _listError = 'لم تصل قائمة الملفات';
         });
       }
     } catch (e) {
@@ -264,25 +262,17 @@ class _AdminMediaVaultTabState extends State<AdminMediaVaultTab> {
         setState(() => _uploadProgress = 0.55);
       }
 
-      final res = await http.post(
-        Uri.parse('$_baseUrl/api/media/upload'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
+      final decoded = await widget.api.uploadMediaFile({
           'category': category.id,
-          'fileName': picked.name,
+          'filename': picked.name,
           'dataBase64': b64,
-        }),
-      );
+        });
 
       if (mounted) {
         setState(() => _uploadProgress = 0.9);
       }
 
-      final decoded = jsonDecode(res.body);
-      if (res.statusCode >= 200 &&
-          res.statusCode < 300 &&
-          decoded is Map &&
-          decoded['ok'] != false) {
+      if (decoded['ok'] == true) {
         final rawUrl = (decoded['url'] ?? '').toString();
         final fullUrl = rawUrl.startsWith('http')
             ? rawUrl
@@ -362,23 +352,13 @@ class _AdminMediaVaultTabState extends State<AdminMediaVaultTab> {
     if (confirmed != true) return;
 
     try {
-      final res = await http.delete(
-        Uri.parse('$_baseUrl/api/media/file/$key'),
-      );
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('تم حذف "$name" بنجاح')),
-          );
-        }
-        await _fetchFiles();
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('فشل الحذف: HTTP ${res.statusCode}')),
-          );
-        }
+      await widget.api.deleteMediaFile(key);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تم حذف "$name" بنجاح')),
+        );
       }
+      await _fetchFiles();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

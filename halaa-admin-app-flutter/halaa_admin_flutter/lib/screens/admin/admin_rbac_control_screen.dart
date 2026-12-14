@@ -284,10 +284,15 @@ class _AdminRbacControlScreenState extends State<AdminRbacControlScreen> {
       return;
     }
 
-    final permsPayload = <String, List<String>>{};
-    _editingPerms.forEach((sec, ops) {
-      if (ops.isNotEmpty) permsPayload[sec] = ops.toList();
-    });
+    final permsPayload = [
+      for (final section in _sections)
+        for (final operation in _operations)
+          {
+            'section': section,
+            'operation': operation,
+            'allowed': _editingPerms[section]?.contains(operation) ?? false,
+          },
+    ];
 
     setState(() => _saving = true);
     try {
@@ -370,7 +375,7 @@ class _AdminRbacControlScreenState extends State<AdminRbacControlScreen> {
         'role_key': newKey,
         'name': nameCtrl.text.trim(),
         'description': descCtrl.text.trim(),
-        'permissions': <String, List<String>>{},
+        'permissions': <Map<String, dynamic>>[],
       });
       _selectedRoleKey = newKey;
       _showSnack('تم إنشاء الدور الجديد بنجاح');

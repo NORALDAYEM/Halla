@@ -28,6 +28,10 @@ class AuthI18n {
       'ar': 'تم إرسال رمز التحقق.',
       'en': 'Verification code sent.',
     },
+    'recovery_email_sent': {
+      'ar': 'إذا كان البريد مسجلاً، ستصلك رسالة استعادة.',
+      'en': 'If the email is registered, a recovery message will be sent.',
+    },
     'otp_expired': {
       'ar': 'انتهت صلاحية رمز التحقق، يرجى طلب رمز جديد.',
       'en': 'Verification code expired. Please request a new code.',

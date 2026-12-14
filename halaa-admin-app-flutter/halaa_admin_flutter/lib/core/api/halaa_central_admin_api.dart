@@ -187,6 +187,11 @@ _send('POST', '/api/rooms/config', config);
   
 
   // Users DB API
+  Future<Map<String, dynamic>> getMediaStatus() => _get('/api/media/status');
+  Future<Map<String, dynamic>> listMediaFiles() => _get('/api/media/list');
+  Future<Map<String, dynamic>> uploadMediaFile(Map<String, dynamic> file) => _send('POST', '/api/media/upload', file);
+  Future<Map<String, dynamic>> deleteMediaFile(String key) => _send('DELETE', '/api/media/file/${Uri.encodeComponent(key)}', {});
+
   Future<Map<String, dynamic>> getUserLevelsAndPermissions() => _get('/api/users/levels');
   Future<Map<String, dynamic>> getUserFullProfile(String userId) => _get('/api/users/${Uri.encodeComponent(userId)}');
 Future<Map<String, dynamic>> upsertUser(Map<String, dynamic> user) => _send('POST', '/api/users', user);
@@ -252,7 +257,7 @@ return _get(p.isEmpty ? '/api/users' : '/api/users?${p.join('&')}');
       return _get(path, retried: retried, stepUpRetried: true);
     }
     final body = jsonDecode(res.body) as Map<String, dynamic>;
-    if (res.statusCode >= 400 || body['ok'] != true) {
+    if (res.statusCode >= 400 || body['ok'] == false) {
       throw Exception(body['error'] ?? 'HTTP ${res.statusCode}');
     }
     return body;
@@ -277,7 +282,7 @@ return _get(p.isEmpty ? '/api/users' : '/api/users?${p.join('&')}');
       return _send(method, path, payload, retried: retried, stepUpRetried: true);
     }
     final body = jsonDecode(res.body) as Map<String, dynamic>;
-    if (res.statusCode >= 400 || body['ok'] != true) {
+    if (res.statusCode >= 400 || body['ok'] == false) {
       throw Exception(body['error'] ?? 'HTTP ${res.statusCode}');
     }
     return body;

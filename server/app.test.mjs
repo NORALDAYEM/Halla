@@ -10,7 +10,7 @@ test('room and advert permissions are enforced by the server', async t=>{
     if(!['host','guest','admin','uuiduser'].includes(id)){res.writeHead(401);return res.end();}
     res.setHeader('content-type','application/json');
     const userId=id==='uuiduser'?'123e4567-e89b-12d3-a456-426614174000':id;
-    res.end(JSON.stringify({id:userId,email_confirmed_at:'today',app_metadata:{halaa_admin:id==='admin'},user_metadata:{nickname:'أحمد الحاج'}}));
+    res.end(JSON.stringify({id:userId,email_confirmed_at:'today',app_metadata:{halaa_admin:id==='admin',halaa_super_admin:id==='admin'},user_metadata:{nickname:'أحمد الحاج'}}));
   }).listen(0,'127.0.0.1');
   await once(auth,'listening');t.after(()=>auth.close());
   const port=31872, base='http://127.0.0.1:'+port;
