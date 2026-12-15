@@ -8,7 +8,7 @@ import { initUsersDb, upsertUser, getUserFullProfile, listUsers, updateUser, set
 import { isIdriveConfigured, getIdriveConfig, uploadToIdrive, getFromIdrive, deleteFromIdrive, listFromIdrive } from './idrive-storage.mjs';
 import { initHalaaCoreDb, loginWithIdentity, linkExternalAccount, unlinkExternalAccount, getMeProfile, getWalletBalance, getWalletTransactions, transferGold, adminAdjustGold, getLevelProgress, addUserXp, upsertLevelRule, listBadges, getUserBadges, purchaseBadge, adminGrantBadge, adminRevokeBadge, upsertBadge, createOrUpdatePrivateRoom, getUserRooms, manageRoomMember, getAdminDashboardSummary, getAuditLogs } from './src/halaa-core-db.mjs';
 import { initAdminRbacDb, getRbacCatalog, listRoles, createOrUpdateRole, cloneRole, compareRoles, deleteRole, assignScopedRole, checkAdminPermission, freezeAdminAccount, listFeatureFlags, setFeatureFlag, getEconomySettings, updateEconomySettings, listTasks, upsertTask, listFrames, upsertFrame, addUserRestriction, listUserRestrictions, setRoomPermission, getRemoteConfig, setRemoteConfig } from './src/halaa-admin-rbac-db.mjs';
-import { initUnifiedAuthDb, assertUserNotRestricted, syncVerifiedIdentity, loginUnified, listUserSessions, revokeAuthSession, revokeAllUserSessions, issueVerificationCode, completeAccountRecovery, adminGetAuthOverview, adminSearchUsersByAnyIdentifier, adminSetAuthSetting, adminRestrictUser, adminGetLoginStats } from './src/modules/unified-auth/unified-auth-service.mjs';
+import { initUnifiedAuthDb, assertUserNotRestricted, syncVerifiedIdentity, loginUnified, isLoginMethodEnabled, normalizeUsername, maskIdentifier, checkBruteForceLock, recordFailedLoginAttempt, clearFailedLoginAttempts, logLoginAttempt, listUserSessions, revokeAuthSession, revokeAllUserSessions, issueVerificationCode, completeAccountRecovery, adminGetAuthOverview, adminSearchUsersByAnyIdentifier, adminSetAuthSetting, adminRestrictUser, adminGetLoginStats } from './src/modules/unified-auth/unified-auth-service.mjs';
 const env = process.env;
 const zegoAppId = Number(env.ZEGO_APP_ID || 828861219);
 const zegoServerSecret = (env.ZEGO_SERVER_SECRET || '').trim();
@@ -431,7 +431,141 @@ const resolveCoreUserId = async () => {
   return (await identity(req)).id;
 };
 
-try { if (req.method === 'POST' && path === '/api/auth/session/sync') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, await withUnifiedAuth(() => syncVerifiedIdentity(db, { ...data, user_id: userId, ip_address: clientIp(req), user_agent: req.headers['user-agent'] || '' }))); } if (req.method === 'POST' && path === '/api/auth/unified-login') { const data = await body(req); return json(res, 200, await withUnifiedAuth(() => loginUnified(db, { ...data, ip_address: clientIp(req), user_agent: req.headers['user-agent'] || '' }))); } if (req.method === 'GET' && path === '/api/auth/account-security') { const q = new URL(req.url, 'http://localhost').searchParams; const userId = await resolveCoreUserId({}, q); return json(res, 200, await withUnifiedAuth(() => ({ sessions: listUserSessions(db, userId) }))); } if (req.method === 'POST' && path === '/api/auth/sessions/revoke') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, await withUnifiedAuth(() => revokeAuthSession(db, { ...data, user_id: userId, ip_address: clientIp(req) }))); } if (req.method === 'POST' && path === '/api/auth/sessions/revoke-all') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, await withUnifiedAuth(() => revokeAllUserSessions(db, { ...data, user_id: userId, ip_address: clientIp(req) }))); } if (req.method === 'POST' && path === '/api/auth/recovery/request') { const data = await body(req); return json(res, 200, await withUnifiedAuth(() => issueVerificationCode(db, { ...data, ip_address: clientIp(req) }))); } if (req.method === 'POST' && path === '/api/auth/recovery/complete') { const data = await body(req); return json(res, 200, await withUnifiedAuth(() => completeAccountRecovery(db, { ...data, ip_address: clientIp(req) }))); }
+try {
+  if (req.method === 'POST' && path === '/api/auth/session/sync') {
+    const data = await body(req);
+    const userId = await resolveCoreUserId(data);
+    return json(res, 200, await withUnifiedAuth(() => syncVerifiedIdentity(db, {
+      ...data, user_id: userId, ip_address: clientIp(req), user_agent: req.headers['user-agent'] || ''
+    })));
+  }
+  if (req.method === 'POST' && path === '/api/auth/username-login') {
+    const data = await body(req);
+    const username = normalizeUsername(data.identifier);
+    if (!username || typeof data.password !== 'string' || data.password.length < 1 || data.password.length > 1024) {
+      fail(400, 'بيانات الدخول غير صالحة');
+    }
+    if (!authReady) fail(503, 'خدمة الحسابات غير متصلة');
+    if (!isLoginMethodEnabled(db, 'username')) fail(403, 'طريقة تسجيل الدخول هذه متوقفة');
+
+    const ipAddress = clientIp(req);
+    const attemptLock = checkBruteForceLock(db, 'username', username);
+    if (attemptLock.locked) {
+      logLoginAttempt(db, {
+        identifierMasked: maskIdentifier(username), provider: 'username', outcome: 'locked',
+        failureReason: 'BRUTE_FORCE_LOCK', ipAddress,
+      });
+      fail(429, 'محاولات كثيرة. حاول مرة أخرى بعد قليل.');
+    }
+    const account = db.prepare(
+      'SELECT id, email FROM users WHERE username = ? COLLATE NOCASE LIMIT 1'
+    ).get(username);
+    const email = typeof account?.email === 'string' && account.email.includes('@')
+      ? account.email
+      : `missing-${crypto.randomUUID()}@invalid.invalid`;
+    let authResponse;
+    try {
+      authResponse = await fetch(new URL('/auth/v1/token?grant_type=password', env.SUPABASE_URL), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', apikey: env.SUPABASE_PUBLISHABLE_KEY },
+        body: JSON.stringify({ email, password: data.password }),
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch {
+      fail(503, 'تعذر الاتصال بخدمة الحسابات');
+    }
+    if (!authResponse.ok) {
+      if (authResponse.status !== 400) {
+        fail(authResponse.status === 429 ? 429 : 503, 'تعذر إتمام تسجيل الدخول الآن');
+      }
+      const authError = await authResponse.json().catch(() => null);
+      if (authError?.code === 'email_not_confirmed' ||
+          authError?.error_code === 'email_not_confirmed') {
+        logLoginAttempt(db, {
+          userId: account?.id, identifierMasked: maskIdentifier(username), provider: 'username',
+          outcome: 'blocked', failureReason: 'EMAIL_NOT_CONFIRMED', ipAddress,
+        });
+        fail(403, 'الحساب يحتاج إلى تأكيد البريد الإلكتروني');
+      }
+      const attempt = recordFailedLoginAttempt(db, 'username', username);
+      logLoginAttempt(db, {
+        userId: account?.id, identifierMasked: maskIdentifier(username), provider: 'username',
+        outcome: attempt.locked ? 'locked' : 'failed', failureReason: 'INVALID_PASSWORD', ipAddress,
+      });
+      fail(attempt.locked ? 429 : 401, attempt.locked
+        ? 'محاولات كثيرة. حاول مرة أخرى بعد قليل.'
+        : 'اسم المستخدم أو كلمة المرور غير صحيحة');
+    }
+    const authSession = await authResponse.json();
+    const authUser = authSession?.user;
+    if (!account || !authUser?.id || authUser.id !== account.id || !authSession.refresh_token) {
+      const attempt = recordFailedLoginAttempt(db, 'username', username);
+      logLoginAttempt(db, {
+        userId: account?.id, identifierMasked: maskIdentifier(username), provider: 'username',
+        outcome: attempt.locked ? 'locked' : 'failed', failureReason: 'INVALID_CREDENTIALS', ipAddress,
+      });
+      fail(attempt.locked ? 429 : 401, attempt.locked
+        ? 'محاولات كثيرة. حاول مرة أخرى بعد قليل.'
+        : 'اسم المستخدم أو كلمة المرور غير صحيحة');
+    }
+    if (!authUser.email_confirmed_at) fail(403, 'الحساب يحتاج إلى تأكيد البريد الإلكتروني');
+    try {
+      assertUserNotRestricted(db, authUser.id);
+    } catch (error) {
+      logLoginAttempt(db, {
+        userId: authUser.id, identifierMasked: maskIdentifier(username), provider: 'username',
+        outcome: 'blocked', failureReason: error.code || 'USER_RESTRICTED', ipAddress,
+      });
+      throw error;
+    }
+    clearFailedLoginAttempts(db, 'username', username);
+    logLoginAttempt(db, {
+      userId: authUser.id, identifierMasked: maskIdentifier(username), provider: 'username',
+      outcome: 'success', ipAddress,
+    });
+    return json(res, 200, {
+      ok: true,
+      userId: authUser.id,
+      supabaseRefreshToken: authSession.refresh_token,
+    });
+  }
+  if (req.method === 'POST' && path === '/api/auth/unified-login') {
+    const data = await body(req);
+    return json(res, 200, await withUnifiedAuth(() => loginUnified(db, {
+      ...data, ip_address: clientIp(req), user_agent: req.headers['user-agent'] || ''
+    })));
+  }
+  if (req.method === 'GET' && path === '/api/auth/account-security') {
+    const q = new URL(req.url, 'http://localhost').searchParams;
+    const userId = await resolveCoreUserId({}, q);
+    return json(res, 200, await withUnifiedAuth(() => ({ sessions: listUserSessions(db, userId) })));
+  }
+  if (req.method === 'POST' && path === '/api/auth/sessions/revoke') {
+    const data = await body(req);
+    const userId = await resolveCoreUserId(data);
+    return json(res, 200, await withUnifiedAuth(() => revokeAuthSession(db, {
+      ...data, user_id: userId, ip_address: clientIp(req)
+    })));
+  }
+  if (req.method === 'POST' && path === '/api/auth/sessions/revoke-all') {
+    const data = await body(req);
+    const userId = await resolveCoreUserId(data);
+    return json(res, 200, await withUnifiedAuth(() => revokeAllUserSessions(db, {
+      ...data, user_id: userId, ip_address: clientIp(req)
+    })));
+  }
+  if (req.method === 'POST' && path === '/api/auth/recovery/request') {
+    const data = await body(req);
+    return json(res, 200, await withUnifiedAuth(() => issueVerificationCode(db, {
+      ...data, ip_address: clientIp(req)
+    })));
+  }
+  if (req.method === 'POST' && path === '/api/auth/recovery/complete') {
+    const data = await body(req);
+    return json(res, 200, await withUnifiedAuth(() => completeAccountRecovery(db, {
+      ...data, ip_address: clientIp(req)
+    })));
+  }
   if (req.method === 'POST' && path === '/auth/login') { const data = await body(req); return json(res, 200, loginWithIdentity(db, { ...data, ip_address: clientIp(req) })); }
   if (req.method === 'POST' && path === '/auth/link-account') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, linkExternalAccount(db, { ...data, user_id: userId })); }
   if (req.method === 'POST' && path === '/auth/unlink-account') { const data = await body(req); const userId = await resolveCoreUserId(data); return json(res, 200, unlinkExternalAccount(db, { ...data, user_id: userId })); }

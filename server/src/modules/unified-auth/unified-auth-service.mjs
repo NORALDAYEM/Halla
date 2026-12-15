@@ -527,7 +527,7 @@ export function mergeVerifiedAccounts(db, { primaryUserId, secondaryUserId, veri
   return { merged: true, primaryUserId: String(primaryUserId), secondaryUserId: String(secondaryUserId) };
 }
 
-function isLoginMethodEnabled(db, provider) {
+export function isLoginMethodEnabled(db, provider) {
   const row = db
     .prepare('SELECT setting_value FROM auth_system_settings WHERE setting_key = ? LIMIT 1')
     .get(`auth.login.${provider}.enabled`);
@@ -535,7 +535,7 @@ function isLoginMethodEnabled(db, provider) {
   return !['false', '0', 'off', 'disabled'].includes(String(row.setting_value).trim().toLowerCase());
 }
 
-function logLoginAttempt(db, { userId = null, identifierMasked, provider, outcome, failureReason = null, ipAddress = null, deviceId = null }) {
+export function logLoginAttempt(db, { userId = null, identifierMasked, provider, outcome, failureReason = null, ipAddress = null, deviceId = null }) {
   db.prepare(
     `INSERT INTO auth_login_logs (id, user_id, identifier_masked, provider, outcome, failure_reason, ip_address, device_id, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`

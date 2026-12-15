@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../../modules/gifts/halaa_animation_engine.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:zego_uikit/zego_uikit.dart';
 import 'package:zego_uikit_prebuilt_live_audio_room/zego_uikit_prebuilt_live_audio_room.dart';
 import 'halaa_room_admin_panel.dart';
@@ -277,6 +278,55 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     }
   }
 
+  Future<void> _handleAudienceSeatClick(int index, ZegoUIKitUser? user) async {
+    final controller = ZegoUIKitPrebuiltLiveAudioRoomController();
+    if (user != null) {
+      if (user.id == _providerUserId && _selfSeat != null) {
+        await controller.seat.speaker.leave(showDialog: true);
+      }
+      return;
+    }
+
+    final lockedSeats = _roomState['lockedSeats'];
+    if (controller.seat.isRoomSeatLocked ||
+        controller.seat.isAHostSeatIndex(index) ||
+        (lockedSeats is List && lockedSeats.contains(index))) {
+      return;
+    }
+
+    final permission = await Permission.microphone.request();
+    if (!mounted) return;
+    if (!permission.isGranted) {
+      final needsSettings =
+          permission.isPermanentlyDenied || permission.isRestricted;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            needsSettings
+                ? 'اسمح للتطبيق باستخدام الميكروفون من إعدادات الجهاز ثم حاول مجدداً.'
+                : 'يلزم السماح باستخدام الميكروفون للصعود على المقعد.',
+          ),
+          action: needsSettings
+              ? SnackBarAction(
+                  label: 'الإعدادات',
+                  onPressed: () => unawaited(openAppSettings().then((_) {})),
+                )
+              : null,
+        ),
+      );
+      return;
+    }
+
+    final joined = await controller.seat.audience.take(index);
+    if (!joined && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تعذر حجز المقعد؛ حدّث الغرفة وحاول مجدداً.'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final appID = int.tryParse('${widget.session['appID'] ?? 828861219}') ?? 828861219;
@@ -431,6 +481,10 @@ config.seat.backgroundBuilder = (ctx, size, user, extraInfo) => const SizedBox.s
             return true;
           },
           seat: ZegoLiveAudioRoomSeatEvents(
+            onClicked: _isOwner
+                ? null
+                : (index, user) =>
+                    unawaited(_handleAudienceSeatClick(index, user)),
             onChanged: (taken, _) {
               int? mine;
               taken.forEach((idx, u) { if (u.id == _providerUserId) mine = idx; });

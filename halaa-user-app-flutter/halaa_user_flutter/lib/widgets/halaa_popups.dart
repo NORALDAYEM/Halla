@@ -338,6 +338,7 @@ Future<void> showEmailAccessPopup({
                     if (result.session != null) { await authService.syncCurrentUserToServer(); final u = authService.displayName ?? nick; if (ctx.mounted) Navigator.of(ctx).pop(); onLoggedIn?.call(u); return; } if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تحقّق من بريدك لتأكيد الحساب ثم سجّل الدخول.')));
                     }
+                    return;
                   } else if (adminLogin) {
                     final cfg = await HalaaStorage().loadConfig();
                     final adminName = await authService.signInAsAdminRoom(
@@ -357,7 +358,7 @@ Future<void> showEmailAccessPopup({
                     } else {
                       final cfg = await HalaaStorage().loadConfig();
                       final response = await http.post(
-                        Uri.parse('${cfg.serverEndpoint}/api/auth/unified-login'),
+                        Uri.parse('${cfg.serverEndpoint}/api/auth/username-login'),
                         headers: {'Content-Type': 'application/json'},
                         body: jsonEncode({'identifier': email, 'password': pass, 'rememberMe': rememberMe}),
                       ).timeout(const Duration(seconds: 15));
@@ -379,7 +380,6 @@ Future<void> showEmailAccessPopup({
                     onLoggedIn?.call(authService.displayName ?? email);
                     return;
                   }
-                  if (ctx.mounted) Navigator.of(ctx).pop();
                 } on AuthException catch (e) {
                   if (ctx.mounted) { setState(() => errorMsg = isSignup && e.code == 'email_not_confirmed'
                       ? 'أكّد بريدك الإلكتروني أولاً.' : isSignup ? 'تعذّر إنشاء الحساب. راجع البريد وقوة كلمة المرور.' : AuthI18n.tr('invalid_credentials')); }

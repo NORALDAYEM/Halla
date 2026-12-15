@@ -5,12 +5,27 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 
 test('room and advert permissions are enforced by the server', async t=>{
-  const auth=createServer((req,res)=>{
+  const accountUserId='123e4567-e89b-12d3-a456-426614174001';
+  const auth=createServer(async (req,res)=>{
+    const requestUrl=new URL(req.url,'http://auth.local');
+    if(req.method==='POST'&&requestUrl.pathname==='/auth/v1/token'){
+      let raw='';for await(const chunk of req)raw+=chunk;
+      const credentials=JSON.parse(raw||'{}');
+      res.setHeader('content-type','application/json');
+      if(credentials.password==='Unconfirmed123!'){
+        res.writeHead(400);return res.end(JSON.stringify({code:'email_not_confirmed',message:'Email not confirmed'}));
+      }
+      if(credentials.email!=='nora@example.com'||credentials.password!=='Password123!'){
+        res.writeHead(400);return res.end(JSON.stringify({message:'Invalid login credentials'}));
+      }
+      return res.end(JSON.stringify({access_token:'username-login-access',refresh_token:'username-login-refresh',user:{id:accountUserId,email:'nora@example.com',email_confirmed_at:'today'}}));
+    }
     const id=req.headers.authorization?.slice(7);
-    if(!['host','guest','admin','uuiduser'].includes(id)){res.writeHead(401);return res.end();}
+    if(!['host','guest','admin','uuiduser','account-seed','username-login-access'].includes(id)){res.writeHead(401);return res.end();}
     res.setHeader('content-type','application/json');
-    const userId=id==='uuiduser'?'123e4567-e89b-12d3-a456-426614174000':id;
-    res.end(JSON.stringify({id:userId,email_confirmed_at:'today',app_metadata:{halaa_admin:id==='admin',halaa_super_admin:id==='admin'},user_metadata:{nickname:'أحمد الحاج'}}));
+    const userId=id==='uuiduser'?'123e4567-e89b-12d3-a456-426614174000':id==='account-seed'||id==='username-login-access'?accountUserId:id;
+    const email=userId===accountUserId?'nora@example.com':null;
+    res.end(JSON.stringify({id:userId,email,email_confirmed_at:'today',app_metadata:{halaa_admin:id==='admin',halaa_super_admin:id==='admin'},user_metadata:{nickname:'أحمد الحاج',username:userId===accountUserId?'nora_user':undefined}}));
   }).listen(0,'127.0.0.1');
   await once(auth,'listening');t.after(()=>auth.close());
   const port=31872, base='http://127.0.0.1:'+port;
@@ -19,6 +34,18 @@ test('room and advert permissions are enforced by the server', async t=>{
   let logs='';proc.stderr.on('data',c=>logs+=c);
   for(let i=0;i<60;i++){if(proc.exitCode!==null)assert.fail(logs);try{await fetch(base+'/api/config');break;}catch{await new Promise(r=>setTimeout(r,100));}}
   const post=(path,id,data)=>fetch(base+'/api/'+path,{method:'POST',headers:{authorization:'Bearer '+id,'content-type':'application/json'},body:JSON.stringify(data)});
+  const seededAccount=await post('users','account-seed',{username:'nora_user',display_name:'Nora'});
+  assert.equal(seededAccount.status,200);
+  assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'Unconfirmed123!'})).status,403);
+  assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'WrongPass123!'})).status,401);
+  const usernameLogin=await post('auth/username-login','unused',{identifier:'@NORA_USER',password:'Password123!'});
+  assert.equal(usernameLogin.status,200);
+  const usernameSession=await usernameLogin.json();
+  assert.equal(usernameSession.userId,accountUserId);
+  assert.equal(usernameSession.supabaseRefreshToken,'username-login-refresh');
+  for(let i=0;i<4;i++)assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'WrongPass123!'})).status,401);
+  assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'WrongPass123!'})).status,429);
+  assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'Password123!'})).status,429);
   const health=await (await fetch(base+'/health')).json();
   assert.equal(health.ok,true);assert.equal(health.voice.configured,true);
   assert.equal((await fetch(base+'/api/zego/token?userID=admin&role=Host')).status,405);
