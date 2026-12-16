@@ -491,6 +491,7 @@ export function createCentralAdminSystem(options = {}) {
     delivery, commerce,
     manifest:uiRegistryRouter.getManifest,
     voiceRoom:voiceRoomsRouter.getRoom,
+    purgeVoiceUser:voiceRoomsRouter.purgeUser,
     secretVault,
     handleRequest,
   };

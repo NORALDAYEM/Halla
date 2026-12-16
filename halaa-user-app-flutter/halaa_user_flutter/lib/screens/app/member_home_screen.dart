@@ -430,6 +430,7 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
             builder: (_) => AccountSecurityScreen(
               authService: widget.authService,
               displayName: widget.displayName,
+              onAccountDeleted: widget.onLogout,
             ),
           ),
         );
