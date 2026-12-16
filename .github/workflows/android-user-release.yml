@@ -102,11 +102,3 @@ jobs:
             sleep 8
             adb shell pidof com.halla.halaa_user_app.rooms || (adb logcat -b crash -d -t 100 && false)
             python3 .github/scripts/check_room_entry.py
-
-            python3 .github/scripts/record_room_scenario.py
-      - name: Upload emulator room video
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: emulator-room-video
-          path: emulator-artifacts/
