@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { loadFcmServiceAccount } from './fcm-service-account.mjs';
 
 function pushError(message, code, statusCode = 400) {
   return Object.assign(new Error(message), { code, statusCode });
@@ -21,12 +22,8 @@ export class PushService {
     CREATE INDEX IF NOT EXISTS idx_push_devices_user ON push_devices(user_id);`);
   }
 
-  static fromEnv({ db, fetchImpl } = {}) {
-    const raw = process.env.FCM_SERVICE_ACCOUNT_JSON;
-    let serviceAccount = null;
-    if (raw) {
-      try { serviceAccount = JSON.parse(raw); } catch { serviceAccount = null; }
-    }
+  static fromEnv({ db, fetchImpl, env = process.env, readFileSync } = {}) {
+    const serviceAccount = loadFcmServiceAccount({ env, readFileSync });
     return new PushService({ db, serviceAccount, fetchImpl });
   }
 
