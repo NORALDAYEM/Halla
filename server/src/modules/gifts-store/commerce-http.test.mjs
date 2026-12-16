@@ -128,7 +128,7 @@ test('lost HTTP response, room ownership, guest preview, admin rights and immuta
   assert.equal((await app.call('/api/v1/voice-rooms/private-messages',{token:null,body:{userId:'alice',toUserId:'bob',text:'x'}})).status,401);
   const pm=await app.call('/api/v1/voice-rooms/private-messages',{token:'bob',body:{userId:'alice',toUserId:'carol',text:'hello'}});
   assert.equal(pm.body.message.fromId,'bob');
-  assert.equal((await app.call('/api/v1/admin/robot/telemetry',{token:adminToken})).status,503);
+  assert.equal((await app.call('/api/v1/admin/robot/telemetry',{token:adminToken})).status,404);
 });
 
 test('two server processes sharing SQLite serialize the same key and competing debits',async t=>{

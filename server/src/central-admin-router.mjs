@@ -145,11 +145,6 @@ export function createCentralAdminSystem(options = {}) {
    */
   async function handleRequest(req, res) {
     const url = new URL(req.url || '/', 'http://localhost'); const ip = clientIp(req) || 'unknown'; try { checkRateLimit(url.pathname, ip); } catch (err) { if (err.retryAfterSeconds) res.setHeader('Retry-After', String(err.retryAfterSeconds)); sendJson(res, err.statusCode || 429, { ok: false, error: err.message }); return true; }
-    if (url.pathname.startsWith('/api/v1/admin/robot/')) {
-      authorize(req, 'dashboard.read');
-      sendJson(res,503,{ok:false,code:'ROBOT_GATEWAY_UNCONFIGURED',source:'robot.router',observedAt:new Date().toISOString()});
-      return true;
-    }
     if (await uiRegistryRouter.handleRequest(req, res, url)) return true;
     if (await voiceRoomsRouter.handleRequest(req, res, url)) return true;
       if (await modularPlatform.handleRequest(req, res, url)) return true;

@@ -8,6 +8,7 @@ import { initUsersDb, upsertUser, getUserFullProfile, listUsers, updateUser, set
 import { isIdriveConfigured, getIdriveConfig, uploadToIdrive, getFromIdrive, deleteFromIdrive, listFromIdrive } from './idrive-storage.mjs';
 import { initHalaaCoreDb, loginWithIdentity, linkExternalAccount, unlinkExternalAccount, getMeProfile, getWalletBalance, getWalletTransactions, transferGold, adminAdjustGold, getLevelProgress, addUserXp, upsertLevelRule, listBadges, getUserBadges, purchaseBadge, adminGrantBadge, adminRevokeBadge, upsertBadge, createOrUpdatePrivateRoom, getUserRooms, manageRoomMember, getAdminDashboardSummary, getAuditLogs } from './src/halaa-core-db.mjs';
 import { initAdminRbacDb, getRbacCatalog, listRoles, createOrUpdateRole, cloneRole, compareRoles, deleteRole, assignScopedRole, checkAdminPermission, freezeAdminAccount, listFeatureFlags, setFeatureFlag, getEconomySettings, updateEconomySettings, listTasks, upsertTask, listFrames, upsertFrame, addUserRestriction, listUserRestrictions, setRoomPermission, getRemoteConfig, setRemoteConfig } from './src/halaa-admin-rbac-db.mjs';
+import { SqliteGiftRepository } from './src/modules/gifts-store/sqlite-gift-repository.mjs';
 import { SqliteBackupService } from './src/modules/backup-recovery/sqlite-backup.service.mjs';
 import { RateLimiter, clientIp as resolveClientIp, createGuestSession, detectMediaType, rateLimitError, timingSafeStringEqual, verifyGuestSession } from './src/security/http-security.mjs';
 import { initUnifiedAuthDb, assertUserNotRestricted, syncVerifiedIdentity, loginUnified, isLoginMethodEnabled, normalizeUsername, maskIdentifier, checkBruteForceLock, recordFailedLoginAttempt, clearFailedLoginAttempts, logLoginAttempt, listUserSessions, revokeAuthSession, revokeAllUserSessions, issueVerificationCode, completeAccountRecovery, adminGetAuthOverview, adminSearchUsersByAnyIdentifier, adminSetAuthSetting, adminRestrictUser, adminGetLoginStats } from './src/modules/unified-auth/unified-auth-service.mjs';
@@ -197,7 +198,23 @@ const CENTRAL_ACTION_RBAC = {
   'finance.wallet.debit': ['wallets', 'grant'],
   'finance.outbox.manage': ['wallets', 'edit'],
 };
+const giftRepository = new SqliteGiftRepository({ db });
 const centralAdmin = createCentralAdminSystem({
+  repository: giftRepository,
+  read,
+  roomCheck(user, roomId) { if (!validRoom(roomId)) fail(404, 'Room not found'); if (read('zego-ban:' + roomId + ':' + user.id)) fail(403, 'Room forbidden'); },
+  policy({ user, recipientId, roomId, operation }) {
+    if (operation === 'send' && centralAdmin.controlSync.getCurrentConfig().value.features.gifts === false) fail(503, 'الهدايا متوقفة مؤقتاً');
+    if (roomId) {
+      if (!validRoom(roomId)) fail(404, 'Room not found');
+      if (recipientId && !read('member:' + recipientId)) fail(404, 'المستلم غير موجود');
+      const config = getRoomConfig(roomId);
+      const guest = Boolean(user.isGuest) || String(recipientId || '').startsWith('guest_');
+      if (!config.allowGifts || (guest && !config.allowGuestGifts)) fail(403, 'هدايا الضيوف غير متاحة في هذه الغرفة');
+      return guest;
+    }
+    return Boolean(user.isGuest);
+  },
   authorizeExternal(actor, action) {
     const mapping = CENTRAL_ACTION_RBAC[action];
     if (!mapping) return true;
@@ -210,7 +227,7 @@ const centralAdmin = createCentralAdminSystem({
   adminCredentialStorage: { load: () => read('admin:credentials'), save: value => write('admin:credentials', value) },
   identity,
   guestIdentity,
-  ledgerStorage:{load:()=>read('finance:ledger'),save:value=>write('finance:ledger',value)},
+  ledgerStorage:{atomic:fn=>giftRepository.atomic(fn),load:()=>read('finance:ledger'),save:value=>write('finance:ledger',value)},
   manageVoiceRoom(data) {
     if(!validRoom(data.room)) fail(404,'الغرفة غير موجودة');
     const target=data.target;
@@ -285,9 +302,8 @@ createServer(async(req,res)=>{
     if (req.method === 'GET' && path === '/api/media/list') { await requireRbac('content', 'view'); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); const cat = (new URL(req.url, 'http://localhost').searchParams.get('category') || '').trim(); if (cat && !MEDIA_CATEGORIES.includes(cat)) return json(res, 400, { error: 'Invalid category' }); const prefix = cat ? 'app-media/' + cat + '/' : 'app-media/'; const listed = await listFromIdrive(prefix); const files = (listed.items || []).filter((i) => isSafeMediaKey(i.key)).map((i) => ({ ...i, url: '/api/media/file/' + i.key })); return json(res, 200, { ok: true, prefix, files }); }
     if(req.method === 'GET' && path.startsWith('/api/media/file/')) { let key = ''; try { key = decodeURIComponent(path.slice('/api/media/file/'.length)); } catch { return json(res, 400, { error: 'Invalid key' }); } if (!isSafeMediaKey(key)) return json(res, 403, { error: 'Forbidden media path' }); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); try { const file = await getFromIdrive(key); const detected = detectMediaType(file.body); if (!detected) return json(res, 415, { error: 'Unsupported media type' }); res.writeHead(200, { 'Content-Type': detected.mime, 'Content-Length': String(file.body.length), 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Content-Disposition': 'inline' }); return res.end(file.body); } catch (err) { if (String(err?.message || '').includes('(404)')) return json(res, 404, { error: 'File not found' }); return json(res, 502, { error: 'IDrive fetch failed' }); } }
     if(req.method === 'DELETE' && path.startsWith('/api/media/file/')) { await requireRbac('content', 'delete'); let key = ''; try { key = decodeURIComponent(path.slice('/api/media/file/'.length)); } catch { return json(res, 400, { error: 'Invalid key' }); } if (!isSafeMediaKey(key)) return json(res, 403, { error: 'Forbidden media path' }); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); await deleteFromIdrive(key); return json(res, 200, { ok: true, deleted: true, key }); }
-    if(req.method==='GET' && ['/','/halaa_voice_app.html','/halaa_mobile_screens_showcase.html'].includes(path)){
-      const file=path.includes('showcase')?'halaa_mobile_screens_showcase.html':'halaa_voice_app.html';
-      const content=await readFile(new URL('../'+file,import.meta.url));
+    if(req.method==='GET' && path==='/'){
+      const content=await readFile(new URL('../index.html',import.meta.url));
       res.writeHead(200,{'content-type':'text/html; charset=utf-8','referrer-policy':'no-referrer'});return res.end(content);
 } if(req.method==='GET' && path==='/api/rooms/config'){await requireRbac('voice_rooms','view');const room=new URL(req.url,'http://localhost').searchParams.get('room')||'';if(room&&!validRoom(room))fail(404,'Room not found');const cfg=getRoomConfig(room);const response={...cfg,maxMics:cfg.micCount,level:cfg.roomLevel};return json(res,200,{ok:true,room:room||'global',...response,config:response});}
 if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_rooms','edit');const data=await body(req);const room=typeof data.room==='string'?data.room:(typeof data.roomId==='string'?data.roomId:'');if(room&&!validRoom(room))fail(404,'Room not found');const rawPatch=(data.config&&typeof data.config==='object')?data.config:data;const patch={...rawPatch,micCount:rawPatch.micCount??rawPatch.maxMics,roomLevel:rawPatch.roomLevel??rawPatch.level};if(patch.micCount!==undefined){const m=Number(patch.micCount);if(!Number.isInteger(m)||m<2||m>16)fail(400,'micCount must be between 2 and 16');}if(patch.roomLevel!==undefined){const l=Number(patch.roomLevel);if(!Number.isInteger(l)||l<1||l>10)fail(400,'roomLevel must be between 1 and 10');}for(const k of ['allowGuestMic','allowGuestEntry','allowGuestGifts','allowGifts','allowChat'])if(patch[k]!==undefined&&typeof patch[k]!=='boolean')fail(400,`${k} must be a boolean`);if(patch.welcomeMessage!==undefined&&(typeof patch.welcomeMessage!=='string'||patch.welcomeMessage.length>500))fail(400,'welcomeMessage must be 500 characters or fewer');if(patch.roomTitleArabic!==undefined&&(typeof patch.roomTitleArabic!=='string'||patch.roomTitleArabic.length>100))fail(400,'roomTitleArabic must be 100 characters or fewer');if(patch.levels!==undefined&&(!Array.isArray(patch.levels)||patch.levels.length>10))fail(400,'levels must be an array of at most 10 entries');const key=room?'rooms-config:'+room:'rooms-config:global';const prev=read(key)||(room?{}:DEFAULT_ROOM_CONFIG);const allowed=['micCount','roomLevel','levels','allowGuestMic','allowGuestEntry','allowGuestGifts','allowGifts','allowChat','welcomeMessage','roomTitleArabic'];const next={...prev};for(const k of allowed)if(patch[k]!==undefined)next[k]=patch[k];write(key,room?next:normalizeRoomConfig(next));const cfg=getRoomConfig(room);const response={...cfg,maxMics:cfg.micCount,level:cfg.roomLevel};return json(res,200,{ok:true,room:room||'global',...response,config:response});}
