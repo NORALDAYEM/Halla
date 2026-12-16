@@ -28,6 +28,36 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=20)
 
 
+def node_label(node):
+    return (node.get("content-desc", "") + " " + node.get("text", "")).strip()
+
+
+def tap_node(node):
+    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+
+def dismiss_optional_update(root):
+    """Dismiss only a skippable update prompt; mandatory updates still fail.
+
+    A freshly built APK can be older than the published app_version.json
+    latest_build, so the optional update dialog may cover guest entry.
+    The app only renders «لاحقاً» when skipping is allowed (not mandatory),
+    and requiring «تحديث الآن» alongside it avoids tapping unrelated UI.
+    """
+    nodes = list(root.iter("node"))
+    labels = [node_label(node) for node in nodes]
+    if not any("تحديث الآن" in label for label in labels):
+        return False
+    for node, label in zip(nodes, labels):
+        if "لاحقاً" in label:
+            tap_node(node)
+            print("Dismissed optional update dialog via: لاحقاً", flush=True)
+            time.sleep(1)
+            return True
+    return False
+
+
 def locate(phrase, *, tap=False, scroll=False):
     last_labels = []
     for attempt in range(18):
@@ -43,16 +73,17 @@ def locate(phrase, *, tap=False, scroll=False):
             adb("shell", "am", "start", "-W", "-n",
                 "com.halla.halaa_user_app.rooms/com.halla.halaa_user_app.MainActivity")
             continue
+        if dismiss_optional_update(root):
+            continue
         last_labels = []
         for node in root.iter("node"):
-            label = (node.get("content-desc", "") + " " + node.get("text", "")).strip()
+            label = node_label(node)
             if label:
                 last_labels.append(label)
             if phrase not in label:
                 continue
             if tap:
-                left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds", "")))
-                adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                tap_node(node)
             print("Verified:", phrase, flush=True)
             return
         if scroll and attempt >= 2 and attempt % 2 == 0:
@@ -71,9 +102,11 @@ def locate_any(phrases, timeout=45):
             print(f"Retrying Android UI hierarchy read: {error}", flush=True)
             time.sleep(1)
             continue
+        if dismiss_optional_update(root):
+            continue
         last_labels = []
         for node in root.iter("node"):
-            label = (node.get("content-desc", "") + " " + node.get("text", "")).strip()
+            label = node_label(node)
             if label:
                 last_labels.append(label)
             for phrase in phrases:
