@@ -20,6 +20,8 @@ dependencies:
   zego_uikit: 2.29.4
   permission_handler: ^13.0.2
   http: ^1.2.2
+  firebase_core: ^4.2.0
+  firebase_messaging: ^16.0.0
   shared_preferences: ^2.3.2
   flutter_secure_storage: ^11.2.0
   url_launcher: ^6.3.1

@@ -20,3 +20,10 @@ cd server && npm test
 ```
 
 Release CI advances the published build in `app_version.json`; keep `VERSION.json` `releasedBuild` in sync with it.
+
+## Push notifications
+
+1. Create a Firebase project and add the Android/iOS apps.
+2. Put `google-services.json` in the Android app folder and `GoogleService-Info.plist` in the iOS Runner; neither file is in this repository yet, so push stays inactive in the client until they are added.
+3. Set `FCM_SERVICE_ACCOUNT_JSON` on the server to the Firebase service-account JSON (secret store only).
+4. Devices register through `POST /api/push/devices`; admins send through `POST /api/push/send` with the notifications RBAC permission. Dead FCM tokens are removed automatically.
