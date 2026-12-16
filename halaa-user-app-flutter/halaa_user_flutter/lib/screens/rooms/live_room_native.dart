@@ -193,6 +193,21 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     }
   }
 
+  // ZEGO Live Audio Room pattern: dedicated host seat centered on its own
+  // row, remaining speaker seats in rows of four (spaceAround).
+  List<ZegoLiveAudioRoomLayoutRowConfig> _hostTopRows(int count) {
+    final rows = <ZegoLiveAudioRoomLayoutRowConfig>[
+      ZegoLiveAudioRoomLayoutRowConfig(count: 1, alignment: ZegoLiveAudioRoomLayoutAlignment.center, seatSpacing: 0),
+    ];
+    var rem = count - 1;
+    while (rem > 0) {
+      final take = rem >= 4 ? 4 : rem;
+      rows.add(ZegoLiveAudioRoomLayoutRowConfig(count: take, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceAround, seatSpacing: 0));
+      rem -= take;
+    }
+    return rows;
+  }
+
   List<ZegoLiveAudioRoomLayoutRowConfig> _seatRows(int count) {
     if (count == 5) return [ZegoLiveAudioRoomLayoutRowConfig(count: 5, alignment: ZegoLiveAudioRoomLayoutAlignment.spaceEvenly, seatSpacing: 0)];
     if (count == 8) {
@@ -375,7 +390,11 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
 
     final config = _isOwner ? ZegoUIKitPrebuiltLiveAudioRoomConfig.host() : ZegoUIKitPrebuiltLiveAudioRoomConfig.audience();
     config.turnOnMicrophoneWhenJoining = _isOwner;
-    config.seat.layout.rowConfigs = _seatRows(_micCount);
+    config.seat.hostIndexes = const [0];
+    if (_isOwner) config.seat.takeIndexWhenJoining = 0;
+    // Request mode (ZEGO): seats start locked until host approves.
+    config.seat.closeWhenJoining = _roomState['requireSeatApproval'] == true || _roomState['directSeatEnabled'] == false;
+    config.seat.layout.rowConfigs = _roomState['micLayout'] == 'zego_host_top' ? _hostTopRows(_micCount) : _seatRows(_micCount);
 config.seat.layout.rowSpacing = 6;
 config.seat.showSoundWaveInAudioMode = true;
 config.seat.backgroundBuilder = (ctx, size, user, extraInfo) => const SizedBox.shrink();
@@ -412,6 +431,8 @@ config.seat.backgroundBuilder = (ctx, size, user, extraInfo) => const SizedBox.s
         );
       }
       final isHostSeat = idx == 0;
+      final mods = _roomState['moderators'];
+      final isModerator = mods is Map && mods.values.any((m) => m is Map && ('${m['userId']}' == user.id || '${m['userName']}' == user.name));
       return Column(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
@@ -425,9 +446,20 @@ config.seat.backgroundBuilder = (ctx, size, user, extraInfo) => const SizedBox.s
               border: Border.all(color: isHostSeat ? t.gold : t.speaking, width: 2.0),
             ),
             alignment: Alignment.center,
-            child: Text(
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Text(
               user.name.isNotEmpty ? user.name.characters.first : '؟',
               style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.w800, fontSize: diam * 0.38),
+                ),
+                if (isHostSeat || isModerator)
+                  Positioned(
+                    top: -diam * 0.28,
+                    child: Icon(isHostSeat ? Icons.workspace_premium_rounded : Icons.shield_rounded, color: isHostSeat ? t.gold : t.speaking, size: diam * 0.34),
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: 3),
