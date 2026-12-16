@@ -11,6 +11,7 @@ import { commerceRouter } from './modules/gifts-store/commerce-router.mjs';
 import { CommerceDelivery } from './platform/sqlite-commerce-delivery.mjs';
 import { createUiRegistryRouter } from './modules/ui-registry/ui-registry-router.mjs';
 import { RateLimiter, clientIp } from './security/http-security.mjs';
+import { SecretVault } from './modules/secrets/secret-vault.mjs';
 
 function sendJson(res, statusCode, body) {
   res.writeHead(statusCode, {
@@ -55,6 +56,7 @@ export function createCentralAdminSystem(options = {}) {
   const approvalService = new ApprovalService({ auditService });
   const ledgerService = new FinancialLedgerService({ accessControl, approvalService, auditService, storage: options.ledgerStorage });
   const controlSync = new CentralControlSyncService({ accessControl, auditService });
+  const secretVault = options.secretVault || new SecretVault({ storage: options.secretStorage, onChange: options.onSecretChange });
 
   // Bootstrap SUPER_OWNER from environment variables only (never hardcoded)
   let storedOwnerCredentials = null;
@@ -291,6 +293,26 @@ export function createCentralAdminSystem(options = {}) {
         sendJson(res,200,{ok:true,...result}); return true;
       }
 
+      if (pathname === '/api/v1/admin/secrets' || pathname.startsWith('/api/v1/admin/secrets/')) {
+        accessControl.authorize({ actor, session, action: 'secrets.manage', reason: req.headers['x-admin-reason'] || 'secret metadata review' });
+        if (options.authorizeExternal && options.authorizeExternal(actor, 'secrets.manage') === false) {
+          sendJson(res, 403, { ok: false, error: 'FORBIDDEN: RBAC database denied secrets.manage' }); return true;
+        }
+        if (method === 'GET' && pathname === '/api/v1/admin/secrets') {
+          sendJson(res, 200, { ok: true, vaultConfigured: secretVault.configured, secrets: secretVault.list() }); return true;
+        }
+        const key = decodeURIComponent(pathname.slice('/api/v1/admin/secrets/'.length));
+        const body = await readJsonBody(req);
+        const reason = String(body.reason || req.headers['x-admin-reason'] || '').trim();
+        if (reason.length < 3) { sendJson(res, 400, { ok: false, error: 'يلزم سبب واضح لتعديل مفتاح حساس' }); return true; }
+        let result;
+        if (method === 'PUT') result = secretVault.set(key, body.value, actor.id);
+        else if (method === 'DELETE') result = secretVault.delete(key);
+        else { sendJson(res, 405, { ok: false, error: 'Method not allowed' }); return true; }
+        auditService.record({ actorId: actor.id, sessionId: session.id, action: method === 'PUT' ? 'secrets.rotate' : 'secrets.delete', resourceType: 'SECRET', targetId: key, result: 'SUCCESS', reason, afterValue: { key, version: result.version, source: result.source } });
+        sendJson(res, 200, { ok: true, secret: result }); return true;
+      }
+
       if (method === 'GET' && pathname === '/api/v1/admin/roles') {
         accessControl.authorize({ actor, session, action: 'dashboard.read' });
         sendJson(res, 200, { ok: true, roles: INITIAL_ROLES });
@@ -469,6 +491,7 @@ export function createCentralAdminSystem(options = {}) {
     delivery, commerce,
     manifest:uiRegistryRouter.getManifest,
     voiceRoom:voiceRoomsRouter.getRoom,
+    secretVault,
     handleRequest,
   };
 }
