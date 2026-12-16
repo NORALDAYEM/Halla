@@ -53,11 +53,13 @@ export function generateZegoToken04(appId, userId, secret, effectiveTimeInSecond
   return '04' + Buffer.concat([b1, b2, b3, b4, encrypted]).toString('base64');
 }
 
+// Verified-proof helpers for social/phone unified login (kept separate from the main unified-auth import).
+import { detectIdentifierType, deriveVerifiedIdentityFromSupabaseUser } from './src/modules/unified-auth/unified-auth-service.mjs';
 const db = new DatabaseSync(env.HALAA_DB || 'halaa.sqlite');
 db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
 initUsersDb(db); initUnifiedAuthDb(db);
 initHalaaCoreDb(db);
-initAdminRbacDb(db); const unifiedAuthStatus = (err) => { const c = err?.code || ''; if (['USER_RESTRICTED', 'LOGIN_METHOD_DISABLED', 'FORBIDDEN'].includes(c)) return 403; if (['INVALID_CREDENTIALS', 'UNAUTHORIZED'].includes(c)) return 401; if (['ACCOUNT_TEMPORARILY_LOCKED', 'TOO_MANY_ATTEMPTS', 'RATE_LIMITED'].includes(c)) return 429; if (['CONFLICT', 'IDENTITY_ALREADY_LINKED'].includes(c)) return 409; return err?.status || err?.statusCode || 400; }; const withUnifiedAuth = async (fn) => { try { return await fn(); } catch (err) { if (!err.status && !err.statusCode) err.status = unifiedAuthStatus(err); throw err; } };
+initAdminRbacDb(db); const unifiedAuthStatus = (err) => { const c = err?.code || ''; if (['USER_RESTRICTED', 'LOGIN_METHOD_DISABLED', 'FORBIDDEN', 'IDENTITY_NOT_VERIFIED', 'IDENTITY_PROOF_REQUIRED'].includes(c)) return 403; if (['INVALID_CREDENTIALS', 'UNAUTHORIZED'].includes(c)) return 401; if (['ACCOUNT_TEMPORARILY_LOCKED', 'TOO_MANY_ATTEMPTS', 'RATE_LIMITED'].includes(c)) return 429; if (['CONFLICT', 'IDENTITY_ALREADY_LINKED'].includes(c)) return 409; return err?.status || err?.statusCode || 400; }; const withUnifiedAuth = async (fn) => { try { return await fn(); } catch (err) { if (!err.status && !err.statusCode) err.status = unifiedAuthStatus(err); throw err; } };
 const clientIp = (req) => resolveClientIp(req);
 const guestSessionSecret = env.HALAA_GUEST_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 if (!env.HALAA_GUEST_SESSION_SECRET) console.warn('HALAA_GUEST_SESSION_SECRET is not set; guest sessions will reset on restart. Set a stable 32+ character secret in production.');
@@ -134,7 +136,7 @@ async function identity(req) {
   const result = await fetch(new URL('/auth/v1/user',env.SUPABASE_URL), {headers:{authorization,apikey:env.SUPABASE_PUBLISHABLE_KEY},signal:AbortSignal.timeout(8000)});
   if (!result.ok) fail(401,'انتهت جلسة الدخول');
   const user = await result.json();
-  if (!user.id || !user.email_confirmed_at) fail(403,'أكّد بريدك أولاً');
+  if (!user.id || (!user.email_confirmed_at && !user.phone_confirmed_at)) fail(403,'أكّد حسابك أولاً');
   return user;
 }
 async function guestIdentity(req) {
@@ -573,9 +575,16 @@ const resolveCoreUserId = async () => {
 try {
   if (req.method === 'POST' && path === '/api/auth/session/sync') {
     const data = await body(req);
-    const userId = await resolveCoreUserId(data);
+    // isVerified is derived from the server-verified Supabase session only.
+    // Client-supplied userId/providerUid/identifier/isVerified are claims and
+    // are never trusted (a claimed providerUid must match the derived one).
+    const user = await identity(req);
+    const link = deriveVerifiedIdentityFromSupabaseUser(user, {
+      provider: data.provider, providerUid: data.providerUid || data.provider_uid,
+    });
     return json(res, 200, await withUnifiedAuth(() => syncVerifiedIdentity(db, {
-      ...data, user_id: userId, ip_address: clientIp(req), user_agent: req.headers['user-agent'] || ''
+      userId: user.id, provider: link.provider, providerUid: link.providerUid,
+      identifier: link.identifier, isVerified: true,
     })));
   }
   if (req.method === 'POST' && path === '/api/auth/username-login') {
@@ -670,8 +679,36 @@ try {
   }
   if (req.method === 'POST' && path === '/api/auth/unified-login') {
     const data = await body(req);
+    const provider = String(data.provider || detectIdentifierType(data.identifier) || '').trim().toLowerCase();
+    if (!['email', 'username', 'google', 'facebook', 'phone'].includes(provider)) {
+      fail(400, 'طريقة تسجيل الدخول غير مدعومة');
+    }
+    // Explicit allowlist: client fields such as isVerified, verifiedProof or
+    // userId in the body must never reach loginUnified.
+    const login = {
+      identifier: data.identifier ?? null, password: data.password ?? null, provider,
+      providerUid: data.providerUid ?? data.provider_uid ?? null,
+      ipAddress: clientIp(req), userAgent: req.headers['user-agent'] || '',
+      deviceId: data.deviceId ?? data.device_id ?? null, platform: data.platform ?? null,
+      deviceName: data.deviceName ?? data.device_name ?? null,
+      rememberMe: Boolean(data.rememberMe ?? data.remember_me),
+    };
+    if (provider === 'email' || provider === 'username') {
+      return json(res, 200, await withUnifiedAuth(() => loginUnified(db, login)));
+    }
+    // Google/Facebook/phone: the identifier alone proves nothing. Require a
+    // Supabase access token (OAuth/OTP completed in the app), verify it
+    // server-side via identity(), and derive the identity from that session.
+    const user = await identity(req);
+    const link = deriveVerifiedIdentityFromSupabaseUser(user, { provider, providerUid: login.providerUid });
+    if (!isLoginMethodEnabled(db, provider)) fail(403, 'طريقة تسجيل الدخول هذه متوقفة');
+    assertUserNotRestricted(db, user.id);
+    syncVerifiedIdentity(db, {
+      userId: user.id, provider: link.provider, providerUid: link.providerUid,
+      identifier: link.identifier, isVerified: true,
+    });
     return json(res, 200, await withUnifiedAuth(() => loginUnified(db, {
-      ...data, ip_address: clientIp(req), user_agent: req.headers['user-agent'] || ''
+      ...login, providerUid: link.providerUid, identifier: login.identifier ?? link.identifier, verifiedProof: link,
     })));
   }
   if (req.method === 'GET' && path === '/api/auth/account-security') {
