@@ -343,7 +343,8 @@ if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_r
     }
     if(req.method==='GET' && path==='/api/wallet') {
       const user=await identity(req);
-      return json(res,200,{ok:true,...centralAdmin.ledgerService.getWalletSummary(user.id)});
+      let gold=null; try { gold=getWalletBalance(db,user.id)?.gold_balance ?? null; } catch {}
+      return json(res,200,{ok:true,...centralAdmin.ledgerService.getWalletSummary(user.id),gold,goldSource:'core-sqlite-wallets'});
     }
     if(path==='/api/gifts' && (req.method==='POST'||req.method==='GET')) {
       const user=await guestIdentity(req);
