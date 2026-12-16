@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { decryptMfaSecret, encryptMfaSecret, generateTotpSecret, parseMfaEncryptionKey, verifyTotp } from './totp.mjs';
 
 function createError(message, statusCode) {
   const err = new Error(message);
@@ -30,10 +31,12 @@ export function verifyPassword(password, storedHash) {
  * - Brute-force lockout & password re-authentication for sensitive actions
  */
 export class AdminAuthService {
-  constructor({ tokenSecret, auditService, credentialStorage = null }) {
+  constructor({ tokenSecret, auditService, credentialStorage = null, mfaEncryptionKey = parseMfaEncryptionKey(process.env.HALAA_ADMIN_MFA_ENCRYPTION_KEY), requireMfa = process.env.HALAA_REQUIRE_ADMIN_MFA === 'true' }) {
     this.tokenSecret = tokenSecret || process.env.HALAA_ADMIN_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
     this.auditService = auditService;
     this.credentialStorage = credentialStorage;
+    this.mfaEncryptionKey = mfaEncryptionKey;
+    this.requireMfa = requireMfa;
     this.admins = new Map();       // adminId -> adminAccount
     this.byUsername = new Map();   // lowercase username -> adminId
     this.sessions = new Map();     // sessionId -> sessionRecord
@@ -43,7 +46,7 @@ export class AdminAuthService {
     this.lockoutMs = 15 * 60 * 1000;
   }
 
-  registerAdmin({ id, username, password, passwordHash = null, isSuperOwner = false }) {
+  registerAdmin({ id, username, password, passwordHash = null, isSuperOwner = false, mfa = null }) {
     const key = String(username).trim().toLowerCase();
     if (this.byUsername.has(key)) {
       throw createError('Admin username already exists', 409);
@@ -59,6 +62,8 @@ export class AdminAuthService {
       failedAttempts: 0,
       lockedUntil: null,
       createdAt: new Date().toISOString(),
+      mfa: mfa || null,
+      pendingMfa: null,
     };
     this.admins.set(admin.id, admin);
     this.byUsername.set(key, admin.id);
@@ -103,7 +108,7 @@ export class AdminAuthService {
     }
 
     const nextPasswordHash = hashPassword(nextPassword);
-    this.credentialStorage?.save?.({ username: nextUsername, passwordHash: nextPasswordHash });
+    this.credentialStorage?.save?.({ username: nextUsername, passwordHash: nextPasswordHash, mfa: admin.mfa });
 
     this.byUsername.delete(admin.username.toLowerCase());
     admin.username = nextUsername;
@@ -145,7 +150,7 @@ export class AdminAuthService {
     return payload;
   }
 
-  login({ username, password, ipAddress = null, deviceName = 'unknown' }) {
+  login({ username, password, mfaCode = null, ipAddress = null, deviceName = 'unknown' }) {
     const key = String(username || '').trim().toLowerCase();
     const adminId = this.byUsername.get(key);
     const admin = adminId ? this.admins.get(adminId) : null;
@@ -179,6 +184,18 @@ export class AdminAuthService {
       throw createError('UNAUTHORIZED: Invalid administrative credentials', 401);
     }
 
+    let mfaVerified = false;
+    if (admin.mfa?.enabled) {
+      if (!mfaCode) throw Object.assign(createError('MFA_REQUIRED: Admin MFA code is required', 401), { code: 'MFA_REQUIRED' });
+      if (!this._verifyMfaCode(admin, mfaCode)) {
+        admin.failedAttempts += 1;
+        if (admin.failedAttempts >= this.maxFailedAttempts) admin.lockedUntil = Date.now() + this.lockoutMs;
+        this.auditService.recordSecurityEvent({ severity: 'HIGH', eventType: 'ADMIN_MFA_FAILED', actorId: admin.id, ipAddress, details: { failedAttempts: admin.failedAttempts } });
+        throw Object.assign(createError('MFA_INVALID: Admin MFA code is invalid', 401), { code: 'MFA_INVALID' });
+      }
+      mfaVerified = true;
+    }
+
     admin.failedAttempts = 0;
     admin.lockedUntil = null;
 
@@ -191,6 +208,8 @@ export class AdminAuthService {
       adminId: admin.id,
       permissionEpoch: admin.permissionEpoch,
       stepUpVerified: false,
+      mfaVerified,
+      mfaEnrollmentRequired: Boolean(this.requireMfa && !admin.mfa?.enabled),
       stepUpVerifiedAt: null,
       refreshTokenHash,
       deviceName,
@@ -217,7 +236,7 @@ export class AdminAuthService {
       result: 'SUCCESS',
     });
 
-    return { accessToken, refreshToken, sessionId, admin: this.toPublicAdmin(admin) };
+    return { accessToken, refreshToken, sessionId, mfaVerified, mfaEnrollmentRequired: session.mfaEnrollmentRequired, admin: this.toPublicAdmin(admin) };
   }
 
   validateAccessToken(accessToken) {
@@ -246,7 +265,7 @@ export class AdminAuthService {
     };
   }
 
-  verifyStepUp({ adminId, sessionId, password }) {
+  verifyStepUp({ adminId, sessionId, password, mfaCode = null }) {
     const admin = this.admins.get(adminId);
     const session = this.sessions.get(sessionId);
     if (!admin || !session || session.adminId !== admin.id || session.revokedAt || Date.now() > session.expiresAt) {
@@ -269,8 +288,14 @@ export class AdminAuthService {
       });
       throw createError('UNAUTHORIZED: Admin password is incorrect', 401);
     }
+    if (admin.mfa?.enabled && !this._verifyMfaCode(admin, mfaCode)) {
+      admin.failedAttempts += 1;
+      if (admin.failedAttempts >= this.maxFailedAttempts) admin.lockedUntil = Date.now() + this.lockoutMs;
+      throw Object.assign(createError('MFA_INVALID: Admin MFA code is invalid', 401), { code: 'MFA_INVALID' });
+    }
     admin.failedAttempts = 0;
     admin.lockedUntil = null;
+    session.mfaVerified = Boolean(admin.mfa?.enabled);
     session.stepUpVerified = true;
     session.stepUpVerifiedAt = Date.now();
     this.auditService.record({
@@ -281,6 +306,85 @@ export class AdminAuthService {
       result: 'SUCCESS',
     });
     return true;
+  }
+
+
+  _persistAdmin(admin) {
+    this.credentialStorage?.save?.({ username: admin.username, passwordHash: admin.passwordHash, mfa: admin.mfa });
+  }
+
+  _verifyMfaCode(admin, code) {
+    if (!admin.mfa?.enabled || !code) return false;
+    const clean = String(code).trim().toUpperCase().replace(/[\s-]/g, '');
+    const recoveryHash = crypto.createHash('sha256').update(clean).digest('hex');
+    const recoveryIndex = (admin.mfa.recoveryCodeHashes || []).indexOf(recoveryHash);
+    if (recoveryIndex >= 0) {
+      admin.mfa.recoveryCodeHashes.splice(recoveryIndex, 1);
+      this._persistAdmin(admin);
+      return true;
+    }
+    if (!this.mfaEncryptionKey) return false;
+    let secret;
+    try { secret = decryptMfaSecret(admin.mfa.secret, this.mfaEncryptionKey, admin.id); } catch { return false; }
+    const result = verifyTotp(secret, clean, { lastCounter: admin.mfa.lastCounter ?? -1 });
+    if (!result.valid) return false;
+    admin.mfa.lastCounter = result.counter;
+    this._persistAdmin(admin);
+    return true;
+  }
+
+  beginMfaEnrollment({ adminId, password }) {
+    const admin = this.admins.get(adminId);
+    if (!admin || !verifyPassword(password, admin.passwordHash)) throw createError('UNAUTHORIZED: Admin password is incorrect', 401);
+    if (admin.mfa?.enabled) throw createError('CONFLICT: MFA is already enabled', 409);
+    if (!this.mfaEncryptionKey) throw Object.assign(createError('MFA_KEY_REQUIRED: HALAA_ADMIN_MFA_ENCRYPTION_KEY is not configured', 503), { code: 'MFA_KEY_REQUIRED' });
+    const secret = generateTotpSecret();
+    admin.pendingMfa = { secret: encryptMfaSecret(secret, this.mfaEncryptionKey, admin.id), createdAt: Date.now() };
+    const issuer = encodeURIComponent('Halaa Admin');
+    const label = encodeURIComponent(`Halaa Admin:${admin.username}`);
+    return { secret, otpauthUrl: `otpauth://totp/${label}?secret=${secret}&issuer=${issuer}&digits=6&period=30` };
+  }
+
+  confirmMfaEnrollment({ adminId, code }) {
+    const admin = this.admins.get(adminId);
+    if (!admin?.pendingMfa || Date.now() - admin.pendingMfa.createdAt > 10 * 60 * 1000) {
+      throw createError('BAD_REQUEST: MFA enrollment has expired; start again', 400);
+    }
+    const secret = decryptMfaSecret(admin.pendingMfa.secret, this.mfaEncryptionKey, admin.id);
+    const result = verifyTotp(secret, code);
+    if (!result.valid) throw Object.assign(createError('MFA_INVALID: Admin MFA code is invalid', 401), { code: 'MFA_INVALID' });
+    const recoveryCodes = Array.from({ length: 8 }, () => crypto.randomBytes(5).toString('hex').toUpperCase());
+    admin.mfa = {
+      enabled: true,
+      secret: admin.pendingMfa.secret,
+      enabledAt: new Date().toISOString(),
+      lastCounter: result.counter,
+      recoveryCodeHashes: recoveryCodes.map((value) => crypto.createHash('sha256').update(value).digest('hex')),
+    };
+    admin.pendingMfa = null;
+    admin.permissionEpoch += 1;
+    this._persistAdmin(admin);
+    for (const session of this.sessions.values()) {
+      if (session.adminId === admin.id && !session.revokedAt) this.revokeSession(session.id, 'MFA_ENABLED');
+    }
+    this.auditService.record({ actorId: admin.id, action: 'admin.auth.mfa_enabled', result: 'SUCCESS' });
+    return { mfaEnabled: true, recoveryCodes, reauthenticationRequired: true };
+  }
+
+  disableMfa({ adminId, password, mfaCode }) {
+    const admin = this.admins.get(adminId);
+    if (!admin?.mfa?.enabled) throw createError('CONFLICT: MFA is not enabled', 409);
+    if (!verifyPassword(password, admin.passwordHash) || !this._verifyMfaCode(admin, mfaCode)) {
+      throw createError('UNAUTHORIZED: Password or MFA code is incorrect', 401);
+    }
+    admin.mfa = null;
+    admin.permissionEpoch += 1;
+    this._persistAdmin(admin);
+    for (const session of this.sessions.values()) {
+      if (session.adminId === admin.id && !session.revokedAt) this.revokeSession(session.id, 'MFA_DISABLED');
+    }
+    this.auditService.record({ actorId: admin.id, action: 'admin.auth.mfa_disabled', result: 'SUCCESS' });
+    return { mfaEnabled: false, reauthenticationRequired: true };
   }
 
   rotateRefreshToken(sessionId, refreshToken) {
@@ -333,6 +437,7 @@ export class AdminAuthService {
       isSuperOwner: admin.isSuperOwner,
       isActive: admin.isActive,
       passwordStepUpEnabled: true,
+      mfaEnabled: Boolean(admin.mfa?.enabled),
       permissionEpoch: admin.permissionEpoch,
     };
   }

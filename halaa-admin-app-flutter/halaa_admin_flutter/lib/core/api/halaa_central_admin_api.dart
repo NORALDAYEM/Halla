@@ -41,6 +41,7 @@ class HalaaCentralAdminApi {
   Future<Map<String, dynamic>> login({
     required String username,
     required String password,
+    String? mfaCode,
     String deviceName = 'Halaa Admin App',
   }) async {
     final res = await http.post(
@@ -49,6 +50,7 @@ class HalaaCentralAdminApi {
       body: jsonEncode({
         'username': username,
         'password': password,
+        if (mfaCode != null && mfaCode.trim().isNotEmpty) 'mfaCode': mfaCode.trim(),
         'deviceName': deviceName,
       }),
     );
@@ -74,6 +76,13 @@ class HalaaCentralAdminApi {
     if (!isAuthenticated) return false;
     try { await fetchPermissions(); return true; } catch (_) { return false; }
   }
+
+  Future<Map<String, dynamic>> beginMfaEnrollment(String password) =>
+      _send('POST', '/api/v1/auth/admin/mfa/enroll', {'password': password});
+  Future<Map<String, dynamic>> confirmMfaEnrollment(String code) =>
+      _send('POST', '/api/v1/auth/admin/mfa/confirm', {'code': code.trim()});
+  Future<Map<String, dynamic>> disableMfa(String password, String mfaCode) =>
+      _send('POST', '/api/v1/auth/admin/mfa/disable', {'password': password, 'mfaCode': mfaCode.trim()});
 
   Future<void> logout() async {
     _sessionId = _accessToken = _refreshToken = null;
