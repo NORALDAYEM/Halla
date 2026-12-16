@@ -76,6 +76,13 @@ export class SqliteBackupService {
     this.allowUnencrypted = allowUnencrypted;
     this.restoreDir = restoreDir;
     this.now = now;
+    this.scheduleStatusProvider = null;
+  }
+
+  // Wired by app.mjs so the admin backup status can report the scheduler's
+  // last result alongside storage/encryption configuration.
+  setScheduleStatusProvider(provider) {
+    this.scheduleStatusProvider = provider;
   }
 
   configured() {
@@ -89,15 +96,23 @@ export class SqliteBackupService {
       encryptionConfigured: Boolean(this.encryptionKey),
       unencryptedAllowed: this.allowUnencrypted,
       restoreDir: this.restoreDir,
+      schedule: this.scheduleStatusProvider ? this.scheduleStatusProvider() : null,
     };
+  }
+
+  // Read paths (list/verify/drill) need storage + key only. They must work
+  // without opening the production database at all, so a restore drill can
+  // never touch it.
+  assertStorageConfigured() {
+    if (!this.storage?.isConfigured?.()) throw backupError('External backup storage is not configured', 'BACKUP_STORAGE_UNCONFIGURED');
+    if (!this.encryptionKey && !this.allowUnencrypted) {
+      throw backupError('HALAA_BACKUP_ENCRYPTION_KEY is required before accessing a backup', 'BACKUP_KEY_REQUIRED');
+    }
   }
 
   assertConfigured() {
     if (!this.db) throw backupError('Database is not available for backup', 'BACKUP_DB_UNAVAILABLE');
-    if (!this.storage?.isConfigured?.()) throw backupError('External backup storage is not configured', 'BACKUP_STORAGE_UNCONFIGURED');
-    if (!this.encryptionKey && !this.allowUnencrypted) {
-      throw backupError('HALAA_BACKUP_ENCRYPTION_KEY is required before creating a backup', 'BACKUP_KEY_REQUIRED');
-    }
+    this.assertStorageConfigured();
   }
 
   async createSnapshot({ createdBy = 'admin' } = {}) {
@@ -156,7 +171,7 @@ export class SqliteBackupService {
   }
 
   async listSnapshots() {
-    this.assertConfigured();
+    this.assertStorageConfigured();
     const listed = await this.storage.list(PREFIX);
     const manifests = (listed.items || []).filter((item) => item.key.endsWith('.manifest.json'));
     const snapshots = [];
@@ -197,7 +212,7 @@ export class SqliteBackupService {
   }
 
   async verifySnapshot(snapshotId) {
-    this.assertConfigured();
+    this.assertStorageConfigured();
     const manifest = await this.loadManifest(snapshotId);
     const plain = await this.downloadPlain(manifest);
     const inspection = await inspectSqlite(plain);
@@ -238,5 +253,86 @@ export class SqliteBackupService {
       ...inspection,
       nextStep: 'Stop the server, preserve the current database, replace HALAA_DB with stagedPath, then start and run health checks.',
     };
+  }
+
+  // Safe restore drill: decrypt the latest (or named) snapshot into a fresh
+  // staging directory, run PRAGMA integrity_check on the staged copy, then
+  // delete it unless keep=true. The production database is never opened,
+  // written, or replaced; a staging target that would collide with it is
+  // refused outright. This proves a backup is restorable, it does not
+  // perform a restore.
+  async drillRestore({
+    snapshotId = null,
+    stagingDir = null,
+    keep = false,
+    maxAgeMs = null,
+    productionDbPath = process.env.HALAA_DB || null,
+  } = {}) {
+    this.assertStorageConfigured();
+    const snapshots = await this.listSnapshots();
+    if (!snapshots.length) {
+      throw backupError('No backup snapshots found to drill', 'NO_SNAPSHOTS', 404);
+    }
+    const manifest = snapshotId
+      ? snapshots.find((item) => item.snapshotId === snapshotId)
+      : snapshots[0];
+    if (!manifest) throw backupError(`Snapshot not found: ${snapshotId}`, 'SNAPSHOT_NOT_FOUND', 404);
+
+    const baseDir = stagingDir ? path.resolve(stagingDir) : os.tmpdir();
+    const productionPath = productionDbPath && productionDbPath !== ':memory:'
+      ? path.resolve(productionDbPath)
+      : null;
+    if (productionPath && (baseDir === productionPath || baseDir.startsWith(`${productionPath}${path.sep}`))) {
+      throw backupError('Drill staging directory must not be the production database path', 'DRILL_TARGET_UNSAFE', 400);
+    }
+
+    const plain = await this.downloadPlain(manifest);
+    await fs.mkdir(baseDir, { recursive: true, mode: 0o700 });
+    const dir = await fs.mkdtemp(path.join(baseDir, 'halaa-restore-drill-'));
+    const stagedPath = path.join(dir, `${manifest.snapshotId}.sqlite`);
+    if (productionPath && path.resolve(stagedPath) === productionPath) {
+      await fs.rm(dir, { recursive: true, force: true });
+      throw backupError('Drill staged path would overwrite the production database', 'DRILL_TARGET_UNSAFE', 400);
+    }
+    try {
+      await fs.writeFile(stagedPath, plain, { mode: 0o600, flag: 'wx' });
+      const staged = new DatabaseSync(stagedPath, { readOnly: true });
+      let inspection;
+      try {
+        const integrityValue = Object.values(staged.prepare('PRAGMA integrity_check').get() || {})[0];
+        if (integrityValue !== 'ok') {
+          throw backupError(`SQLite integrity_check failed: ${integrityValue}`, 'BACKUP_INTEGRITY_FAILED', 422);
+        }
+        const tables = staged.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => row.name);
+        const tableCounts = {};
+        for (const table of tables) {
+          tableCounts[table] = Number(staged.prepare(`SELECT COUNT(*) AS n FROM "${table.replaceAll('"', '""')}"`).get().n);
+        }
+        inspection = { integrity: 'ok', tables, tableCounts };
+      } finally {
+        staged.close();
+      }
+      const drilledAt = this.now();
+      const ageMs = Math.max(0, drilledAt.getTime() - Date.parse(manifest.createdAt));
+      const stale = maxAgeMs !== null && ageMs > maxAgeMs;
+      return {
+        ok: !stale,
+        drill: true,
+        productionTouched: false,
+        snapshotId: manifest.snapshotId,
+        snapshotCreatedAt: manifest.createdAt,
+        drilledAt: drilledAt.toISOString(),
+        ageMs,
+        maxAgeMs,
+        stale,
+        checksumSha256: manifest.checksumSha256,
+        sizeBytes: manifest.sizeBytes,
+        ...inspection,
+        stagedPath: keep ? stagedPath : null,
+        cleanedUp: !keep,
+      };
+    } finally {
+      if (!keep) await fs.rm(dir, { recursive: true, force: true });
+    }
   }
 }

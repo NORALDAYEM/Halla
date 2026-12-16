@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { SqliteBackupService, parseBackupEncryptionKey } from './sqlite-backup.service.mjs';
+// Scheduler/drill tests register alongside the backup tests (single test entry).
+import './backup-scheduler.test.mjs';
 
 function memoryStorage() {
   const objects = new Map();
