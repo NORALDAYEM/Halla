@@ -14,7 +14,8 @@ import { RoomEventHub } from './src/modules/realtime/room-events.mjs';
 import { PushService } from './src/modules/push/push.service.mjs';
 import { SqliteGiftRepository } from './src/modules/gifts-store/sqlite-gift-repository.mjs';
 import { SqliteBackupService } from './src/modules/backup-recovery/sqlite-backup.service.mjs';
-import { RateLimiter, clientIp as resolveClientIp, createGuestSession, detectMediaType, rateLimitError, timingSafeStringEqual, verifyGuestSession } from './src/security/http-security.mjs';
+import { RateLimiter, clientIp as resolveClientIp, createGuestSession, detectMediaType, rateLimitError, timingSafeStringEqual, verifyGuestSession, verifyRoomPassword } from './src/security/http-security.mjs';
+import { evaluateSeatTake, evaluateVoiceRoomAccess } from './src/modules/voice-rooms/voice-access.mjs';
 import { initUnifiedAuthDb, assertUserNotRestricted, syncVerifiedIdentity, loginUnified, isLoginMethodEnabled, normalizeUsername, maskIdentifier, checkBruteForceLock, recordFailedLoginAttempt, clearFailedLoginAttempts, logLoginAttempt, listUserSessions, revokeAuthSession, revokeAllUserSessions, issueVerificationCode, completeAccountRecovery, adminGetAuthOverview, adminSearchUsersByAnyIdentifier, adminSetAuthSetting, adminRestrictUser, adminGetLoginStats } from './src/modules/unified-auth/unified-auth-service.mjs';
 const env = process.env;
 const zegoAppId = Number(env.ZEGO_APP_ID || 828861219);
@@ -357,41 +358,48 @@ if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_r
       const roomID='halaa_'+room, userID=user.id;
       const providerRoomID=zegoRoomId(room);
       const providerUserID=zegoUserId(userID);
-      const role=user.isGuest
-        ? (roomCfg.allowGuestMic && read('role:'+room+':'+userID)!=='listener' ? 'speaker' : 'listener')
-        : roomRole(user,room);
-      if(read('zego-ban:'+room+':'+userID)) fail(403,'تم منع الدخول لهذه الغرفة'); try { assertUserNotRestricted(db, userID); } catch (err) { fail(403, err?.message || 'User is restricted'); }
-      if(user.isGuest && roomCfg.allowGuestEntry===false) return json(res, 403, { error: 'دخول الزائر للغرفة متوقف حالياً من الإدارة', code: 'GUEST_ENTRY_DISABLED' });
+      const baseRole=user.isGuest ? 'listener' : roomRole(user,room);
+      if(read('zego-ban:'+room+':'+userID)) return json(res,403,{error:'تم منعك من دخول هذه الغرفة',code:'ROOM_BANNED'});
+      try { assertUserNotRestricted(db, userID); } catch (err) { return json(res,403,{error:err?.message || 'حسابك مقيد حالياً',code:'USER_RESTRICTED'}); }
       const seats=read('seats:'+room)||{};
-      for(const seat of Object.values(seats)) if(seat.userID===userID&&seat.expires>Date.now()) seat.expires=Date.now()+60000;
+      const seated=Object.values(seats).some(seat=>seat.userID===userID&&seat.expires>Date.now());
+      const voiceRoom=centralAdmin.voiceRoom(room);
+      const access=evaluateVoiceRoomAccess({room:voiceRoom,userId:userID,isGuest:user.isGuest,role:baseRole,seated,allowGuestEntry:roomCfg.allowGuestEntry,allowGuestMic:roomCfg.allowGuestMic,roomPassword:typeof data.roomPassword==='string'?data.roomPassword:'',verifyPassword:verifyRoomPassword});
+      if(!access.allowed) return json(res,access.statusCode,{error:access.error,code:access.code});
+      const role=access.role;
+      for(const seat of Object.values(seats)) if(seat.userID===userID&&seat.expires>Date.now()) seat.expires=Date.now()+120000;
       write('seats:'+room,seats);
       write('member:'+userID,{id:userID})
       const cfg=getRoomConfig(room);const roomConfig={micCount:cfg.micCount,roomLevel:cfg.roomLevel,levels:cfg.levels,allowGifts:cfg.allowGifts,allowChat:cfg.allowChat,allowGuestMic:cfg.allowGuestMic,welcomeMessage:cfg.welcomeMessage,allowGuestEntry:cfg.allowGuestEntry};
     try { const ip = clientIp(req); const meta = user.user_metadata || {}; upsertUser(db, { id: user.id, username: meta.username || meta.full_name || meta.nickname || user.email || user.id, display_name: meta.full_name || meta.name || meta.nickname || user.email || user.id, email: user.email || null, phone: user.phone || null, last_ip: ip, last_login_at: new Date().toISOString() }); if (ip) recordUserIp(db, user.id, ip, 'zego-token', req.headers['user-agent'] || null); } catch {}
-      const payload=JSON.stringify({room_id:providerRoomID,privilege:{1:1,2:grant(role).canPublish?1:0},stream_id_list:null});
+      const payload=JSON.stringify({room_id:providerRoomID,privilege:{1:1,2:access.canPublish?1:0},stream_id_list:null});
       const token=generateZegoToken04(zegoAppId,providerUserID,zegoServerSecret,900,payload);
       const userName=String(user.user_metadata?.nickname || user.user_metadata?.display_name || user.email?.split('@')[0] || 'عضو').slice(0,60);
-      return json(res,200,{roomConfig,appID:zegoAppId,roomID,userID,providerRoomID,providerUserID,providerUserName:zegoUserName(userName,userID),role,token,expiresIn:900,userName});
+      return json(res,200,{ok:true,roomConfig,appID:zegoAppId,roomID,userID,providerRoomID,providerUserID,providerUserName:zegoUserName(userName,userID),role,canPublish:access.canPublish,mutedMic:access.mutedMic,token,expiresIn:900,expiresAt:new Date(Date.now()+900000).toISOString(),renewAfterSeconds:600,userName});
     }
     if(req.method==='POST' && path==='/api/seat') {
       const user=await guestIdentity(req),data=await body(req); enforceRateLimit(seatLimiter, user.id);
       if(!validRoom(data.room)) fail(404,'الغرفة غير موجودة');
-      if(read('zego-ban:'+data.room+':'+user.id)) fail(403,'الدخول ممنوع');
+      if(read('zego-ban:'+data.room+':'+user.id)) return json(res,403,{error:'تم منعك من دخول هذه الغرفة',code:'ROOM_BANNED'});
       if(!['take','release'].includes(data.action)) fail(400,'عملية غير مدعومة');
-      if(data.action==='take' && user.isGuest && !getRoomConfig(data.room).allowGuestMic) fail(403,'المشاركة بالمايك للضيوف غير متاحة في هذه الغرفة');
+      const seatCfg=getRoomConfig(data.room);
+      if(data.action==='take' && user.isGuest && !seatCfg.allowGuestMic) return json(res,403,{error:'المشاركة بالمايك للضيوف غير متاحة في هذه الغرفة',code:'GUEST_MIC_DISABLED'});
     if(user.isGuest) write('member:'+user.id,{id:user.id});
       const seats=read('seats:'+data.room)||{};
       for(const [index,seat] of Object.entries(seats)) if(seat.expires<=Date.now()||seat.userID===user.id) delete seats[index];
       if(data.action==='take') {
         if(!Number.isInteger(data.index)||data.index<0||data.index>=getRoomConfig(data.room).micCount/*8 */)fail(400,'المقعد غير صالح');
-        if(data.index===0&&roomRole(user,data.room)!=='owner') fail(403,'مقعد المضيف محجوز');
-        if(seats[data.index]) fail(409,'المقعد مشغول');
-        if(read('role:'+data.room+':'+user.id)==='listener') fail(403,'الميكروفون مقفل من الإدارة');
-        seats[data.index]={userID:user.id,expires:Date.now()+60000};
+        if(data.index===0&&roomRole(user,data.room)!=='owner') return json(res,403,{error:'مقعد المضيف محجوز',code:'HOST_SEAT_RESERVED'});
+        if(seats[data.index]) return json(res,409,{error:'المقعد مشغول',code:'SEAT_OCCUPIED'});
+        if(read('role:'+data.room+':'+user.id)==='listener') return json(res,403,{error:'الميكروفون مقفل من الإدارة',code:'MIC_MUTED'});
+        const access=evaluateVoiceRoomAccess({room:centralAdmin.voiceRoom(data.room),userId:user.id,isGuest:user.isGuest,role:user.isGuest?'listener':roomRole(user,data.room),seated:true,allowGuestEntry:seatCfg.allowGuestEntry,allowGuestMic:seatCfg.allowGuestMic,roomPassword:typeof data.roomPassword==='string'?data.roomPassword:'',verifyPassword:verifyRoomPassword});
+        const seatAccess=evaluateSeatTake({room:centralAdmin.voiceRoom(data.room),userId:user.id,index:data.index,access});
+        if(!seatAccess.allowed) return json(res,seatAccess.statusCode,{error:seatAccess.error,code:seatAccess.code});
+        seats[data.index]={userID:user.id,expires:Date.now()+120000};
       }
       write('seats:'+data.room,seats);
       roomEvents.publish(data.room, 'seats', { seats });
-      return json(res,200,{ok:true});
+      return json(res,200,{ok:true,seats,canPublish:data.action==='take'});
     }
     if(req.method==='GET' && path==='/api/wallet') {
       const user=await identity(req);
