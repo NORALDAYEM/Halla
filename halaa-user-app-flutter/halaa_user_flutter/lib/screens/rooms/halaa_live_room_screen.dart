@@ -101,7 +101,7 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     final token = await _resolveToken();
     final isGuest = token.isEmpty;
     final base = Uri.parse(widget.serverEndpoint);
-    if (base.scheme != 'https' || base.origin != Uri.parse(const String.fromEnvironment('HALAA_SERVER_URL', defaultValue: 'https://halla.onrender.com')).origin) throw Exception('عنوان الخادم غير صالح');
+    if (base.scheme != 'https' || base.origin != Uri.parse(const String.fromEnvironment('HALAA_SERVER_URL', defaultValue: 'https://halla-server.onrender.com')).origin) throw Exception('عنوان الخادم غير صالح');
     if (isGuest) await _ensureGuestSession(base);
     final headers = {'Content-Type': 'application/json', if (!isGuest) 'Authorization': 'Bearer $token', if (isGuest) 'X-Guest-Id': _guestId, if (isGuest) 'X-Guest-Token': _guestToken};
     if (body != null && isGuest) body = <String, dynamic>{...body, 'guest': true};
@@ -194,7 +194,7 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     final token = await _resolveToken();
     final isGuest = auth == null;
     final base = Uri.parse(widget.serverEndpoint);
-    if (base.scheme != 'https' || base.origin != Uri.parse(const String.fromEnvironment('HALAA_SERVER_URL', defaultValue: 'https://halla.onrender.com')).origin) {
+    if (base.scheme != 'https' || base.origin != Uri.parse(const String.fromEnvironment('HALAA_SERVER_URL', defaultValue: 'https://halla-server.onrender.com')).origin) {
         throw Exception('عنوان الخادم غير صالح');
     }
     if (isGuest) await _ensureGuestSession(base);

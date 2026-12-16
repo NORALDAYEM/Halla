@@ -3,7 +3,7 @@ import 'dart:math';
 import '../../services/halaa_storage.dart';
 import 'package:http/http.dart' as http;
 
-const String kHalaaCentralServerUrl = String.fromEnvironment('HALAA_SERVER_URL', defaultValue: 'https://halla.onrender.com');
+const String kHalaaCentralServerUrl = String.fromEnvironment('HALAA_SERVER_URL', defaultValue: 'https://halla-server.onrender.com');
 
 /// Central Admin API Client for Halaa Admin App (Sections 4, 5, 11, 23, 34).
 /// - Enforces HTTPS for all non-localhost server URLs

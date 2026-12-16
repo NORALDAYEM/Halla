@@ -21,7 +21,7 @@ class RemoteFeatureFlagsService extends ChangeNotifier {
   static final RemoteFeatureFlagsService instance = RemoteFeatureFlagsService(
     apiBaseUrl: const String.fromEnvironment(
       'HALAA_SERVER_URL',
-      defaultValue: 'https://halla.onrender.com',
+      defaultValue: 'https://halla-server.onrender.com',
     ),
   );
 
