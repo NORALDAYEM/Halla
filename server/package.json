@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node app.mjs",
     "test:ipc": "node scripts/test-ipc.cjs",
-    "test": "node --test src/security/http-security.test.mjs src/modules/backup-recovery/sqlite-backup.test.mjs app.test.mjs admin-rbac.integration.test.mjs src/central-admin.test.mjs src/gifts.test.mjs src/halaa-core.test.mjs src/halaa-rbac.test.mjs src/halaa-rbac-hardening.test.mjs src/users-permission-migration.test.mjs src/platform/modular-platform.test.mjs src/modules/domain-modules.test.mjs src/modules/phase3-modules.test.mjs src/platform/schema-sync.test.mjs src/modules/e2e-integration.test.mjs src/modules/robot/robot.test.mjs src/modules/gifts-store/commerce-http.test.mjs src/modules/gifts-store/commerce-recovery.test.mjs src/modules/unified-auth/unified-auth.test.mjs"
+    "test": "node --test src/security/http-security.test.mjs src/modules/backup-recovery/sqlite-backup.test.mjs src/canonical-wallet.test.mjs app.test.mjs admin-rbac.integration.test.mjs src/central-admin.test.mjs src/gifts.test.mjs src/halaa-core.test.mjs src/halaa-rbac.test.mjs src/halaa-rbac-hardening.test.mjs src/users-permission-migration.test.mjs src/platform/modular-platform.test.mjs src/modules/domain-modules.test.mjs src/modules/phase3-modules.test.mjs src/platform/schema-sync.test.mjs src/modules/e2e-integration.test.mjs src/modules/robot/robot.test.mjs src/modules/gifts-store/commerce-http.test.mjs src/modules/gifts-store/commerce-recovery.test.mjs src/modules/unified-auth/unified-auth.test.mjs"
   },
   "dependencies": {
     "livekit-server-sdk": "2.15.0"

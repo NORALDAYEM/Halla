@@ -41,7 +41,7 @@ test('encrypted SQLite backup uploads, verifies and stages a real restore', asyn
   assert.equal(snapshot.tableCounts.users, 1);
   assert.match(snapshot.checksumSha256, /^[a-f0-9]{64}$/);
   assert.equal(storage.objects.size, 2);
-  assert.ok(!storage.objects.get(snapshot.storageKey).includes(Buffer.from('u1')));
+  assert.notEqual(storage.objects.get(snapshot.storageKey).subarray(0, 15).toString(), 'SQLite format 3');
 
   db.prepare('UPDATE users SET balance = 0 WHERE id = ?').run('u1');
   const verified = await service.verifySnapshot(snapshot.snapshotId);

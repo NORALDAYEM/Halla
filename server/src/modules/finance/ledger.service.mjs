@@ -12,6 +12,11 @@ function createError(message, statusCode) {
  * - Strict idempotencyKey deduplication (duplicate requests execute once only)
  * - Requires AccessControlService + ApprovalService verification
  */
+export const CANONICAL_GIFT_CATALOG = Object.freeze({
+  rose: Object.freeze({ id: 'rose', name: 'وردة', coins: 10, price: 10, diamonds: 5, effect: 'rose', currency: 'COINS' }),
+  crown: Object.freeze({ id: 'crown', name: 'تاج', coins: 100, price: 100, diamonds: 50, effect: 'crown', currency: 'COINS' }),
+});
+
 export class FinancialLedgerService {
   constructor({ accessControl, approvalService, auditService, storage }) {
     this.accessControl = accessControl;
@@ -37,7 +42,7 @@ export class FinancialLedgerService {
   }
 
   sendGift({ senderId, recipientId, giftId, roomId, idempotencyKey }) {
-    const catalog = { rose: { coins: 10, diamonds: 5, effect: 'rose' }, crown: { coins: 100, diamonds: 50, effect: 'crown' } };
+    const catalog = CANONICAL_GIFT_CATALOG;
     const gift = Object.hasOwn(catalog,giftId) ? catalog[giftId] : null;
     if (!gift || !senderId || !recipientId || senderId === recipientId || !roomId ||
         typeof idempotencyKey !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(idempotencyKey)) {
@@ -58,6 +63,22 @@ export class FinancialLedgerService {
     ].map(([accountId,currency,entryType,amount])=>({id:crypto.randomUUID(),transactionGroup,accountId,currency,entryType,amount,createdAt,reason:`gift:${giftId}`,idempotencyKey:key}));
     this.commit(entries,key,result);
     return result;
+  }
+
+  listGiftCatalog() {
+    return Object.values(CANONICAL_GIFT_CATALOG).map((gift) => ({ ...gift }));
+  }
+
+  getWalletSummary(accountId) {
+    const coins = this.getBalance(accountId, 'COINS');
+    const diamonds = this.getBalance(accountId, 'DIAMONDS');
+    return {
+      userId: accountId,
+      source: 'financial-ledger',
+      coins,
+      diamonds,
+      wallet: { currency: 'COINS', balance: coins, diamonds },
+    };
   }
 
   getBalance(accountId, currency = 'COINS') {

@@ -114,12 +114,17 @@ export function createCentralAdminSystem(options = {}) {
   function authorize(req,action,scope) {
     const {actor,session} = authenticateAdminRequest(req);
     accessControl.authorize({actor,session,action,scope,reason:req.headers['x-admin-reason']});
+    if (options.authorizeExternal && options.authorizeExternal(actor, action, scope) === false) {
+      const err = new Error('FORBIDDEN: RBAC database denied this action');
+      err.statusCode = 403;
+      throw err;
+    }
     return actor;
   }
   const voiceRoomsRouter = createVoiceRoomsRouter({ sendJson, readJsonBody, authenticateAdminRequest,
     authorize, resolveUser:options.identity, resolveOwner:options.roomOwner, roomRankings:options.repository?.roomRankings.bind(options.repository), dataDir:options.dataDir });
   const modularPlatform = createHallaModularPlatform({ sendJson, readJsonBody, authenticateAdminRequest, authorize, auditService,
-    getCommerce:()=>commerce, identity:options.identity, commerceHealth:()=>delivery?.health(), backupService:options.backupService });
+    getCommerce:()=>commerce, identity:options.identity, commerceHealth:()=>delivery?.health(), backupService:options.backupService, ledgerService });
   const commerce = options.repository && new GiftCommerce({repository:options.repository,ledger:ledgerService,read:options.read,policy:options.policy});
   const delivery = commerce && new CommerceDelivery({repository:options.repository,eventBus:modularPlatform.eventBus});
   const handleCommerce = commerce && commerceRouter({service:commerce,delivery,authorize,identity:options.identity,
