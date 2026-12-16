@@ -33,6 +33,7 @@ class AdminLoginScreen extends StatefulWidget {
 class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final _userCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
+  final _mfaCtrl = TextEditingController();
   bool _obscure = true;
   bool _isSubmitting = false;
   String? _error;
@@ -41,6 +42,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   void dispose() {
     _userCtrl.dispose();
     _passCtrl.dispose();
+    _mfaCtrl.dispose();
     super.dispose();
   }
 
@@ -62,6 +64,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       await widget.api.login(
         username: user,
         password: password,
+        mfaCode: _mfaCtrl.text,
       );
       if (!mounted) return;
       widget.onAuthenticated(user);
@@ -282,6 +285,25 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                                           color: Color(0xFF5EEAD4),
                                         ),
                                       ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 13),
+                                  const Text('رمز MFA (إن كان مفعّلاً)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFFD6F4F7))),
+                                  const SizedBox(height: 6),
+                                  TextField(
+                                    controller: _mfaCtrl,
+                                    keyboardType: TextInputType.number,
+                                    autofillHints: const [AutofillHints.oneTimeCode],
+                                    onSubmitted: (_) => _submit(),
+                                    style: const TextStyle(color: Colors.white, fontSize: 15),
+                                    decoration: InputDecoration(
+                                      filled: true,
+                                      hintText: 'رمز من 6 أرقام أو رمز استرداد',
+                                      hintStyle: const TextStyle(color: Color(0xFFB7D1D5)),
+                                      fillColor: const Color.fromRGBO(255, 255, 255, 0.14),
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: const BorderSide(color: Color.fromRGBO(255, 255, 255, 0.30))),
+                                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: const BorderSide(color: Color(0xFF5EEAD4))),
                                     ),
                                   ),
                                   const SizedBox(height: 14),

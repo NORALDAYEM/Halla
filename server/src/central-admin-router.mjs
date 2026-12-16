@@ -73,6 +73,7 @@ export function createCentralAdminSystem(options = {}) {
       id: 'super_owner_root',
       username: ownerUser,
       ...(storedOwnerReady ? { passwordHash: storedOwnerCredentials.passwordHash } : { password: ownerPass }),
+      mfa: storedOwnerCredentials?.mfa || null,
       isSuperOwner: true,
     });
     if (!storedOwnerReady) {
@@ -113,6 +114,12 @@ export function createCentralAdminSystem(options = {}) {
 
   function authorize(req,action,scope) {
     const {actor,session} = authenticateAdminRequest(req);
+    if (session.mfaEnrollmentRequired && action !== 'dashboard.read') {
+      const err = new Error('MFA_ENROLLMENT_REQUIRED: Enroll admin MFA before this action');
+      err.statusCode = 403;
+      err.code = 'MFA_ENROLLMENT_REQUIRED';
+      throw err;
+    }
     accessControl.authorize({actor,session,action,scope,reason:req.headers['x-admin-reason']});
     if (options.authorizeExternal && options.authorizeExternal(actor, action, scope) === false) {
       const err = new Error('FORBIDDEN: RBAC database denied this action');
@@ -219,6 +226,7 @@ export function createCentralAdminSystem(options = {}) {
         const result = adminAuth.login({
           username: body.username,
           password: body.password,
+          mfaCode: body.mfaCode,
           ipAddress: ip,
           deviceName: body.deviceName || 'Halaa Admin',
         });
@@ -236,8 +244,27 @@ export function createCentralAdminSystem(options = {}) {
       if (method === 'POST' && pathname === '/api/v1/auth/admin/step-up') {
         const { actor, session } = authenticateAdminRequest(req);
         const body = await readJsonBody(req);
-        adminAuth.verifyStepUp({ adminId: actor.id, sessionId: session.id, password: body.password });
+        adminAuth.verifyStepUp({ adminId: actor.id, sessionId: session.id, password: body.password, mfaCode: body.mfaCode });
         sendJson(res, 200, { ok: true, stepUpVerified: true });
+        return true;
+      }
+
+      if (method === 'POST' && pathname === '/api/v1/auth/admin/mfa/enroll') {
+        const { actor } = authenticateAdminRequest(req);
+        const body = await readJsonBody(req);
+        sendJson(res, 200, { ok: true, ...adminAuth.beginMfaEnrollment({ adminId: actor.id, password: body.password }) });
+        return true;
+      }
+      if (method === 'POST' && pathname === '/api/v1/auth/admin/mfa/confirm') {
+        const { actor } = authenticateAdminRequest(req);
+        const body = await readJsonBody(req);
+        sendJson(res, 200, { ok: true, ...adminAuth.confirmMfaEnrollment({ adminId: actor.id, code: body.code }) });
+        return true;
+      }
+      if (method === 'POST' && pathname === '/api/v1/auth/admin/mfa/disable') {
+        const { actor } = authenticateAdminRequest(req);
+        const body = await readJsonBody(req);
+        sendJson(res, 200, { ok: true, ...adminAuth.disableMfa({ adminId: actor.id, password: body.password, mfaCode: body.mfaCode }) });
         return true;
       }
 
