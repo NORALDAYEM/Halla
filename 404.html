@@ -1,18 +1,25 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="UTF-8" />
-  <title>جاري إكمال تسجيل الدخول...</title>
-  <script>
-    (function () {
-      var hash = window.location.hash || '';
-      var search = window.location.search || '';
-      var target = '/Halla/halaa-web/' + search + hash;
-      if (window.location.pathname !== '/Halla/halaa-web/') window.location.replace(target);
-    })();
-  </script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تحميل تطبيق هلا</title>
+<script>
+(function () {
+  if (window.location.pathname.indexOf('/Halla/admin/') === 0) {
+    window.location.replace('/Halla/admin/' + window.location.search + window.location.hash);
+    return;
+  }
+  var params = new URLSearchParams(window.location.search);
+  var target = new URL('/Halla/mobile-update.html', window.location.origin);
+  target.searchParams.set('app', 'user_app');
+  if (params.get('roomID')) target.searchParams.set('roomID', params.get('roomID'));
+  window.location.replace(target.toString());
+})();
+</script>
 </head>
-<body style="background:#071b21;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
-  جاري تحويلك إلى تطبيق هلا...
+<body style="font-family:system-ui;text-align:center;padding:3rem 1rem">
+<h1>هلا متاح على Android وiPhone فقط</h1>
+<a href="/Halla/mobile-update.html?app=user_app">تحميل التطبيق</a>
 </body>
 </html>

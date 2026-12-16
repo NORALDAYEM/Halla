@@ -180,3 +180,14 @@ once with Flutter, review their manifests, then run the check with
 > halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml` (same strict
 > checks, but strips CRLF from the pubspec version before comparing
 > versionCode/versionName with `aapt` output).
+
+
+## Mobile-only rooms
+
+Voice rooms run only in the Android and iPhone apps. The user app's web
+build renders a download-only screen (`MobileDownloadApp`), and
+`index.html`, `404.html`, `halla-web/`, `halaa-web/`, and `zego-room.html`
+redirect to `mobile-update.html` (app download). Admin web (`admin/`)
+remains supported. Run `node scripts/check-mobile-only-rooms.mjs` to verify.
+Note: CI still builds the user web bundle, but it can only show the
+download screen; removing that CI step needs the `workflows` permission.

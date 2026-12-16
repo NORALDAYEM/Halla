@@ -102,9 +102,9 @@ Future<void> showHalaaShareRoomSheet({
   required String roomId,
   bool lowQualityMode = false,
 }) {
-  final roomUri = Uri(scheme: 'https', host: 'noraldayem.github.io', path: '/Halla/zego-room.html', queryParameters: {'roomID': roomId});
+  final roomUri = Uri(scheme: 'https', host: 'noraldayem.github.io', path: '/Halla/mobile-update.html', queryParameters: {'app': 'user_app', 'roomID': roomId});
   final directLink = roomUri.toString();
-  final shareText = 'انضم معي إلى غرفة "$roomName" (ID: $roomId) في تطبيق هلا: $directLink';
+  final shareText = 'حمّل تطبيق هلا (Android وiPhone فقط) ثم انضم إلى غرفة "$roomName" (ID: $roomId): $directLink';
   return HalaaGlassSheetGuard.show<void>(
     context: context,
     theme: theme,

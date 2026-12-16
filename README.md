@@ -5,7 +5,8 @@ Halla is an Arabic voice-rooms product made of:
 - `halaa-user-app-flutter/` — Flutter user app.
 - `halaa-admin-app-flutter/` — Flutter admin app.
 - `server/` — Node.js API, SQLite core data, voice-token and admin services.
-- `halaa-web/` and `admin/` — generated Flutter Web builds published by CI.
+- Rooms are **mobile-only (Android and iPhone)**. `halaa-web/` is a download-only page; the user app's web build shows app download links and never opens rooms in a browser.
+- `admin/` — generated Flutter Web admin build published by CI (admin web remains supported).
 - `docs/` — architecture and integration documentation.
 
 ## Versioning

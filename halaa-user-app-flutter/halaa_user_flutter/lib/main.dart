@@ -7,6 +7,8 @@ import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWid
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'models/halaa_models.dart';
 import 'screens/app/app_login_screen.dart';
+import 'screens/app/mobile_download_screen.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'screens/app/member_home_screen.dart';
 import 'services/halaa_storage.dart';
 import 'services/member_session_storage.dart';
@@ -26,6 +28,11 @@ final GlobalKey<NavigatorState> halaaNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Rooms are mobile-only: the web build is a download page, never rooms.
+  if (kIsWeb) {
+    runApp(const MobileDownloadApp());
+    return;
+  }
   try {
     await Supabase.initialize(
       url: SupabaseAuthService.endpoint,
