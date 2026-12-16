@@ -17,7 +17,7 @@ import { SqliteBackupService } from './src/modules/backup-recovery/sqlite-backup
 import { RateLimiter, clientIp as resolveClientIp, createGuestSession, detectMediaType, rateLimitError, timingSafeStringEqual, verifyGuestSession, verifyRoomPassword } from './src/security/http-security.mjs';
 import { evaluateSeatTake, evaluateVoiceRoomAccess } from './src/modules/voice-rooms/voice-access.mjs';
 import { SecretVault } from './src/modules/secrets/secret-vault.mjs';
-import { initUnifiedAuthDb, assertUserNotRestricted, syncVerifiedIdentity, loginUnified, detectIdentifierType, deriveVerifiedIdentityFromSupabaseUser, isLoginMethodEnabled, normalizeUsername, maskIdentifier, checkBruteForceLock, recordFailedLoginAttempt, clearFailedLoginAttempts, logLoginAttempt, listUserSessions, revokeAuthSession, revokeAllUserSessions, completeAccountRecovery, adminGetAuthOverview, adminSearchUsersByAnyIdentifier, adminSetAuthSetting, adminRestrictUser, adminGetLoginStats } from './src/modules/unified-auth/unified-auth-service.mjs';
+import { initUnifiedAuthDb, assertUserNotRestricted, syncVerifiedIdentity, loginUnified, isLoginMethodEnabled, normalizeUsername, maskIdentifier, checkBruteForceLock, recordFailedLoginAttempt, clearFailedLoginAttempts, logLoginAttempt, listUserSessions, revokeAuthSession, revokeAllUserSessions, completeAccountRecovery, adminGetAuthOverview, adminSearchUsersByAnyIdentifier, adminSetAuthSetting, adminRestrictUser, adminGetLoginStats } from './src/modules/unified-auth/unified-auth-service.mjs';
 import { requestRecoveryCode } from './src/modules/unified-auth/recovery-delivery.mjs';
 const env = process.env;
 let zegoAppId = Number(env.ZEGO_APP_ID || 828861219);
@@ -53,6 +53,8 @@ export function generateZegoToken04(appId, userId, secret, effectiveTimeInSecond
   return '04' + Buffer.concat([b1, b2, b3, b4, encrypted]).toString('base64');
 }
 
+// Verified-proof helpers for social/phone unified login (kept separate from the main unified-auth import).
+import { detectIdentifierType, deriveVerifiedIdentityFromSupabaseUser } from './src/modules/unified-auth/unified-auth-service.mjs';
 const db = new DatabaseSync(env.HALAA_DB || 'halaa.sqlite');
 db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
 initUsersDb(db); initUnifiedAuthDb(db);
