@@ -29,9 +29,14 @@ services:
         value: "false"
       - key: HALAA_REQUIRE_ADMIN_MFA
         value: "false"
-      # Set manually in Render: 32 random bytes, base64 or 64 hex chars.
+      # Render generates a 256-bit base64 value for each key below.
+      # Never replace these with real values in Git.
       - key: HALAA_SECRETS_MASTER_KEY
-        sync: false
+        generateValue: true
+      - key: HALAA_BACKUP_ENCRYPTION_KEY
+        generateValue: true
+      - key: HALAA_ADMIN_MFA_ENCRYPTION_KEY
+        generateValue: true
       - key: HALAA_GUEST_SESSION_SECRET
         generateValue: true
       - key: HALAA_ADMIN_TOKEN_SECRET
