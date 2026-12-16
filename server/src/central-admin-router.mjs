@@ -130,7 +130,7 @@ export function createCentralAdminSystem(options = {}) {
   }
   const voiceRoomsRouter = createVoiceRoomsRouter({ sendJson, readJsonBody, authenticateAdminRequest,
     authorize, resolveUser:options.identity, resolveOwner:options.roomOwner, roomRankings:options.repository?.roomRankings.bind(options.repository), dataDir:options.dataDir });
-  const modularPlatform = createHallaModularPlatform({ sendJson, readJsonBody, authenticateAdminRequest, authorize, auditService,
+  const modularPlatform = createHallaModularPlatform({ sendJson, readJsonBody, authenticateAdminRequest, authorize, auditService, db: options.repository?.db || options.db || null,
     getCommerce:()=>commerce, identity:options.identity, commerceHealth:()=>delivery?.health(), backupService:options.backupService, ledgerService });
   const commerce = options.repository && new GiftCommerce({repository:options.repository,ledger:ledgerService,read:options.read,policy:options.policy});
   const delivery = commerce && new CommerceDelivery({repository:options.repository,eventBus:modularPlatform.eventBus});
