@@ -99,6 +99,13 @@ class HalaaCentralAdminApi {
   Future<Map<String, dynamic>> fetchSyncStatus() => _get('/api/v1/admin/sync/status');
   Future<Map<String, dynamic>> fetchPermissions() => _get('/api/v1/admin/permissions');
   Future<Map<String, dynamic>> fetchConfig() => _get('/api/v1/admin/config');
+  Future<Map<String, dynamic>> stepUp(String password, {String? mfaCode}) =>
+      _send('POST', '/api/v1/auth/admin/step-up', {'password': password, if (mfaCode != null && mfaCode.trim().isNotEmpty) 'mfaCode': mfaCode.trim()});
+  Future<Map<String, dynamic>> fetchSecrets() => _get('/api/v1/admin/secrets');
+  Future<Map<String, dynamic>> rotateSecret(String key, String value, String reason) =>
+      _send('PUT', '/api/v1/admin/secrets/${Uri.encodeComponent(key)}', {'value': value, 'reason': reason});
+  Future<Map<String, dynamic>> deleteSecret(String key, String reason) =>
+      _send('DELETE', '/api/v1/admin/secrets/${Uri.encodeComponent(key)}', {'reason': reason});
   Future<Map<String, dynamic>> fetchAuditLogs() => _get('/api/v1/admin/audit/logs');
   Future<Map<String, dynamic>> manageVoiceRoom({required String room, required String target, required String action}) =>
     _send('POST', '/api/v1/admin/voice/rooms', {'room':room,'target':target,'action':action});
