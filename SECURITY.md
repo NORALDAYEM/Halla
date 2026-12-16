@@ -13,4 +13,5 @@ Report suspected vulnerabilities privately to the repository owner. Do not open 
 - Set `HALAA_BACKUP_ENCRYPTION_KEY` to an independent 32-byte random value, stored outside the database and backup bucket. Losing it makes encrypted backups unrecoverable.
 - Admin TOTP MFA is optional and supported: if enabled, set `HALAA_ADMIN_MFA_ENCRYPTION_KEY` to an independent stable 32-byte random value, enroll MFA, store recovery codes offline, then set `HALAA_REQUIRE_ADMIN_MFA=true`.
 - Test encrypted backup verification and staged restore before relying on backups.
+- Account-recovery codes are delivered only via the HTTPS webhook in `HALAA_RECOVERY_DELIVERY_URL`, authenticated by `HALAA_RECOVERY_DELIVERY_TOKEN` (secret store only); they are never returned in HTTP responses or logged, and recovery fails closed (`503`, no code issued) when delivery is not configured.
 - Rotate any secret that appears in chat, logs, screenshots, or a commit.

@@ -601,6 +601,9 @@ function normalizeTargetByChannel(channel, target) {
   return typeof target === 'string' && target.trim() ? target.trim().toLowerCase() : null;
 }
 
+// INTERNAL ONLY: the returned `code` is a secret. Callers must deliver it
+// through a secure channel (see recovery-delivery.mjs) and must never
+// serialize it into an HTTP response or a log line.
 export function issueVerificationCode(db, { userId = null, channel, target, purpose = 'verification' }) {
   const normChannel = String(channel || '').trim().toLowerCase();
   const targetNormalized = normalizeTargetByChannel(normChannel, target);
@@ -643,6 +646,16 @@ export function issueVerificationCode(db, { userId = null, channel, target, purp
   ).run(id, userId ? String(userId) : null, normChannel, targetNormalized, normPurpose, codeHash, expiresAt, MAX_CODE_ATTEMPTS, resendAvailableAt, nowStr);
 
   return { id, channel: normChannel, targetMasked: maskIdentifier(targetNormalized), purpose: normPurpose, code, expiresAt, resendAvailableAt };
+}
+
+// Remove an unconsumed code, e.g. when delivery failed, so it can never
+// be used to complete verification/recovery.
+export function invalidateVerificationCode(db, id) {
+  if (!id) return { invalidated: false };
+  const result = db
+    .prepare('DELETE FROM auth_verification_codes WHERE id = ? AND consumed_at IS NULL')
+    .run(String(id));
+  return { invalidated: Number(result.changes || 0) > 0 };
 }
 
 export function verifyCode(db, { channel, target, purpose = 'verification', code }) {
