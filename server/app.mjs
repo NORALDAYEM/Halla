@@ -17,7 +17,8 @@ import { SqliteBackupService } from './src/modules/backup-recovery/sqlite-backup
 import { RateLimiter, clientIp as resolveClientIp, createGuestSession, detectMediaType, rateLimitError, timingSafeStringEqual, verifyGuestSession, verifyRoomPassword } from './src/security/http-security.mjs';
 import { evaluateSeatTake, evaluateVoiceRoomAccess } from './src/modules/voice-rooms/voice-access.mjs';
 import { SecretVault } from './src/modules/secrets/secret-vault.mjs';
-import { initUnifiedAuthDb, assertUserNotRestricted, syncVerifiedIdentity, loginUnified, detectIdentifierType, deriveVerifiedIdentityFromSupabaseUser, isLoginMethodEnabled, normalizeUsername, maskIdentifier, checkBruteForceLock, recordFailedLoginAttempt, clearFailedLoginAttempts, logLoginAttempt, listUserSessions, revokeAuthSession, revokeAllUserSessions, issueVerificationCode, completeAccountRecovery, adminGetAuthOverview, adminSearchUsersByAnyIdentifier, adminSetAuthSetting, adminRestrictUser, adminGetLoginStats } from './src/modules/unified-auth/unified-auth-service.mjs';
+import { initUnifiedAuthDb, assertUserNotRestricted, syncVerifiedIdentity, loginUnified, detectIdentifierType, deriveVerifiedIdentityFromSupabaseUser, isLoginMethodEnabled, normalizeUsername, maskIdentifier, checkBruteForceLock, recordFailedLoginAttempt, clearFailedLoginAttempts, logLoginAttempt, listUserSessions, revokeAuthSession, revokeAllUserSessions, completeAccountRecovery, adminGetAuthOverview, adminSearchUsersByAnyIdentifier, adminSetAuthSetting, adminRestrictUser, adminGetLoginStats } from './src/modules/unified-auth/unified-auth-service.mjs';
+import { requestRecoveryCode } from './src/modules/unified-auth/recovery-delivery.mjs';
 const env = process.env;
 let zegoAppId = Number(env.ZEGO_APP_ID || 828861219);
 let zegoServerSecret = (env.ZEGO_SERVER_SECRET || '').trim();
@@ -65,6 +66,8 @@ const roomTokenLimiter = new RateLimiter({ limit: 120, windowMs: 60_000 });
 const seatLimiter = new RateLimiter({ limit: 120, windowMs: 60_000 });
 const giftLimiter = new RateLimiter({ limit: 30, windowMs: 60_000 });
 const mediaUploadLimiter = new RateLimiter({ limit: 30, windowMs: 60_000 });
+const recoveryIpLimiter = new RateLimiter({ limit: 10, windowMs: 15 * 60_000 });
+const recoveryTargetLimiter = new RateLimiter({ limit: 5, windowMs: 60 * 60_000 });
 function enforceRateLimit(limiter, key) {
   const result = limiter.check(key);
   if (!result.allowed) throw rateLimitError(result);
@@ -727,9 +730,11 @@ try {
   }
   if (req.method === 'POST' && path === '/api/auth/recovery/request') {
     const data = await body(req);
-    return json(res, 200, await withUnifiedAuth(() => issueVerificationCode(db, {
-      ...data, ip_address: clientIp(req)
-    })));
+    enforceRateLimit(recoveryIpLimiter, clientIp(req) || 'unknown');
+    const targetKey = crypto.createHash('sha256').update(String(data.channel || '') + ':' + String(data.target || '').trim().toLowerCase()).digest('hex');
+    enforceRateLimit(recoveryTargetLimiter, targetKey);
+    const result = await requestRecoveryCode({ db, env, channel: data.channel, target: data.target });
+    return json(res, result.status, result.body);
   }
   if (req.method === 'POST' && path === '/api/auth/recovery/complete') {
     const data = await body(req);

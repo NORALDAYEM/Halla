@@ -7,7 +7,7 @@
     "update_type": "minor",
     "remote_config_version": 2,
     "live_config": {
-      "server_endpoint": "https://halla.onrender.com",
+      "server_endpoint": "https://halla-server.onrender.com",
       "announcement": "",
       "rooms_notice": "سجّل الدخول إلى هلا، ثم اختر الغرفة التي تريد الانضمام إليها."
     },
@@ -41,7 +41,7 @@
     "update_type": "minor",
     "remote_config_version": 1,
     "live_config": {
-      "server_endpoint": "https://halla.onrender.com",
+      "server_endpoint": "https://halla-server.onrender.com",
       "announcement": "",
       "rooms_notice": "يتم العمل قريباً بعد تركيب نظام الغرف"
     },

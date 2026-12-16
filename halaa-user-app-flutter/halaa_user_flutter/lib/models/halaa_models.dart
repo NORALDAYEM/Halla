@@ -254,7 +254,7 @@ class HalaaConfig {
         disableCopy: true,
         enableGlow: true,
         pullOnlyRefresh: true,
-        serverEndpoint: 'https://halla.onrender.com',
+        serverEndpoint: 'https://halla-server.onrender.com',
         coinRatePerUsd: 1000,
         crystalRatePerUsd: 100,
         bgImages: kDefaultGallery,

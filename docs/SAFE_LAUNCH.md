@@ -9,6 +9,7 @@
 - [ ] Create an encrypted backup, verify it, and stage a restore.
 - [ ] Test voice, seats, gifts and guest entry on real Android/iOS devices.
 - [ ] Verify Supabase RLS, IDrive bucket privacy, ZEGO quota and GitHub branch protection.
+- [ ] Set `HALAA_RECOVERY_DELIVERY_URL`/`HALAA_RECOVERY_DELIVERY_TOKEN` (HTTPS email/SMS delivery webhook) and test account recovery end to end with a real mailbox/phone; without it recovery fails closed with `503`.
 
 ## Gate 2 — public launch
 

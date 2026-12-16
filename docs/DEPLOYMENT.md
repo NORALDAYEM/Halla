@@ -21,6 +21,31 @@ cd server && npm test
 
 Release CI advances the published build in `app_version.json`; keep `VERSION.json` `releasedBuild` in sync with it.
 
+## Account recovery delivery
+
+`POST /api/auth/recovery/request` never returns the recovery code and never
+logs it. It issues a code only for a target linked to an account and sends it
+solely to the configured delivery webhook:
+
+1. Stand up an HTTPS endpoint at your email/SMS provider (or a Supabase Edge
+   Function backed by Supabase SMTP / an SMS provider) that accepts
+   `POST` JSON `{type, channel, target, code, expiresAt}` and sends the code
+   to `target` by email (`channel=email`) or SMS (`channel=sms`/`phone`).
+   It must verify `Authorization: Bearer <token>` and return 2xx only after
+   accepting the message.
+2. Set `HALAA_RECOVERY_DELIVERY_URL` (https, no embedded credentials) and
+   `HALAA_RECOVERY_DELIVERY_TOKEN` (long random secret, at least 16
+   characters) in the hosting secret store.
+3. Until both are set, recovery requests fail closed: generic `503`, no code
+   issued. If delivery fails, the issued code is invalidated, so recovery
+   cannot be completed with an undelivered code.
+4. Test end to end with a real mailbox/phone before launch. The response is
+   a generic `202` whether or not the account exists.
+
+Note: Supabase Auth `resetPasswordForEmail` is not a substitute here — it
+sends a Supabase-hosted reset link for the Supabase password, not the local
+code consumed by `POST /api/auth/recovery/complete`.
+
 ## Push notifications
 
 1. Create a Firebase project and add the Android/iOS apps.
