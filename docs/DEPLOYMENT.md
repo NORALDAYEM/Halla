@@ -138,3 +138,24 @@ DATABASE_URL=postgres://... HALAA_DB=/path/halaa.sqlite npm run migrate:postgres
 ```
 
 The migration is idempotent (`ON CONFLICT DO NOTHING`) and transactional. SQLite remains the live store until the repository layer is cut over table by table and verified; do not point two live writers at both databases.
+
+## Flutter platform config in CI
+
+CI must not regenerate the user app's committed `android/` or `ios/`
+platforms; regeneration can drop microphone permissions, the OAuth
+deep link, and Firebase wiring. Run before building:
+
+```bash
+node scripts/check-flutter-platforms.mjs
+```
+
+The admin app has no committed Android/iOS platforms yet, so CI still
+generates them and the check warns. Commit admin platforms generated
+once with Flutter, review their manifests, then run the check with
+`--strict-admin`. Verify the published APK/IPA manifest after release.
+
+> Manual workflow step (the GitHub App lacks `workflows` permission):
+> in `build-halaa-all-platforms.yml` and `android-user-release.yml`,
+> guard user-app generation with `[ -d android ] ||` / `[ -d ios ] ||`
+> before `flutter create`, and add a step running
+> `node scripts/check-flutter-platforms.mjs` before Flutter analysis.
