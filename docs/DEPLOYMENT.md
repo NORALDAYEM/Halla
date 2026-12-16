@@ -8,7 +8,7 @@
 4. Configure IDrive e2 credentials for media and encrypted SQLite backups.
 5. Deploy, then check the health endpoint and admin login.
 6. Create an encrypted backup from the admin backup endpoints, verify it, and stage a restore to prove recovery works.
-7. Enroll admin TOTP MFA, save recovery codes offline, then set `HALAA_REQUIRE_ADMIN_MFA=true` and redeploy.
+7. Optional: enroll admin TOTP MFA, save recovery codes offline, then set `HALAA_REQUIRE_ADMIN_MFA=true` and redeploy. Leaving it `false` does not block launch readiness.
 
 ## Release versioning
 

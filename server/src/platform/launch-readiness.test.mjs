@@ -7,7 +7,8 @@ test('launch readiness blocks missing production secrets', () => {
   const empty = launchReadiness({});
   assert.equal(empty.ready, false);
   assert.ok(empty.blockers.includes('guest-secret'));
-  assert.ok(empty.blockers.includes('mfa-required'));
+  assert.ok(!empty.blockers.includes('mfa-key'));
+  assert.ok(!empty.blockers.includes('mfa-required'));
 
   const key = crypto.randomBytes(32).toString('base64');
   const ready = launchReadiness({
@@ -23,8 +24,6 @@ test('launch readiness blocks missing production secrets', () => {
     IDRIVE_SECRET_KEY: 'secret',
     HALAA_BACKUP_ENCRYPTION_KEY: key,
     HALAA_BACKUP_RESTORE_DIR: '/data/restores',
-    HALAA_ADMIN_MFA_ENCRYPTION_KEY: key,
-    HALAA_REQUIRE_ADMIN_MFA: 'true',
   });
   assert.equal(ready.ready, true);
   assert.deepEqual(ready.blockers, []);
