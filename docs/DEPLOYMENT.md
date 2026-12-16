@@ -74,28 +74,41 @@ Release CI advances the published build in `app_version.json`; keep `VERSION.jso
 
 ## Account recovery delivery
 
-`POST /api/auth/recovery/request` never returns the recovery code and never
-logs it. It issues a code only for a target linked to an account and sends it
-solely to the configured delivery webhook:
+`POST /api/auth/recovery/request` never reveals whether an account exists:
+existing, unknown and malformed targets all receive the same generic `202`
+whenever a delivery path is configured for the channel.
 
-1. Stand up an HTTPS endpoint at your email/SMS provider (or a Supabase Edge
-   Function backed by Supabase SMTP / an SMS provider) that accepts
-   `POST` JSON `{type, channel, target, code, expiresAt}` and sends the code
-   to `target` by email (`channel=email`) or SMS (`channel=sms`/`phone`).
-   It must verify `Authorization: Bearer <token>` and return 2xx only after
-   accepting the message.
-2. Set `HALAA_RECOVERY_DELIVERY_URL` (https, no embedded credentials) and
-   `HALAA_RECOVERY_DELIVERY_TOKEN` (long random secret, at least 16
-   characters) in the hosting secret store.
-3. Until both are set, recovery requests fail closed: generic `503`, no code
-   issued. If delivery fails, the issued code is invalidated, so recovery
-   cannot be completed with an undelivered code.
-4. Test end to end with a real mailbox/phone before launch. The response is
-   a generic `202` whether or not the account exists.
+Email is the primary path and needs no extra secret: the server calls
+Supabase Auth `resetPasswordForEmail` (`POST {SUPABASE_URL}/auth/v1/recover`)
+with `SUPABASE_PUBLISHABLE_KEY`, and Supabase sends the hosted reset link.
+No local recovery code is issued on this path. Requirements:
 
-Note: Supabase Auth `resetPasswordForEmail` is not a substitute here — it
-sends a Supabase-hosted reset link for the Supabase password, not the local
-code consumed by `POST /api/auth/recovery/complete`.
+1. `SUPABASE_URL` (https) and `SUPABASE_PUBLISHABLE_KEY` are set (already
+   required for auth). A secret/service-role key is never used here.
+2. The reset redirect is allow-listed in Supabase Auth redirect URLs. It
+   defaults to the app deep link `com.halla.voiceclubs://auth/callback`;
+   set `HALAA_PASSWORD_RESET_REDIRECT_URL` to an allow-listed HTTPS URL
+   for web recovery. The redirect comes only from server configuration,
+   never from the client.
+3. Supabase email templates/SMTP are configured so the reset mail is
+   actually delivered, and the flow is tested end to end with a real
+   mailbox before launch. The app completes the change from its
+   `passwordRecovery` handler; `POST /api/auth/recovery/complete` is only
+   for local webhook codes.
+
+The delivery webhook is optional: it is the fallback for email when
+Supabase Auth is unreachable, and the only path for phone/SMS recovery.
+To enable it, stand up an HTTPS endpoint at your email/SMS provider (or a
+Supabase Edge Function backed by Supabase SMTP / an SMS provider) that
+accepts `POST` JSON `{type, channel, target, code, expiresAt}`, verifies
+`Authorization: Bearer <token>`, sends the code to `target`, and returns
+2xx only after accepting the message. Set `HALAA_RECOVERY_DELIVERY_URL`
+(https, no embedded credentials) and `HALAA_RECOVERY_DELIVERY_TOKEN`
+(long random secret, at least 16 characters) in the hosting secret store.
+Codes are issued only for locally known targets, are never returned in an
+HTTP response or logged, and an undelivered code is invalidated so it
+cannot complete recovery. Without the webhook, phone recovery fails
+closed with a generic `503`; email recovery still works via Supabase.
 
 ## Push notifications
 
