@@ -82,6 +82,83 @@ class _CentralControlPanelWidgetState extends State<CentralControlPanelWidget> {
     room.dispose(); target.dispose();
   }
 
+  Future<void> _manageSecrets() async {
+    try {
+      final data = await widget.api.fetchSecrets();
+      final secrets = (data['secrets'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      if (!mounted) return;
+      await showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (sheetContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(16), children: [
+          const Text('المفاتيح الحساسة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          Text(data['vaultConfigured'] == true ? 'الخزنة المشفرة مهيأة. القيم لا تُعرض أبداً.' : 'يلزم ضبط HALAA_SECRETS_MASTER_KEY في بيئة الخادم أولاً.'),
+          for (final secret in secrets) ListTile(
+            title: Text('${secret['label']}'),
+            subtitle: Text('${secret['key']} • ${secret['configured'] == true ? 'مهيأ (${secret['source']})' : 'غير مهيأ'} • إصدار ${secret['version']}'),
+            trailing: Wrap(children: [
+              IconButton(icon: const Icon(Icons.edit), tooltip: 'تدوير', onPressed: () async {
+                Navigator.pop(sheetContext);
+                await _rotateSecret('${secret['key']}');
+              }),
+              IconButton(icon: const Icon(Icons.delete_outline), tooltip: 'حذف من الخزنة', onPressed: () async {
+                Navigator.pop(sheetContext);
+                await _deleteSecret('${secret['key']}');
+              }),
+            ]),
+          ),
+        ])),
+      ));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر فتح المفاتيح: $e')));
+    }
+  }
+
+  Future<bool> _confirmSensitive(String title) async {
+    final password = TextEditingController(); final mfa = TextEditingController(); final reason = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة مرور الإدارة')),
+        TextField(controller: mfa, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'رمز MFA إن كان مفعلاً')),
+        TextField(controller: reason, decoration: const InputDecoration(labelText: 'سبب التعديل')),
+      ]),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تأكيد'))],
+    ));
+    if (ok != true || reason.text.trim().length < 3) return false;
+    _lastSecretReason = reason.text.trim();
+    await widget.api.stepUp(password.text, mfaCode: mfa.text);
+    return true;
+  }
+  String _lastSecretReason = '';
+
+  Future<void> _rotateSecret(String key) async {
+    final value = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text('تدوير $key'),
+      content: TextField(controller: value, obscureText: true, decoration: const InputDecoration(labelText: 'القيمة الجديدة (لن تُعرض بعد الحفظ)')),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('متابعة'))],
+    ));
+    if (ok != true || value.text.trim().isEmpty || !await _confirmSensitive('تأكيد تدوير المفتاح')) return;
+    try {
+      await widget.api.rotateSecret(key, value.text.trim(), _lastSecretReason);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ المفتاح مشفراً وتطبيقه إن كان يدعم التطبيق الفوري')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('فشل التدوير: $e')));
+    }
+  }
+
+  Future<void> _deleteSecret(String key) async {
+    if (!await _confirmSensitive('تأكيد حذف $key من الخزنة')) return;
+    try {
+      await widget.api.deleteSecret(key, _lastSecretReason);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حذف قيمة الخزنة؛ قد تبقى قيمة البيئة إن وجدت')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('فشل الحذف: $e')));
+    }
+  }
+
   Future<void> _toggleFeature({
     required String label,
     required Map<String, dynamic> patch,
@@ -174,6 +251,9 @@ class _CentralControlPanelWidgetState extends State<CentralControlPanelWidget> {
           children: [
             Card(child: ListTile(leading: const Icon(Icons.mic), title: const Text('إدارة الغرف والميكروفونات'),
               trailing: const Icon(Icons.chevron_right), onTap: _manageRoom)),
+            Card(child: ListTile(leading: const Icon(Icons.key), title: const Text('المفاتيح الحساسة المشفرة'),
+              subtitle: const Text('تدوير أو حذف دون عرض القيم؛ يلزم تأكيد كلمة المرور وMFA عند تفعيله'),
+              trailing: const Icon(Icons.chevron_right), onTap: _manageSecrets)),
             Card(
               child: ListTile(
                 title: const Text('مركز المزامنة والتحديثات المباشرة'),
