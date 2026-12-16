@@ -16,11 +16,12 @@ import { SqliteGiftRepository } from './src/modules/gifts-store/sqlite-gift-repo
 import { SqliteBackupService } from './src/modules/backup-recovery/sqlite-backup.service.mjs';
 import { RateLimiter, clientIp as resolveClientIp, createGuestSession, detectMediaType, rateLimitError, timingSafeStringEqual, verifyGuestSession, verifyRoomPassword } from './src/security/http-security.mjs';
 import { evaluateSeatTake, evaluateVoiceRoomAccess } from './src/modules/voice-rooms/voice-access.mjs';
+import { SecretVault } from './src/modules/secrets/secret-vault.mjs';
 import { initUnifiedAuthDb, assertUserNotRestricted, syncVerifiedIdentity, loginUnified, isLoginMethodEnabled, normalizeUsername, maskIdentifier, checkBruteForceLock, recordFailedLoginAttempt, clearFailedLoginAttempts, logLoginAttempt, listUserSessions, revokeAuthSession, revokeAllUserSessions, issueVerificationCode, completeAccountRecovery, adminGetAuthOverview, adminSearchUsersByAnyIdentifier, adminSetAuthSetting, adminRestrictUser, adminGetLoginStats } from './src/modules/unified-auth/unified-auth-service.mjs';
 const env = process.env;
-const zegoAppId = Number(env.ZEGO_APP_ID || 828861219);
-const zegoServerSecret = (env.ZEGO_SERVER_SECRET || '').trim();
-const zegoReady = Boolean(Number.isSafeInteger(zegoAppId) && zegoAppId > 0 && Buffer.byteLength(zegoServerSecret) === 32);
+let zegoAppId = Number(env.ZEGO_APP_ID || 828861219);
+let zegoServerSecret = (env.ZEGO_SERVER_SECRET || '').trim();
+const isZegoReady = () => Boolean(Number.isSafeInteger(zegoAppId) && zegoAppId > 0 && Buffer.byteLength(zegoServerSecret) === 32);
 
 export function generateZegoToken04(appId, userId, secret, effectiveTimeInSeconds = 3600, payload = '') {
   if (!appId || typeof appId !== 'number') fail(500, 'ZEGO_APP_ID غير صالح');
@@ -72,8 +73,26 @@ function enforceRateLimit(limiter, key) {
 const read = key => JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value ?? 'null');
 const write = (key, value) => db.prepare('INSERT OR REPLACE INTO settings VALUES (?,?)').run(key, JSON.stringify(value));
 const authReady = Boolean(env.SUPABASE_URL && env.SUPABASE_PUBLISHABLE_KEY);
-const voiceReady = Boolean(authReady && env.LIVEKIT_URL && env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET);
-const live = voiceReady && new RoomServiceClient(env.LIVEKIT_URL.replace(/^wss:/,'https:'),env.LIVEKIT_API_KEY,env.LIVEKIT_API_SECRET);
+let livekitUrl = env.LIVEKIT_URL || '', livekitApiKey = env.LIVEKIT_API_KEY || '', livekitApiSecret = env.LIVEKIT_API_SECRET || '';
+let live = null;
+const refreshLiveKit = () => { live = authReady && livekitUrl && livekitApiKey && livekitApiSecret ? new RoomServiceClient(livekitUrl.replace(/^wss:/,'https:'),livekitApiKey,livekitApiSecret) : null; };
+refreshLiveKit();
+const isVoiceReady = () => Boolean(live);
+const secretVault = new SecretVault({
+  storage: { load: () => read('admin:secrets:v1') || {}, save: value => write('admin:secrets:v1', value) },
+  onChange(key, value) {
+    if (key === 'ZEGO_APP_ID') zegoAppId = Number(value || env.ZEGO_APP_ID || 828861219);
+    if (key === 'ZEGO_SERVER_SECRET') zegoServerSecret = String(value || '').trim();
+    if (key === 'LIVEKIT_URL') livekitUrl = value || '';
+    if (key === 'LIVEKIT_API_KEY') livekitApiKey = value || '';
+    if (key === 'LIVEKIT_API_SECRET') livekitApiSecret = value || '';
+    if (key.startsWith('LIVEKIT_')) refreshLiveKit();
+  },
+});
+zegoAppId = Number(secretVault.get('ZEGO_APP_ID') || 828861219);
+zegoServerSecret = String(secretVault.get('ZEGO_SERVER_SECRET') || '').trim();
+livekitUrl = secretVault.get('LIVEKIT_URL') || ''; livekitApiKey = secretVault.get('LIVEKIT_API_KEY') || ''; livekitApiSecret = secretVault.get('LIVEKIT_API_SECRET') || '';
+refreshLiveKit();
 let snapshot, expiresAt=0, pendingPresence;
 async function presence(){
   if(!live) return {};
@@ -202,6 +221,7 @@ const CENTRAL_ACTION_RBAC = {
   'finance.wallet.credit': ['wallets', 'grant'],
   'finance.wallet.debit': ['wallets', 'grant'],
   'finance.outbox.manage': ['wallets', 'edit'],
+  'secrets.manage': ['system_settings', 'manage_settings'],
 };
 const giftRepository = new SqliteGiftRepository({ db });
 const pushService = PushService.fromEnv({ db });
@@ -232,6 +252,7 @@ const centralAdmin = createCentralAdminSystem({
   backupService,
   requireConfiguredMfa: true,
   adminCredentialStorage: { load: () => read('admin:credentials'), save: value => write('admin:credentials', value) },
+  secretVault,
   identity,
   guestIdentity,
   ledgerStorage:{atomic:fn=>giftRepository.atomic(fn),load:()=>read('finance:ledger'),save:value=>write('finance:ledger',value)},
@@ -293,7 +314,7 @@ createServer(async(req,res)=>{
       if (!check.allowed) fail(403, check.reason || 'Forbidden');
       return { adminId, check };
     };
-    if(req.method==='GET' && ['/health','/healthz'].includes(path)) { const readiness=launchReadiness(env); return json(res,200,{ok:true,service:'halaa-room-service',voice:{provider:'zego',configured:zegoReady},authConfigured:authReady,launchReady:readiness.ready,launchBlockers:readiness.blockers}); }
+    if(req.method==='GET' && ['/health','/healthz'].includes(path)) { const readiness=launchReadiness({...env,ZEGO_APP_ID:String(zegoAppId),ZEGO_SERVER_SECRET:zegoServerSecret}); return json(res,200,{ok:true,service:'halaa-room-service',voice:{provider:'zego',configured:isZegoReady()},authConfigured:authReady,launchReady:readiness.ready,launchBlockers:readiness.blockers}); }
     if(path.startsWith('/api/') && req.headers.origin==='https://noraldayem.github.io'){
       res.setHeader('Access-Control-Allow-Origin',req.headers.origin);
       res.setHeader('Vary','Origin');
@@ -344,11 +365,11 @@ createServer(async(req,res)=>{
 } if(req.method==='GET' && path==='/api/rooms/config'){await requireRbac('voice_rooms','view');const room=new URL(req.url,'http://localhost').searchParams.get('room')||'';if(room&&!validRoom(room))fail(404,'Room not found');const cfg=getRoomConfig(room);const response={...cfg,maxMics:cfg.micCount,level:cfg.roomLevel};return json(res,200,{ok:true,room:room||'global',...response,config:response});}
 if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_rooms','edit');const data=await body(req);const room=typeof data.room==='string'?data.room:(typeof data.roomId==='string'?data.roomId:'');if(room&&!validRoom(room))fail(404,'Room not found');const rawPatch=(data.config&&typeof data.config==='object')?data.config:data;const patch={...rawPatch,micCount:rawPatch.micCount??rawPatch.maxMics,roomLevel:rawPatch.roomLevel??rawPatch.level};if(patch.micCount!==undefined){const m=Number(patch.micCount);if(!Number.isInteger(m)||m<2||m>16)fail(400,'micCount must be between 2 and 16');}if(patch.roomLevel!==undefined){const l=Number(patch.roomLevel);if(!Number.isInteger(l)||l<1||l>10)fail(400,'roomLevel must be between 1 and 10');}for(const k of ['allowGuestMic','allowGuestEntry','allowGuestGifts','allowGifts','allowChat'])if(patch[k]!==undefined&&typeof patch[k]!=='boolean')fail(400,`${k} must be a boolean`);if(patch.welcomeMessage!==undefined&&(typeof patch.welcomeMessage!=='string'||patch.welcomeMessage.length>500))fail(400,'welcomeMessage must be 500 characters or fewer');if(patch.roomTitleArabic!==undefined&&(typeof patch.roomTitleArabic!=='string'||patch.roomTitleArabic.length>100))fail(400,'roomTitleArabic must be 100 characters or fewer');if(patch.levels!==undefined&&(!Array.isArray(patch.levels)||patch.levels.length>10))fail(400,'levels must be an array of at most 10 entries');const key=room?'rooms-config:'+room:'rooms-config:global';const prev=read(key)||(room?{}:DEFAULT_ROOM_CONFIG);const allowed=['micCount','roomLevel','levels','allowGuestMic','allowGuestEntry','allowGuestGifts','allowGifts','allowChat','welcomeMessage','roomTitleArabic'];const next={...prev};for(const k of allowed)if(patch[k]!==undefined)next[k]=patch[k];write(key,room?next:normalizeRoomConfig(next));const cfg=getRoomConfig(room);const response={...cfg,maxMics:cfg.micCount,level:cfg.roomLevel};return json(res,200,{ok:true,room:room||'global',...response,config:response});}
     if(req.method==='GET' && path==='/api/presence')return json(res,200,await presence());
-    if(req.method==='GET' && path==='/api/config') return json(res,200,{authUrl:env.SUPABASE_URL||'',publicKey:env.SUPABASE_PUBLISHABLE_KEY||'',voiceReady:voiceReady||zegoReady,zegoAppId,zegoReady,ad:read('homeAd'),rooms:db.prepare("SELECT value FROM settings WHERE key LIKE 'room:%' ORDER BY rowid DESC LIMIT 200").all().map(row=>{const {id,title,category}=JSON.parse(row.value);return {id,title,category};})});
+    if(req.method==='GET' && path==='/api/config') return json(res,200,{authUrl:env.SUPABASE_URL||'',publicKey:env.SUPABASE_PUBLISHABLE_KEY||'',voiceReady:isVoiceReady()||isZegoReady(),zegoAppId,zegoReady:isZegoReady(),ad:read('homeAd'),rooms:db.prepare("SELECT value FROM settings WHERE key LIKE 'room:%' ORDER BY rowid DESC LIMIT 200").all().map(row=>{const {id,title,category}=JSON.parse(row.value);return {id,title,category};})});
     if(req.method==='POST' && path==='/api/guest-session') { enforceRateLimit(guestSessionLimiter, clientIp(req) || 'unknown'); return json(res,200,{ok:true,...createGuestSession({secret:guestSessionSecret})}); }
     if(req.method==='GET' && path==='/api/zego/token') return json(res,405,{error:'Use authenticated POST'});
     if(req.method==='POST' && ['/api/zego-token','/api/zego/token'].includes(path)){
-      if(!zegoReady) fail(503,'يرجى ضبط متغير ZEGO_SERVER_SECRET في إعدادات الخادم');
+      if(!isZegoReady()) fail(503,'يرجى ضبط متغير ZEGO_SERVER_SECRET في إعدادات الخادم');
           const user=await guestIdentity(req); enforceRateLimit(roomTokenLimiter, user.id);
       if(centralAdmin.controlSync.getCurrentConfig().value.features.voiceRooms===false) fail(503,'الغرف متوقفة مؤقتاً للصيانة');
       const data=await body(req);
@@ -891,7 +912,7 @@ try {
       if(!validAd(data)) fail(400,'تحقق من بيانات الإعلان ومواعيده');
       write('homeAd',data);return json(res,200,{ok:true});
     }
-    if(!voiceReady) fail(503,'خدمة الصوت غير متصلة');
+    if(!isVoiceReady()) fail(503,'خدمة الصوت غير متصلة');
     if(typeof data.room!=='string'||data.room.length>80||(!roomIds.has(data.room)&&!read('room:'+data.room))) fail(404,'لم تُفعّل هذه الغرفة على الخادم');
     const role=roomRole(user,data.room), room='halaa-'+data.room;
     if(path==='/api/moderate'){
@@ -908,8 +929,8 @@ try {
       } else for(const track of target.tracks.filter(t=>t.source===TrackSource.MICROPHONE)) await live.mutePublishedTrack(room,data.target,track.sid,true);
       return json(res,200,{ok:true});
     }
-    const token=new AccessToken(env.LIVEKIT_API_KEY,env.LIVEKIT_API_SECRET,{identity:user.id,name:String(user.user_metadata?.display_name||'عضو').slice(0,60),ttl:'5m',metadata:JSON.stringify({role})});
+    const token=new AccessToken(livekitApiKey,livekitApiSecret,{identity:user.id,name:String(user.user_metadata?.display_name||'عضو').slice(0,60),ttl:'5m',metadata:JSON.stringify({role})});
     token.addGrant({roomJoin:true,room,...grant(role),canUpdateOwnMetadata:false});
-    return json(res,200,{url:env.LIVEKIT_URL,token:await token.toJwt(),role});
+    return json(res,200,{url:livekitUrl,token:await token.toJwt(),role});
   } catch(e){if(e.retryAfterSeconds)res.setHeader('Retry-After',String(e.retryAfterSeconds));return json(res,e.status||e.statusCode||503,{error:(e.status||e.statusCode)?e.message:'تعذر إتمام الاتصال بالخدمة'});}
 }).listen(Number(env.PORT||3000),'0.0.0.0');

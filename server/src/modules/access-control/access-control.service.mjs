@@ -164,6 +164,13 @@ export const INITIAL_PERMISSIONS = Object.freeze({
     requiresReason: true,
     mobileExecutable: true,
   },
+  'secrets.manage': {
+    code: 'secrets.manage', nameAr: 'إدارة المفاتيح الحساسة',
+    descriptionAr: 'تدوير أو حذف مفاتيح الخدمات المشفرة دون عرض قيمها',
+    riskLevel: RISK_LEVELS.CRITICAL_FINANCIAL_SECURITY,
+    requiresPasswordReauth: true, requiresApproval: false,
+    requiresReason: true, mobileExecutable: true,
+  },
   'sovereign.transfer_ownership': {
     code: 'sovereign.transfer_ownership',
     nameAr: 'نقل ملكية التطبيق',
