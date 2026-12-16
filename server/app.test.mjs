@@ -6,8 +6,14 @@ import {once} from 'node:events';
 
 test('room and advert permissions are enforced by the server', async t=>{
   const accountUserId='123e4567-e89b-12d3-a456-426614174001';
+  const recoverCalls=[];
   const auth=createServer(async (req,res)=>{
     const requestUrl=new URL(req.url,'http://auth.local');
+    if(req.method==='POST'&&requestUrl.pathname==='/auth/v1/recover'){
+      let raw='';for await(const chunk of req)raw+=chunk;
+      recoverCalls.push({query:Object.fromEntries(requestUrl.searchParams),body:JSON.parse(raw||'{}'),apikey:req.headers.apikey});
+      res.setHeader('content-type','application/json');return res.end('{}');
+    }
     if(req.method==='POST'&&requestUrl.pathname==='/auth/v1/token'){
       let raw='';for await(const chunk of req)raw+=chunk;
       const credentials=JSON.parse(raw||'{}');
@@ -46,9 +52,16 @@ test('room and advert permissions are enforced by the server', async t=>{
   assert.equal(usernameSession.userId,accountUserId);
   assert.equal(usernameSession.supabaseRefreshToken,'username-login-refresh');
   const recovery=await post('auth/recovery/request','unused',{channel:'email',target:'nora@example.com'});
-  assert.equal(recovery.status,503);const recoveryBody=await recovery.json();
-  assert.equal(recoveryBody.ok,false);assert.equal('code' in recoveryBody,false);
+  assert.equal(recovery.status,202);const recoveryBody=await recovery.json();
+  assert.equal(recoveryBody.ok,true);assert.equal('code' in recoveryBody,false);
   assert.doesNotMatch(JSON.stringify(recoveryBody),/\d{6}/);
+  const recoveryUnknown=await post('auth/recovery/request','unused',{channel:'email',target:'ghost@example.com'});
+  assert.equal(recoveryUnknown.status,202);assert.deepEqual(await recoveryUnknown.json(),recoveryBody);
+  assert.deepEqual(recoverCalls.map(call=>call.body),[{email:'nora@example.com'},{email:'ghost@example.com'}]);
+  assert.equal(recoverCalls[0].query.redirect_to,'com.halla.voiceclubs://auth/callback');
+  assert.equal(recoverCalls[0].apikey,'test');
+  const recoverySms=await post('auth/recovery/request','unused',{channel:'sms',target:'+966500000001'});
+  assert.equal(recoverySms.status,503);assert.equal((await recoverySms.json()).ok,false);
   for(let i=0;i<4;i++)assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'WrongPass123!'})).status,401);
   assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'WrongPass123!'})).status,429);
   assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'Password123!'})).status,429);

@@ -1,4 +1,5 @@
 import { loadFcmServiceAccount } from '../modules/push/fcm-service-account.mjs';
+import { isRecoveryDeliveryConfigured } from '../modules/unified-auth/recovery-delivery.mjs';
 
 function isSet(env, name) {
   return typeof env[name] === 'string' && env[name].trim().length > 0;
@@ -18,6 +19,7 @@ export function launchReadiness(env = process.env, { readFileSync } = {}) {
     { id: 'admin-token-secret', ok: (env.HALAA_ADMIN_TOKEN_SECRET || '').length >= 32, required: true },
     { id: 'shared-admin-secret-disabled', ok: env.HALAA_ALLOW_SHARED_ADMIN_SECRET !== 'true', required: true },
     { id: 'supabase', ok: isSet(env, 'SUPABASE_URL') && isSet(env, 'SUPABASE_PUBLISHABLE_KEY'), required: true },
+    { id: 'password-recovery-email', ok: isRecoveryDeliveryConfigured(env, 'email'), required: true },
     { id: 'zego', ok: (env.ZEGO_SERVER_SECRET || '').length === 32, required: true },
     { id: 'idrive', ok: isSet(env, 'IDRIVE_BUCKET') && isSet(env, 'IDRIVE_ACCESS_KEY') && isSet(env, 'IDRIVE_SECRET_KEY'), required: true },
     { id: 'backup-key', ok: keyBytes(env.HALAA_BACKUP_ENCRYPTION_KEY) === 32, required: true },

@@ -53,6 +53,11 @@ services:
       # the Render dashboard; without it DELETE /api/account returns 503.
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
+      # Email password recovery goes through Supabase Auth
+      # resetPasswordForEmail; this redirect must be allow-listed in
+      # Supabase Auth redirect URLs.
+      - key: HALAA_PASSWORD_RESET_REDIRECT_URL
+        value: com.halla.voiceclubs://auth/callback
       - key: ZEGO_APP_ID
         value: "828861219"
       - key: IDRIVE_ENDPOINT
