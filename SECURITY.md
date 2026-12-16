@@ -10,7 +10,7 @@ Report suspected vulnerabilities privately to the repository owner. Do not open 
 - Set a stable `HALAA_GUEST_SESSION_SECRET` (at least 32 characters).
 - Set `HALAA_TRUSTED_PROXY_HOPS` only to the exact number of trusted proxies in front of the server.
 - Keep `HALAA_ALLOW_SHARED_ADMIN_SECRET=false` and `HALAA_ALLOW_UNENCRYPTED_BACKUP=false` in production.
-- Set `HALAA_BACKUP_ENCRYPTION_KEY` and `HALAA_ADMIN_MFA_ENCRYPTION_KEY` to independent 32-byte random values, stored outside the database and backup bucket. Losing either key makes the protected data unrecoverable.
-- Enroll admin TOTP MFA, store recovery codes offline, then set `HALAA_REQUIRE_ADMIN_MFA=true`.
+- Set `HALAA_BACKUP_ENCRYPTION_KEY` to an independent 32-byte random value, stored outside the database and backup bucket. Losing it makes encrypted backups unrecoverable.
+- Admin TOTP MFA is optional and supported: if enabled, set `HALAA_ADMIN_MFA_ENCRYPTION_KEY` to an independent stable 32-byte random value, enroll MFA, store recovery codes offline, then set `HALAA_REQUIRE_ADMIN_MFA=true`.
 - Test encrypted backup verification and staged restore before relying on backups.
 - Rotate any secret that appears in chat, logs, screenshots, or a commit.

@@ -5,7 +5,7 @@
 - [ ] Deploy one server instance with a persistent disk (`HALAA_DB`, `HALAA_BACKUP_RESTORE_DIR`).
 - [ ] Set every required secret in the hosting secret store; run `npm run check:launch` in `server/` until it passes.
 - [ ] Set `HALAA_TRUSTED_PROXY_HOPS` to the exact trusted proxy count.
-- [ ] Enroll admin TOTP MFA, save recovery codes offline, set `HALAA_REQUIRE_ADMIN_MFA=true`.
+- [ ] Optional: enroll admin TOTP MFA, save recovery codes offline, and set `HALAA_REQUIRE_ADMIN_MFA=true` if the owner wants MFA enforced. MFA is not a launch blocker.
 - [ ] Create an encrypted backup, verify it, and stage a restore.
 - [ ] Test voice, seats, gifts and guest entry on real Android/iOS devices.
 - [ ] Verify Supabase RLS, IDrive bucket privacy, ZEGO quota and GitHub branch protection.
