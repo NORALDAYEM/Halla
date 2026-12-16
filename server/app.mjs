@@ -8,6 +8,7 @@ import { initUsersDb, upsertUser, getUserFullProfile, listUsers, updateUser, set
 import { isIdriveConfigured, getIdriveConfig, uploadToIdrive, getFromIdrive, deleteFromIdrive, listFromIdrive } from './idrive-storage.mjs';
 import { initHalaaCoreDb, loginWithIdentity, linkExternalAccount, unlinkExternalAccount, getMeProfile, getWalletBalance, getWalletTransactions, transferGold, adminAdjustGold, getLevelProgress, addUserXp, upsertLevelRule, listBadges, getUserBadges, purchaseBadge, adminGrantBadge, adminRevokeBadge, upsertBadge, createOrUpdatePrivateRoom, getUserRooms, manageRoomMember, getAdminDashboardSummary, getAuditLogs } from './src/halaa-core-db.mjs';
 import { initAdminRbacDb, getRbacCatalog, listRoles, createOrUpdateRole, cloneRole, compareRoles, deleteRole, assignScopedRole, checkAdminPermission, freezeAdminAccount, listFeatureFlags, setFeatureFlag, getEconomySettings, updateEconomySettings, listTasks, upsertTask, listFrames, upsertFrame, addUserRestriction, listUserRestrictions, setRoomPermission, getRemoteConfig, setRemoteConfig } from './src/halaa-admin-rbac-db.mjs';
+import { launchReadiness } from './src/platform/launch-readiness.mjs';
 import { RoomEventHub } from './src/modules/realtime/room-events.mjs';
 import { PushService } from './src/modules/push/push.service.mjs';
 import { SqliteGiftRepository } from './src/modules/gifts-store/sqlite-gift-repository.mjs';
@@ -290,7 +291,7 @@ createServer(async(req,res)=>{
       if (!check.allowed) fail(403, check.reason || 'Forbidden');
       return { adminId, check };
     };
-    if(req.method==='GET' && ['/health','/healthz'].includes(path)) return json(res,200,{ok:true,service:'halaa-room-service',voice:{provider:'zego',configured:zegoReady},authConfigured:authReady});
+    if(req.method==='GET' && ['/health','/healthz'].includes(path)) { const readiness=launchReadiness(env); return json(res,200,{ok:true,service:'halaa-room-service',voice:{provider:'zego',configured:zegoReady},authConfigured:authReady,launchReady:readiness.ready,launchBlockers:readiness.blockers}); }
     if(path.startsWith('/api/') && req.headers.origin==='https://noraldayem.github.io'){
       res.setHeader('Access-Control-Allow-Origin',req.headers.origin);
       res.setHeader('Vary','Origin');
