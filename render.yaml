@@ -5,24 +5,23 @@ services:
   - type: web
     name: halla-server
     runtime: node
-    plan: starter
+    plan: free
     region: frankfurt
     # Server reads ../index.html, so build/start from the repo root.
     buildCommand: cd server && npm ci --omit=dev
     startCommand: cd server && npm start
     healthCheckPath: /health
     numInstances: 1
-    disk:
-      name: halla-data
-      mountPath: /var/data
-      sizeGB: 10
+    # Free plan has no persistent disk: SQLite data is ephemeral and lost
+    # on restart/deploy. Trial only; move to a paid disk or PostgreSQL
+    # before real users or selling coins.
     envVars:
       - key: NODE_VERSION
         value: "22.13.0"
       - key: HALAA_DB
-        value: /var/data/halaa.sqlite
+        value: /tmp/halaa.sqlite
       - key: HALAA_BACKUP_RESTORE_DIR
-        value: /var/data/restore
+        value: /tmp/restore
       - key: HALAA_TRUSTED_PROXY_HOPS
         value: "1"
       - key: HALAA_ALLOW_SHARED_ADMIN_SECRET
