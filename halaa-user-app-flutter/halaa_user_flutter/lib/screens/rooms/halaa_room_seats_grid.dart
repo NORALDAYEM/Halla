@@ -203,7 +203,19 @@ class _HalaaSeatItem extends StatelessWidget {
                 ? 'محجوز'
                 : '${seat.index}';
 
-    return GestureDetector(
+    final stateLabel = switch (seat.state) {
+      HalaaSeatState.speaking => 'يتحدث الآن',
+      HalaaSeatState.muted => 'مكتوم',
+      HalaaSeatState.occupied => 'مشغول',
+      HalaaSeatState.reserved => 'محجوز',
+      HalaaSeatState.locked => 'مغلق',
+      HalaaSeatState.empty => 'فارغ، اضغط للصعود',
+    };
+    return Semantics(
+      button: onTap != null,
+      enabled: onTap != null,
+      label: 'مقعد ${seat.index}${seat.isHost ? '، المضيف' : ''}، $label، $stateLabel',
+      child: GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Column(
@@ -379,6 +391,7 @@ class _HalaaSeatItem extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 
