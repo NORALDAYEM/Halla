@@ -67,6 +67,14 @@ android {
         }
     }
 
+    lint {
+        // AGP/firebase lintVital currently crashes on CI JDK 17
+        // (NoSuchMethodError: List.removeLast, a Java 21 API).
+        // Keep regular lint available; skip only release-blocking vital lint
+        // until workflows move to JDK 21.
+        checkReleaseBuilds = false
+    }
+
     buildTypes {
 
         release {
