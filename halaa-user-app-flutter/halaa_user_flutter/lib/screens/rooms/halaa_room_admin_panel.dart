@@ -61,6 +61,7 @@ class _HalaaRoomAdminPanelBodyState extends State<_HalaaRoomAdminPanelBody> {
   int _micCount = 5;
   int _maxMembers = 200;
   bool _directSeat = true;
+  String _micLayout = 'single_row';
   bool _requireApproval = false;
   String _chatPermission = 'all';
   bool _allowStickers = true;
@@ -90,6 +91,7 @@ class _HalaaRoomAdminPanelBodyState extends State<_HalaaRoomAdminPanelBody> {
     if (![5, 8, 10, 15, 20].contains(_micCount)) _micCount = 5;
     _maxMembers = int.tryParse('${r['maxMembers'] ?? 200}') ?? 200;
     _directSeat = r['directSeatEnabled'] != false;
+    _micLayout = '${r['micLayout'] ?? 'single_row'}';
     _requireApproval = r['requireSeatApproval'] == true;
     _chatPermission = (r['chatPermission'] ?? 'all').toString();
     _allowStickers = r['allowImagesAndStickers'] != false;
@@ -313,6 +315,22 @@ class _HalaaRoomAdminPanelBodyState extends State<_HalaaRoomAdminPanelBody> {
             }).toList(),
           ),
           const SizedBox(height: 12),
+          Text('تخطيط المقاعد', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: {'single_row': 'شبكة', 'zego_host_top': 'المضيف بالأعلى'}.entries.map((e) {
+              final sel = _micLayout == e.key;
+              return ChoiceChip(
+                label: Text(e.value, style: TextStyle(color: sel ? Colors.white : t.textSecondary)),
+                selected: sel,
+                selectedColor: t.purplePrimary,
+                backgroundColor: t.bgDark.withAlpha(120),
+                onSelected: (_) => setState(() => _micLayout = e.key),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text('السماح بالجلوس المباشر على المايك', style: TextStyle(color: t.textPrimary, fontSize: 14)),
@@ -330,6 +348,7 @@ class _HalaaRoomAdminPanelBodyState extends State<_HalaaRoomAdminPanelBody> {
           const SizedBox(height: 10),
           _saveBtn(() => _saveSettings({
             'micCount': _micCount,
+            'micLayout': _micLayout,
             'directSeatEnabled': _directSeat,
             'requireSeatApproval': _requireApproval,
           })),
