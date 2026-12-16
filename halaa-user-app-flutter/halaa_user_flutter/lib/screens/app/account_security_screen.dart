@@ -12,6 +12,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
 import '../../models/halaa_models.dart';
 import '../../services/auth_i18n.dart';
 import '../../services/supabase_auth_service.dart';
+import '../../services/push_notification_service.dart';
 import '../../widgets/social_link_popup.dart';
 
 class AccountSecurityScreen extends StatefulWidget {
@@ -862,6 +863,9 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
     if (confirmed != true || !mounted) return;
     setState(() => _busyAction = true);
     try {
+      // Remove this device's push token while the session is still valid;
+      // silent on failure (server also drops push_devices on deletion).
+      await PushNotificationService.shared.unregister();
       final response = await http
           .delete(Uri.parse('$_baseUrl/api/account'),
               headers: await _headers(), body: jsonEncode({'confirm': 'DELETE'}))

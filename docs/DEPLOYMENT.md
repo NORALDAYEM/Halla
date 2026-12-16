@@ -48,10 +48,34 @@ code consumed by `POST /api/auth/recovery/complete`.
 
 ## Push notifications
 
-1. Create a Firebase project and add the Android/iOS apps.
-2. Put `google-services.json` in the Android app folder and `GoogleService-Info.plist` in the iOS Runner; neither file is in this repository yet, so push stays inactive in the client until they are added.
-3. Set `FCM_SERVICE_ACCOUNT_JSON` on the server to the Firebase service-account JSON (secret store only).
-4. Devices register through `POST /api/push/devices`; admins send through `POST /api/push/send` with the notifications RBAC permission. Dead FCM tokens are removed automatically.
+Client wiring (user app): `PushNotificationService` is configured at startup
+(callbacks only) and initialized **after sign-in** — never for guests. It
+requests the notification permission (Android 13+ `POST_NOTIFICATIONS`,
+declared in the AndroidManifest; iOS alert), installs a top-level background
+handler plus foreground/opened-app handlers (foreground messages surface as
+an in-app SnackBar), registers the FCM token through `POST /api/push/devices`
+with the Supabase access token, re-registers on token refresh, and unregisters
+through `DELETE /api/push/devices` before sign-out and account deletion. Any
+failure (missing Firebase config, denied permission, offline) is silent and
+the app keeps working without push.
+
+External configuration still required before any real delivery — none of this
+is in the repository and no delivery is claimed without it:
+
+1. Firebase project with the Android/iOS apps; `google-services.json`
+   (Android app folder) and `GoogleService-Info.plist` (iOS Runner) are
+   present in the repo and must match that project.
+2. Server secret `FCM_SERVICE_ACCOUNT_JSON` set to the Firebase
+   service-account JSON (hosting secret store only, never committed). Without
+   it the server registers devices but cannot send (`configured:false`).
+3. iOS only: an APNs auth key (`.p8`) uploaded to Firebase Cloud Messaging
+   settings, plus the Push Notifications capability / `aps-environment`
+   entitlement in the signed build. `UIBackgroundModes: remote-notification`
+   is already declared in `Info.plist`.
+4. Admins send through `POST /api/push/send` with the notifications RBAC
+   permission. Dead FCM tokens are removed automatically. Verify on a real
+   Android and a real iOS device (permission prompt, foreground, background,
+   terminated, token refresh, logout) before announcing push as live.
 
 ## PostgreSQL and Redis foundation
 
