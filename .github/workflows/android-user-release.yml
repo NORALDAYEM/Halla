@@ -55,6 +55,8 @@ jobs:
             unzip -Z1 "$file" | grep -Ei '^lib/arm64-v8a/.*ZegoExpress.*\.so$' > "$RUNNER_TEMP/zego.txt"
             test -s "$RUNNER_TEMP/zego.txt"
           done
+      - name: Build the standalone admin APK
+        run: bash scripts/build-admin-android.sh
       - uses: actions/upload-artifact@v4
         with:
           name: android-voice-installers
