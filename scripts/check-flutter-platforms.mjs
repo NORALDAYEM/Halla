@@ -31,7 +31,10 @@ contains(`${user}/ios/Runner/Info.plist`, 'com.halla.voiceclubs', 'missing iOS O
 check('missing GoogleService-Info.plist', existsSync(path.join(root, user, 'ios/Runner/GoogleService-Info.plist')));
 
 const admin = 'halaa-admin-app-flutter/halaa_admin_flutter';
-for (const platform of ['android', 'ios']) {
+contains(`${admin}/android/app/src/main/AndroidManifest.xml`, 'android.permission.INTERNET', 'admin missing INTERNET');
+contains(`${admin}/android/app/build.gradle.kts`, 'com.halla.halaa_admin_app', 'admin applicationId mismatch');
+contains(`${admin}/lib/core/api/halaa_central_admin_api.dart`, 'https://halla-server.onrender.com', 'admin API default mismatch');
+for (const platform of ['ios']) {
   const present = existsSync(path.join(root, admin, platform));
   if (!present) {
     const message = `admin app has no committed ${platform}/ platform; CI regenerates it`;

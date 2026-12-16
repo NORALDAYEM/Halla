@@ -165,10 +165,14 @@ deep link, and Firebase wiring. Run before building:
 node scripts/check-flutter-platforms.mjs
 ```
 
-The admin app has no committed Android/iOS platforms yet, so CI still
-generates them and the check warns. Commit admin platforms generated
-once with Flutter, review their manifests, then run the check with
-`--strict-admin`. Verify the published APK/IPA manifest after release.
+The admin app now has a committed Android platform
+(`com.halla.halaa_admin_app`, label «إدارة هلا») and builds as an
+installable standalone APK against the same API
+(`https://halla-server.onrender.com`, override with
+`--dart-define=HALAA_SERVER_URL=...`). It needs no Firebase config.
+Build it with `bash scripts/build-admin-android.sh`, which produces
+`installers/Halaa-Admin-Android.apk`. iOS admin platform is not
+committed yet, so `--strict-admin` still warns/fails for iOS only.
 
 > Manual workflow step (the GitHub App lacks `workflows` permission):
 > in `build-halaa-all-platforms.yml` and `android-user-release.yml`,
@@ -208,3 +212,14 @@ Manual workflow step (GitHub App lacks `workflows` permission): in
 `python3 .github/scripts/record_room_scenario.py`, then an
 `actions/upload-artifact@v4` step with `if: always()`, name
 `emulator-room-video`, path `emulator-artifacts/`.
+
+
+## Admin Android APK
+
+Manual workflow step (GitHub App lacks `workflows` permission): in
+`android-user-release.yml` build job, after building the user APKs add
+`bash scripts/build-admin-android.sh`, include
+`installers/Halaa-Admin-Android.apk` in the `android-voice-installers`
+artifact, and in `publish-signed-android.yml` sign it with the other
+APKs and attach it to the GitHub release. Until that workflow edit is
+made in the GitHub UI, build/sign the admin APK with the script above.
