@@ -14,7 +14,7 @@ import { HallaGiftsStoreService } from '../modules/gifts-store/gifts-store.servi
 import { HallaLevelsVipService } from '../modules/levels-vip/levels-vip.service.mjs';
 import { HallaSchemaSyncVerifier } from './schema-sync-verifier.mjs';
 
-export function createHallaModularPlatform({ sendJson, financialOutbox = null, db = null, readJsonBody, authenticateAdminRequest, auditService = null, storageDriver = null, authorize = null, getCommerce = null, identity = null, commerceHealth = null } = {}) {
+export function createHallaModularPlatform({ sendJson, financialOutbox = null, db = null, readJsonBody, authenticateAdminRequest, auditService = null, storageDriver = null, authorize = null, getCommerce = null, identity = null, commerceHealth = null, backupService = null } = {}) {
   const moduleRegistry = new HallaModuleRegistry();
   const faultIsolation = new HallaFaultIsolationSystem();
   const eventBus = new HallaEventBus();
@@ -178,14 +178,37 @@ export function createHallaModularPlatform({ sendJson, financialOutbox = null, d
       sendJson(res, 200, { ok: true, flag });
       return true;
     }
+    if (method === 'GET' && pathname === '/api/v1/admin/backup/status') {
+      sendJson(res, 200, { ok: true, backup: backupService?.status?.() || { configured: false } });
+      return true;
+    }
     if (method === 'GET' && pathname === '/api/v1/admin/backup/snapshots') {
-      sendJson(res, 200, { ok: true, snapshots: backupRecovery.listSnapshots ? backupRecovery.listSnapshots() : Array.from(backupRecovery.snapshots?.values?.() || []) });
+      try {
+        const snapshots = backupService ? await backupService.listSnapshots() : [];
+        sendJson(res, 200, { ok: true, snapshots });
+      } catch (err) { sendJson(res, err.statusCode || 503, { ok: false, code: err.code || 'BACKUP_UNAVAILABLE', error: err.message }); }
       return true;
     }
     if (method === 'POST' && pathname === '/api/v1/admin/backup/snapshots') {
-      const body = readJsonBody ? await readJsonBody(req) : {};
-      const snapshot = backupRecovery.createSnapshot({ ...body, createdBy: body.createdBy || admin?.username || 'admin' });
-      sendJson(res, 201, { ok: true, snapshot });
+      try {
+        if (!backupService) throw Object.assign(new Error('Real backup service is not configured'), { code: 'BACKUP_UNCONFIGURED', statusCode: 503 });
+        const snapshot = await backupService.createSnapshot({ createdBy: admin?.username || admin?.id || 'admin' });
+        if (auditService?.log) auditService.log({ actor: admin?.username || 'admin', action: 'backup.create', target: snapshot.snapshotId, details: { storageKey: snapshot.storageKey, checksumSha256: snapshot.checksumSha256 } });
+        sendJson(res, 201, { ok: true, snapshot });
+      } catch (err) { sendJson(res, err.statusCode || 503, { ok: false, code: err.code || 'BACKUP_FAILED', error: err.message }); }
+      return true;
+    }
+    const backupAction = pathname.match(/^\/api\/v1\/admin\/backup\/snapshots\/([a-f0-9-]{36})\/(verify|stage-restore)$/i);
+    if (method === 'POST' && backupAction) {
+      try {
+        if (!backupService) throw Object.assign(new Error('Real backup service is not configured'), { code: 'BACKUP_UNCONFIGURED', statusCode: 503 });
+        const body = readJsonBody ? await readJsonBody(req) : {};
+        const result = backupAction[2] === 'verify'
+          ? await backupService.verifySnapshot(backupAction[1])
+          : await backupService.stageRestore(backupAction[1], { overwrite: body.overwrite === true });
+        if (auditService?.log) auditService.log({ actor: admin?.username || 'admin', action: `backup.${backupAction[2]}`, target: backupAction[1], details: { ok: true } });
+        sendJson(res, 200, result);
+      } catch (err) { sendJson(res, err.statusCode || 503, { ok: false, code: err.code || 'BACKUP_FAILED', error: err.message }); }
       return true;
     }
     }
