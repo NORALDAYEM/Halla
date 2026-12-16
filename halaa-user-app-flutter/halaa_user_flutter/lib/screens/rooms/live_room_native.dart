@@ -371,14 +371,30 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
       return;
     }
 
-    final joined = await controller.seat.audience.take(index);
-    if (!joined && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تعذر حجز المقعد؛ حدّث الغرفة وحاول مجدداً.'),
-        ),
-      );
+    // Entry token has publish privilege 0 for listeners: reserve seat on
+    // server first, renew ZEGO token (canPublish), then sit via UIKit.
+    try {
+      await widget.updateSeat(index);
+      await _renewToken();
+    } catch (error) {
+      if (!mounted) return;
+      final message = error.toString().replaceFirst('Bad state: ', '');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      return;
     }
+    final joined = await controller.seat.audience.take(index);
+    if (!joined) {
+      await widget.updateSeat(null).catchError((_) => <String, dynamic>{});
+      await _renewToken();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر حجز المقعد؛ حدّث الغرفة وحاول مجدداً.')),
+        );
+      }
+      return;
+    }
+    if (mounted) setState(() => _selfSeat = index);
+    ZegoUIKit().turnMicrophoneOn(true);
   }
 
   @override

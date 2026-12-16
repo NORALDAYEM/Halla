@@ -187,6 +187,7 @@ class _MemberHomeScreenState extends State<MemberHomeScreen> {
         ? HalaaRoomsShowcaseTab(
             serverEndpoint: widget.config.serverEndpoint,
             openRoom: _openRoom,
+            accessToken: widget.authService.isSignedIn ? widget.authService.accessToken : null,
           )
         : const Center(child: Text('الغرف متوقفة مؤقتاً للصيانة'));
     final notice = widget.roomsNotice.trim();
