@@ -120,7 +120,8 @@ class HalaaDynamicThemeController extends ChangeNotifier {
 
   Future<bool> applyRemoteTheme(Map<String, dynamic> json) async {
     final parsed = HalaaDynamicThemeData.tryParse(json);
-    if (parsed == null || parsed.version <= _current.version) return false;
+    if (parsed == null || parsed.version < _current.version) return false;
+    if (parsed.version == _current.version && parsed.themeId == _current.themeId && parsed.primary == _current.primary && parsed.background == _current.background) return false;
     _current = parsed;
     notifyListeners();
     try {
@@ -128,6 +129,11 @@ class HalaaDynamicThemeController extends ChangeNotifier {
       await prefs.setString(_cacheKey, jsonEncode(json));
     } catch (_) {}
     return true;
+  }
+
+  Future<bool> applyUnifiedBootstrap(Map<String, dynamic> body) async {
+    final theme = body['theme'];
+    return theme is Map ? applyRemoteTheme(Map<String, dynamic>.from(theme)) : false;
   }
 
   Future<bool> refreshIfNewer([int? expectedVersion]) async {

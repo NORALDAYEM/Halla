@@ -22,6 +22,7 @@ import 'core/realtime_sync/halaa_realtime_sync_client.dart';
 import 'core/remote_config/halaa_remote_config_controller.dart';
 import 'screens/rooms/room_mini_overlay_host.dart';
 import 'core/sync/halaa_module_sync_coordinator.dart';
+import 'core/unified/halaa_unified_app_state.dart';
 import 'core/ui_registry/halaa_ui_registry.dart';
 import 'modules/gifts/halaa_animation_engine.dart';
 final GlobalKey<NavigatorState> halaaNavigatorKey = GlobalKey<NavigatorState>();
@@ -77,10 +78,13 @@ class _HalaaUserAppState extends State<HalaaUserApp> {
     serverBaseUrl: kHalaaCentralServerUrl,
   );
   late final HalaaRealtimeSyncClient _realtimeSyncClient;
+  late final HalaaUnifiedAppState _unified;
 
   @override
   void initState() {
     super.initState();
+    _unified = HalaaUnifiedAppState(serverBaseUrl: kHalaaCentralServerUrl, accessToken: _auth.unifiedAccessToken);
+    _unified.addListener(_remoteChanged);
     _dynamicThemeController.addListener(_remoteChanged);
     _remoteConfigController.addListener(_remoteChanged);
     if (SupabaseAuthService.isInitialized) {
@@ -103,6 +107,7 @@ class _HalaaUserAppState extends State<HalaaUserApp> {
       deviceId: 'halaa-user-${DateTime.now().millisecondsSinceEpoch}',
       configController: _remoteConfigController,
       themeController: _dynamicThemeController,
+      unifiedState: _unified,
     );
     _realtimeSyncClient.start();
   }
@@ -130,6 +135,7 @@ class _HalaaUserAppState extends State<HalaaUserApp> {
   }
   @override
   void dispose() {
+    _unified.removeListener(_remoteChanged);
     _dynamicThemeController.removeListener(_remoteChanged);
     _remoteConfigController.removeListener(_remoteChanged);
     _accountEvents?.cancel();
@@ -161,6 +167,7 @@ _recovering = false;
 }
 _ready = true;
 });
+_syncUnifiedSession();
 if (state.event == AuthChangeEvent.signedIn ||
     state.event == AuthChangeEvent.initialSession) {
 _initPushAfterLogin();
@@ -194,6 +201,10 @@ _ready = true;
 }
 }
   
+  void _syncUnifiedSession() {
+    _unified.applyLocalSession(displayName: _memberUser, admin: _auth.isCentralAdminSession, guest: _memberUser == 'دخول زائر' || _memberUser == 'وضع الضيف');
+  }
+
   Future<void> _bootstrap() async {
 try {
     final storedConfig = await _storage.loadConfig();
@@ -232,6 +243,7 @@ await _storage.setMemberUser(null);
       _memberUser = resolvedMember;
       _ready = true;
     });
+    _syncUnifiedSession();
     if (session != null) _initPushAfterLogin();
 } catch (_) {
 if (!mounted) return;
@@ -323,8 +335,8 @@ _ready = true;
       builder: (context, child) => Stack(children: [if (child != null) child, buildHalaaRoomMiniOverlay(halaaNavigatorKey)]),
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _SilentScrollBehavior(),
-      title: 'هلاا | ألعاب ودردشة',
-      locale: const Locale('ar'),
+      title: _unified.appName,
+      locale: Locale(_unified.setting<String>('app.defaultLanguage', 'ar')),
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
@@ -356,7 +368,7 @@ _ready = true;
                     _initPushAfterLogin();
                     unawaited(HalaaUiRegistry.instance.initialize(serverUrl: _cfg.serverEndpoint));
                     if (!mounted) return;
-                    setState(() => _memberUser = u);
+                    setState(() => _memberUser = u); _syncUnifiedSession(); unawaited(_unified.refresh());
                   },
                   onTicketCreated: (t) => _updateConfig(
                     _cfg.copyWith(tickets: [t, ..._cfg.tickets]),
@@ -373,7 +385,7 @@ _ready = true;
                     await _auth.signOut();
                     await _storage.setMemberUser(null);
                     if (!mounted) return;
-                    setState(() => _memberUser = null);
+                    setState(() => _memberUser = null); _syncUnifiedSession(); unawaited(_unified.refresh());
                   },
                 )),
       ),

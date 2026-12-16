@@ -12,6 +12,8 @@ import { CommerceDelivery } from './platform/sqlite-commerce-delivery.mjs';
 import { createUiRegistryRouter } from './modules/ui-registry/ui-registry-router.mjs';
 import { RateLimiter, clientIp } from './security/http-security.mjs';
 import { SecretVault } from './modules/secrets/secret-vault.mjs';
+import { ControlCenter } from './modules/control-center/control-center.mjs';
+import { buildUnifiedBootstrap } from './modules/unified-app/unified-app.mjs';
 
 function sendJson(res, statusCode, body) {
   res.writeHead(statusCode, {
@@ -56,6 +58,7 @@ export function createCentralAdminSystem(options = {}) {
   const approvalService = new ApprovalService({ auditService });
   const ledgerService = new FinancialLedgerService({ accessControl, approvalService, auditService, storage: options.ledgerStorage });
   const controlSync = new CentralControlSyncService({ accessControl, auditService });
+  const controlCenter = options.controlCenter || new ControlCenter({ db: options.repository?.db || options.db || null, roles: INITIAL_ROLES, permissions: Object.values(INITIAL_PERMISSIONS) });
   const secretVault = options.secretVault || new SecretVault({ storage: options.secretStorage, onChange: options.onSecretChange });
 
   // Bootstrap SUPER_OWNER from environment variables only (never hardcoded)
@@ -167,45 +170,66 @@ export function createCentralAdminSystem(options = {}) {
 
       // -------------------- Public / User App Read Endpoints --------------------
       if (method === 'GET' && pathname === '/api/v1/app/bootstrap') {
-        const config = controlSync.getCurrentConfig();
-        const theme = controlSync.getPublishedTheme('halaa_default');
-        sendJson(res, 200, {
-          ok: true,
-          globalVersion: controlSync.globalVersion,
-          config,
-          theme,
-        });
+        let user = null; let adminActor = null;
+        if (req.headers.authorization) {
+          try { adminActor = authenticateAdminRequest(req).actor; }
+          catch { try { user = options.identity ? await options.identity(req) : null; } catch { user = null; } }
+        }
+        sendJson(res, 200, buildUnifiedBootstrap({ controlCenter, controlSync, user, adminActor }));
         return true;
       }
 
-      if (method === 'GET' && pathname === '/api/v1/sync/events') { authenticateAdminRequest(req);
+      // Unified public realtime: only global config/theme/role publication
+      // events flow here; room and admin-sensitive streams stay separate.
+      if (method === 'GET' && (pathname === '/api/v1/app/events' || pathname === '/api/v1/sync/events')) {
         const since = Number(url.searchParams.get('sinceVersion') || 0);
-        sendJson(res, 200, {
-          ok: true,
-          globalVersion: controlSync.globalVersion,
-          events: controlSync.getMissedEvents(since),
-        });
+        sendJson(res, 200, { ok: true, globalVersion: controlSync.globalVersion, events: controlSync.getMissedEvents(since) });
         return true;
       }
-
-      if (method === 'POST' && pathname === '/api/v1/sync/ack') { authenticateAdminRequest(req);
+      if (method === 'POST' && (pathname === '/api/v1/app/events/ack' || pathname === '/api/v1/sync/ack')) {
         const body = await readJsonBody(req);
-        const ack = controlSync.acknowledgeSync(body);
-        sendJson(res, 200, { ok: true, ack });
+        sendJson(res, 200, { ok: true, ack: controlSync.acknowledgeSync(body) });
+        return true;
+      }
+      if (method === 'GET' && (pathname === '/api/v1/app/events/stream' || pathname === '/api/v1/sync/stream')) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+        res.write(`event: connected\ndata: ${JSON.stringify({ globalVersion: controlSync.globalVersion })}\n\n`);
+        const unsubscribe = controlSync.subscribe((evt) => res.write(`event: ${evt.event}\ndata: ${JSON.stringify(evt)}\n\n`));
+        const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 25000);
+        req.on('close', () => { clearInterval(heartbeat); unsubscribe(); });
         return true;
       }
 
-      if (method === 'GET' && pathname === '/api/v1/sync/stream') { authenticateAdminRequest(req);
-        res.writeHead(200, {
-          'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-cache',
-          Connection: 'keep-alive',
-        });
-        res.write(`event: connected\ndata: ${JSON.stringify({ globalVersion: controlSync.globalVersion })}\n\n`);
-        const unsubscribe = controlSync.subscribe((evt) => {
-          res.write(`event: ${evt.event}\ndata: ${JSON.stringify(evt)}\n\n`);
-        });
-        req.on('close', () => unsubscribe());
+      // Comprehensive no-code control center, same API for admin web/mobile.
+      if (pathname === '/api/v1/admin/control-center' || pathname.startsWith('/api/v1/admin/control-center/')) {
+        const sub = pathname.slice('/api/v1/admin/control-center'.length) || '/';
+        if (method === 'GET' && sub === '/') {
+          authorize(req, 'dashboard.read');
+          sendJson(res, 200, { ok: true, ...controlCenter.catalog() });
+          return true;
+        }
+        const body = await readJsonBody(req);
+        const reason = String(body.reason || req.headers['x-admin-reason'] || '').trim();
+        if (!reason) { sendJson(res, 400, { ok: false, error: 'REASON_REQUIRED' }); return true; }
+        let action = 'config.update'; let event = 'config.updated';
+        if (sub.startsWith('/themes')) { action = 'themes.publish'; event = 'theme.updated'; }
+        if (sub.startsWith('/roles') || sub.startsWith('/role-permissions')) { action = 'roles.assign'; event = 'roles.updated'; }
+        req.headers['x-admin-reason'] = reason;
+        const actor = authorize(req, action);
+        let result;
+        if (method === 'PATCH' && sub === '/settings') result = controlCenter.updateSettings(body.patch || {}, actor.id, reason);
+        else if (method === 'POST' && sub === '/roles') result = controlCenter.upsertRole(body.role || {}, actor.id, reason);
+        else if (method === 'DELETE' && sub.startsWith('/roles/')) result = controlCenter.deleteRole(decodeURIComponent(sub.slice(7)), actor.id, reason);
+        else if (method === 'PUT' && sub.startsWith('/role-permissions/')) result = controlCenter.setRolePermissions(decodeURIComponent(sub.slice(18)), body.permissions || {}, actor.id, reason);
+        else if (method === 'POST' && sub === '/themes') result = controlCenter.upsertTheme(body.theme || {}, actor.id, reason, body.publish === true);
+        else if (method === 'POST' && /^\/themes\/[^/]+\/publish$/.test(sub)) result = controlCenter.publishTheme(decodeURIComponent(sub.split('/')[2]), actor.id, reason);
+        else if (method === 'DELETE' && sub.startsWith('/themes/')) result = controlCenter.deleteTheme(decodeURIComponent(sub.slice(8)), actor.id, reason);
+        else if (method === 'POST' && sub === '/rollback') result = controlCenter.rollback(body.version, actor.id, reason);
+        else if (method === 'POST' && sub === '/import') result = controlCenter.importState(body.data || {}, actor.id, reason);
+        else { sendJson(res, 404, { ok: false, error: 'CONTROL_CENTER_ROUTE_NOT_FOUND' }); return true; }
+        const syncEvent = controlSync.emitExternal(event, 'control-center');
+        auditService.record({ actorId: actor.id, action: `control-center${sub}`, permissionUsed: action, afterVersion: result.version, reason, result: 'SUCCESS' });
+        sendJson(res, 200, { ok: true, ...controlCenter.catalog(), syncEvent });
         return true;
       }
 
@@ -487,6 +511,7 @@ export function createCentralAdminSystem(options = {}) {
     approvalService,
     ledgerService,
     controlSync,
+    controlCenter,
     superOwner,
     delivery, commerce,
     manifest:uiRegistryRouter.getManifest,
