@@ -12,6 +12,7 @@ import {
   linkIdentityToUser,
   unlinkIdentityFromUser,
   loginUnified,
+  deriveVerifiedIdentityFromSupabaseUser,
   issueVerificationCode,
   verifyCode,
   completeAccountRecovery,
@@ -54,9 +55,10 @@ test('unifies login across email, username, verified phone, Google, and Facebook
 
   assert.equal(loginUnified(db, { identifier: 'nora@example.com', password: 'Password123!' }).userId, 'u1');
   assert.equal(loginUnified(db, { identifier: 'nora_user', password: 'Password123!' }).userId, 'u1');
-  assert.equal(loginUnified(db, { provider: 'phone', providerUid: '+966500000001' }).userId, 'u1');
-  assert.equal(loginUnified(db, { provider: 'google', providerUid: 'google-uid-1' }).userId, 'u1');
-  assert.equal(loginUnified(db, { provider: 'facebook', providerUid: 'fb-uid-1' }).userId, 'u1');
+  const proof = (provider, providerUid, identifier = null) => ({ userId: 'u1', provider, providerUid, identifier, isVerified: true });
+  assert.equal(loginUnified(db, { provider: 'phone', providerUid: '+966500000001', verifiedProof: proof('phone', '+966500000001', '+966500000001') }).userId, 'u1');
+  assert.equal(loginUnified(db, { provider: 'google', providerUid: 'google-uid-1', verifiedProof: proof('google', 'google-uid-1', 'nora@example.com') }).userId, 'u1');
+  assert.equal(loginUnified(db, { provider: 'facebook', providerUid: 'fb-uid-1', verifiedProof: proof('facebook', 'fb-uid-1', 'nora@example.com') }).userId, 'u1');
   assert.equal(resolveCanonicalUserId(db, { provider: 'google', providerUid: 'google-uid-1' }), 'u1');
 });
 
@@ -150,8 +152,9 @@ test('enforces unified restriction across all login providers', () => {
 
   assert.throws(() => assertUserNotRestricted(db, 'u1'), (err) => err.status === 403);
   assert.throws(() => loginUnified(db, { identifier: 'banned@example.com', password: 'Password123!' }), (err) => err.status === 403);
-  assert.throws(() => loginUnified(db, { provider: 'google', providerUid: 'g-banned' }), (err) => err.status === 403);
-  assert.throws(() => loginUnified(db, { provider: 'facebook', providerUid: 'fb-banned' }), (err) => err.status === 403);
+  const proof = (provider, providerUid) => ({ userId: 'u1', provider, providerUid, identifier: 'banned@example.com', isVerified: true });
+  assert.throws(() => loginUnified(db, { provider: 'google', providerUid: 'g-banned', verifiedProof: proof('google', 'g-banned') }), (err) => err.status === 403);
+  assert.throws(() => loginUnified(db, { provider: 'facebook', providerUid: 'fb-banned', verifiedProof: proof('facebook', 'fb-banned') }), (err) => err.status === 403);
 });
 
 test('adminSearchUsersByAnyIdentifier and adminGetAuthOverview never expose sensitive credential fields', () => {
@@ -167,4 +170,74 @@ test('adminSearchUsersByAnyIdentifier and adminGetAuthOverview never expose sens
   assert.equal(serialized.includes('password_salt'), false);
   assert.equal(serialized.includes('mfa_secret_enc'), false);
   assert.equal(serialized.includes('secret-enc-value'), false);
+});
+
+test('rejects Google/Facebook/phone unified login without server-verified proof', () => {
+  const db = setupDb();
+  seedUser(db, { id: 'u1', username: 'victim', email: 'victim@example.com', password: 'Password123!' });
+  syncVerifiedIdentity(db, { userId: 'u1', provider: 'phone', providerUid: '+966500000009', identifier: '+966500000009', isVerified: true });
+  syncVerifiedIdentity(db, { userId: 'u1', provider: 'google', providerUid: 'g-victim', identifier: 'victim@example.com', isVerified: true });
+  syncVerifiedIdentity(db, { userId: 'u1', provider: 'facebook', providerUid: 'fb-victim', identifier: 'victim@example.com', isVerified: true });
+
+  // Knowing the identifier is not proof, even with a claimed isVerified flag.
+  for (const attempt of [
+    { provider: 'google', providerUid: 'g-victim' },
+    { provider: 'facebook', providerUid: 'fb-victim' },
+    { provider: 'phone', providerUid: '+966500000009' },
+    { identifier: '+966500000009' },
+    { provider: 'google', providerUid: 'g-victim', isVerified: true },
+    { provider: 'google', providerUid: 'g-victim', verifiedProof: { provider: 'google', providerUid: 'g-victim', isVerified: true } },
+  ]) {
+    assert.throws(() => loginUnified(db, attempt), (err) => err.code === 'IDENTITY_PROOF_REQUIRED' && err.status === 403);
+  }
+
+  // Proof belonging to a different user, or for a different provider uid, fails.
+  assert.throws(
+    () => loginUnified(db, { provider: 'google', providerUid: 'g-victim', verifiedProof: { userId: 'attacker', provider: 'google', providerUid: 'g-victim' } }),
+    (err) => err.code === 'IDENTITY_NOT_VERIFIED' && err.status === 403
+  );
+  assert.throws(
+    () => loginUnified(db, { provider: 'google', providerUid: 'g-victim', verifiedProof: { userId: 'u1', provider: 'google', providerUid: 'g-other' } }),
+    (err) => err.code === 'IDENTITY_NOT_VERIFIED' && err.status === 403
+  );
+  assert.throws(
+    () => loginUnified(db, { provider: 'apple', providerUid: 'apple-1' }),
+    (err) => err.code === 'INVALID_IDENTIFIER'
+  );
+
+  // Password login is unaffected, and no session was minted by the rejections.
+  assert.equal(listUserSessions(db, 'u1').length, 0);
+  syncVerifiedIdentity(db, { userId: 'u1', provider: 'email', providerUid: 'victim@example.com', identifier: 'victim@example.com', isVerified: true });
+  assert.equal(loginUnified(db, { identifier: 'victim@example.com', password: 'Password123!' }).userId, 'u1');
+});
+
+test('derives verified identity only from the server-verified Supabase user', () => {
+  const googleUser = {
+    id: 'u1', email: 'nora@example.com', email_confirmed_at: '2026-01-01T00:00:00Z',
+    app_metadata: { provider: 'google' },
+    identities: [{ provider: 'google', id: 'g-1', identity_data: { sub: 'g-1', email: 'nora@example.com' } }],
+  };
+  assert.deepEqual(deriveVerifiedIdentityFromSupabaseUser(googleUser, { provider: 'google' }),
+    { userId: 'u1', provider: 'google', providerUid: 'g-1', identifier: 'nora@example.com', isVerified: true });
+  // A claimed providerUid that differs from the token identity is rejected.
+  assert.throws(() => deriveVerifiedIdentityFromSupabaseUser(googleUser, { provider: 'google', providerUid: 'g-victim' }),
+    (err) => err.code === 'IDENTITY_NOT_VERIFIED' && err.status === 403);
+  // No Facebook identity in the token: a client claim cannot create one.
+  assert.throws(() => deriveVerifiedIdentityFromSupabaseUser(googleUser, { provider: 'facebook', providerUid: 'fb-1' }),
+    (err) => err.code === 'IDENTITY_NOT_VERIFIED');
+
+  const phoneUser = { id: 'u2', phone: '966500000002', phone_confirmed_at: '2026-01-01T00:00:00Z', identities: [] };
+  assert.deepEqual(deriveVerifiedIdentityFromSupabaseUser(phoneUser, { provider: 'phone' }),
+    { userId: 'u2', provider: 'phone', providerUid: '+966500000002', identifier: '+966500000002', isVerified: true });
+  const unconfirmedPhone = { id: 'u2', phone: '+966500000002', phone_confirmed_at: null, identities: [] };
+  assert.throws(() => deriveVerifiedIdentityFromSupabaseUser(unconfirmedPhone, { provider: 'phone' }),
+    (err) => err.code === 'IDENTITY_NOT_VERIFIED');
+
+  const unconfirmedEmail = { id: 'u3', email: 'x@example.com', email_confirmed_at: null, identities: [] };
+  assert.throws(() => deriveVerifiedIdentityFromSupabaseUser(unconfirmedEmail, { provider: 'email' }),
+    (err) => err.code === 'IDENTITY_NOT_VERIFIED');
+  // Username lives in client-writable metadata, so it is never derived proof.
+  assert.throws(() => deriveVerifiedIdentityFromSupabaseUser(
+    { ...googleUser, user_metadata: { username: 'nora_user' } }, { provider: 'username' }),
+    (err) => err.code === 'IDENTITY_NOT_VERIFIED');
 });

@@ -413,7 +413,65 @@ export function resolveCanonicalUserId(db, { provider, providerUid = null, ident
   return null;
 }
 
-export function syncVerifiedIdentity(db, { userId, provider, providerUid, identifier = null, isVerified = true }) {
+export const PASSWORD_LOGIN_PROVIDERS = ['email', 'username'];
+export const PROOF_REQUIRED_LOGIN_PROVIDERS = ['google', 'facebook', 'phone'];
+const SUPPORTED_LOGIN_PROVIDERS = [...PASSWORD_LOGIN_PROVIDERS, ...PROOF_REQUIRED_LOGIN_PROVIDERS];
+
+/**
+ * Derive a verified identity ONLY from a Supabase user object that the server
+ * itself fetched with the client's access token (GET /auth/v1/user). Anything
+ * the client sends (providerUid, identifier, isVerified) is a claim, never
+ * proof: a supplied providerUid is only checked for equality with the derived
+ * one. Google/Facebook require a matching entry in user.identities (OAuth
+ * proof); phone/email require the matching *_confirmed_at timestamp (OTP /
+ * confirmation proof). Username is not a Supabase identity and is rejected.
+ */
+export function deriveVerifiedIdentityFromSupabaseUser(user, { provider = null, providerUid = null } = {}) {
+  const reject = () => {
+    throw createAuthError('IDENTITY_NOT_VERIFIED', 'Identity could not be verified from the authenticated session.', { status: 403 });
+  };
+  if (!user || !user.id) reject();
+  const requested = String(provider || user.app_metadata?.provider || '').trim().toLowerCase();
+  if (!SUPPORTED_LOGIN_PROVIDERS.includes(requested) || requested === 'username') reject();
+  const identities = Array.isArray(user.identities) ? user.identities : [];
+  const identity = identities.find((i) => String(i?.provider || '').trim().toLowerCase() === requested);
+  const toE164 = (value) => {
+    if (typeof value !== 'string' || !value.trim()) return null;
+    const trimmed = value.trim();
+    // Supabase may return the phone without the leading '+'.
+    return normalizePhoneE164(trimmed.startsWith('+') ? trimmed : `+${trimmed.replace(/[\s\-().]/g, '')}`);
+  };
+
+  let derivedUid = null;
+  let identifier = null;
+  if (requested === 'google' || requested === 'facebook') {
+    if (!identity) reject();
+    derivedUid = identity.identity_data?.sub || identity.id || null;
+    identifier = normalizeEmail(identity.identity_data?.email);
+  } else if (requested === 'phone') {
+    if (!user.phone_confirmed_at) reject();
+    identifier = toE164(user.phone) || toE164(identity?.identity_data?.phone);
+    const identityPhone = toE164(identity?.identity_data?.phone);
+    if (identityPhone && identifier && identityPhone !== identifier) reject();
+    derivedUid = identifier;
+  } else if (requested === 'email') {
+    if (!user.email_confirmed_at) reject();
+    identifier = normalizeEmail(user.email) || normalizeEmail(identity?.identity_data?.email);
+    const identityEmail = normalizeEmail(identity?.identity_data?.email);
+    if (identityEmail && identifier && identityEmail !== identifier) reject();
+    derivedUid = identifier;
+  }
+  if (!derivedUid) reject();
+
+  if (providerUid) {
+    const claimed = normalizeProviderIdentifier(requested, String(providerUid)) || String(providerUid).trim();
+    const derived = normalizeProviderIdentifier(requested, String(derivedUid)) || String(derivedUid).trim();
+    if (claimed !== derived) reject();
+  }
+  return { userId: String(user.id), provider: requested, providerUid: String(derivedUid), identifier, isVerified: true };
+}
+
+export function syncVerifiedIdentity(db, { userId, provider, providerUid, identifier = null, isVerified = false }) {
   if (!userId || !provider || !providerUid) {
     throw createAuthError('INVALID_IDENTITY_PARAMS', 'userId, provider, and providerUid are required.');
   }
@@ -423,7 +481,7 @@ export function syncVerifiedIdentity(db, { userId, provider, providerUid, identi
   const nowStr = toSqliteUtc(Date.now());
 
   const conflictByUid = db
-    .prepare('SELECT user_id FROM auth_linked_accounts WHERE provider = ? AND provider_uid = ? LIMIT 1')
+    .prepare('SELECT user_id, is_verified FROM auth_linked_accounts WHERE provider = ? AND provider_uid = ? LIMIT 1')
     .get(normProvider, normUid);
   if (conflictByUid && conflictByUid.user_id !== String(userId)) {
     throw createAuthError('IDENTITY_ALREADY_LINKED', 'This identity is already linked to another account.');
@@ -453,7 +511,7 @@ export function syncVerifiedIdentity(db, { userId, provider, providerUid, identi
     ).run(crypto.randomUUID(), String(userId), normProvider, normUid, normId, isVerified ? 1 : 0, isVerified ? nowStr : null, nowStr);
   }
 
-  return { userId: String(userId), provider: normProvider, providerUid: normUid, identifierNormalized: normId, isVerified: Boolean(isVerified) };
+  return { userId: String(userId), provider: normProvider, providerUid: normUid, identifierNormalized: normId, isVerified: Boolean(isVerified || conflictByUid?.is_verified) };
 }
 
 export function linkIdentityToUser(db, { userId, provider, providerUid, identifier = null, isVerified = false, actorId = null }) {
@@ -544,11 +602,24 @@ export function logLoginAttempt(db, { userId = null, identifierMasked, provider,
 
 export function loginUnified(
   db,
-  { identifier = null, password = null, provider = null, providerUid = null, ipAddress = null, userAgent = null, deviceId = null, platform = null, deviceName = null, rememberMe = false }
+  { identifier = null, password = null, provider = null, providerUid = null, verifiedProof = null, ipAddress = null, userAgent = null, deviceId = null, platform = null, deviceName = null, rememberMe = false }
 ) {
   const resolvedProvider = provider ? String(provider).trim().toLowerCase() : detectIdentifierType(identifier);
-  if (!resolvedProvider || resolvedProvider === 'unknown') {
+  if (!resolvedProvider || resolvedProvider === 'unknown' || !SUPPORTED_LOGIN_PROVIDERS.includes(resolvedProvider)) {
     throw createAuthError('INVALID_IDENTIFIER', 'Could not determine login identifier type.');
+  }
+  const isPasswordProvider = PASSWORD_LOGIN_PROVIDERS.includes(resolvedProvider);
+  // Google/Facebook/phone logins need server-verified proof (see
+  // deriveVerifiedIdentityFromSupabaseUser). The identifier alone is public
+  // knowledge and must never mint a session. This check runs before any
+  // account lookup or brute-force accounting so a missing proof reveals
+  // nothing and cannot lock the victim's identifier.
+  if (!isPasswordProvider) {
+    const proofProvider = String(verifiedProof?.provider || '').trim().toLowerCase();
+    if (proofProvider !== resolvedProvider || !verifiedProof?.userId || !verifiedProof?.providerUid) {
+      logLoginAttempt(db, { identifierMasked: maskIdentifier(identifier || providerUid || ''), provider: resolvedProvider, outcome: 'failed', failureReason: 'IDENTITY_PROOF_REQUIRED', ipAddress, deviceId });
+      throw createAuthError('IDENTITY_PROOF_REQUIRED', 'Verified provider proof is required for this login method.', { status: 403 });
+    }
   }
   if (!isLoginMethodEnabled(db, resolvedProvider)) {
     throw createAuthError('LOGIN_METHOD_DISABLED', `Login method '${resolvedProvider}' is currently disabled.`);
@@ -571,7 +642,23 @@ export function loginUnified(
     throw createAuthError('INVALID_CREDENTIALS', 'Invalid credentials.', attemptState);
   }
 
-  if (resolvedProvider === 'email' || resolvedProvider === 'username') {
+  if (!isPasswordProvider) {
+    const normClaim = (value) => (value ? normalizeProviderIdentifier(resolvedProvider, String(value)) || String(value).trim() : null);
+    const claimedUid = normClaim(providerUid);
+    const claimedIdentifier = identifier ? normalizeProviderIdentifier(resolvedProvider, identifier) : null;
+    const proofUid = normClaim(verifiedProof.providerUid);
+    const proofIdentifier = verifiedProof.identifier ? normalizeProviderIdentifier(resolvedProvider, verifiedProof.identifier) : null;
+    const proofMatches =
+      String(verifiedProof.userId) === String(userId) &&
+      (!claimedUid || claimedUid === proofUid) &&
+      (!claimedIdentifier || claimedIdentifier === proofIdentifier || claimedIdentifier === proofUid);
+    if (!proofMatches) {
+      logLoginAttempt(db, { userId, identifierMasked: masked, provider: resolvedProvider, outcome: 'failed', failureReason: 'IDENTITY_NOT_VERIFIED', ipAddress, deviceId });
+      throw createAuthError('IDENTITY_NOT_VERIFIED', 'Identity could not be verified from the authenticated session.', { status: 403 });
+    }
+  }
+
+  if (isPasswordProvider) {
     const cred = db.prepare('SELECT password_hash, password_salt FROM auth_credentials WHERE user_id = ? LIMIT 1').get(userId);
     if (!cred || !verifyPassword(password, cred.password_hash, cred.password_salt)) {
       const attemptState = recordFailedLoginAttempt(db, resolvedProvider, lockKey);
@@ -601,6 +688,9 @@ function normalizeTargetByChannel(channel, target) {
   return typeof target === 'string' && target.trim() ? target.trim().toLowerCase() : null;
 }
 
+// INTERNAL ONLY: the returned `code` is a secret. Callers must deliver it
+// through a secure channel (see recovery-delivery.mjs) and must never
+// serialize it into an HTTP response or a log line.
 export function issueVerificationCode(db, { userId = null, channel, target, purpose = 'verification' }) {
   const normChannel = String(channel || '').trim().toLowerCase();
   const targetNormalized = normalizeTargetByChannel(normChannel, target);
@@ -643,6 +733,16 @@ export function issueVerificationCode(db, { userId = null, channel, target, purp
   ).run(id, userId ? String(userId) : null, normChannel, targetNormalized, normPurpose, codeHash, expiresAt, MAX_CODE_ATTEMPTS, resendAvailableAt, nowStr);
 
   return { id, channel: normChannel, targetMasked: maskIdentifier(targetNormalized), purpose: normPurpose, code, expiresAt, resendAvailableAt };
+}
+
+// Remove an unconsumed code, e.g. when delivery failed, so it can never
+// be used to complete verification/recovery.
+export function invalidateVerificationCode(db, id) {
+  if (!id) return { invalidated: false };
+  const result = db
+    .prepare('DELETE FROM auth_verification_codes WHERE id = ? AND consumed_at IS NULL')
+    .run(String(id));
+  return { invalidated: Number(result.changes || 0) > 0 };
 }
 
 export function verifyCode(db, { channel, target, purpose = 'verification', code }) {

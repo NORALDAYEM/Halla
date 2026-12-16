@@ -645,5 +645,63 @@ function hasRoomPermission(room, actor, permKey) {
     }
   }
 
-  return { handleRequest, getRoom, state };
+  // Account deletion: purge every trace of the user from voice-room state
+  // (private messages, blocks, treasure claims, room memberships, chat,
+  // announcements, audit entries, stats) and drop rooms they owned.
+  // Safety reports about the user are kept with the target anonymized.
+  function purgeUser(userId, ownedRoomIds = []) {
+    const uid = String(userId || '');
+    if (!uid) return { ok: false };
+    const owned = new Set(ownedRoomIds.map(String));
+    let privateConversations = 0;
+    for (const [key, conv] of Object.entries(state.privateMessages || {})) {
+      if (Array.isArray(conv?.participants) && conv.participants.includes(uid)) {
+        delete state.privateMessages[key];
+        privateConversations += 1;
+      }
+    }
+    delete state.userBlocks[uid];
+    for (const [owner, blocked] of Object.entries(state.userBlocks || {})) {
+      if (Array.isArray(blocked)) state.userBlocks[owner] = blocked.filter((id) => id !== uid);
+    }
+    if (state.treasure?.claimsByUser) delete state.treasure.claimsByUser[uid];
+    state.reports = (state.reports || [])
+      .filter((report) => report.reporterId !== uid)
+      .map((report) => (report.targetId === uid ? { ...report, targetId: 'deleted-user' } : report));
+    let roomsRemoved = 0;
+    for (const [roomId, room] of Object.entries(state.rooms || {})) {
+      if (owned.has(roomId) || room.ownerId === uid) {
+        delete state.rooms[roomId];
+        roomsRemoved += 1;
+        continue;
+      }
+      room.followers = (room.followers || []).filter((id) => id !== uid);
+      room.mutedChatUsers = (room.mutedChatUsers || []).filter((id) => id !== uid);
+      room.mutedMicUsers = (room.mutedMicUsers || []).filter((id) => id !== uid);
+      if (room.moderators) delete room.moderators[uid];
+      if (room.bannedUsers) delete room.bannedUsers[uid];
+      room.requests = (room.requests || []).filter(
+        (request) => request?.userId !== uid && request?.senderId !== uid && request?.actorId !== uid,
+      );
+      room.chatMessages = (room.chatMessages || []).filter(
+        (message) => message?.senderId !== uid && message?.fromId !== uid && message?.userId !== uid,
+      );
+      room.announcements = (room.announcements || []).filter((item) => item?.senderId !== uid);
+      if (room.pinnedMessage && [room.pinnedMessage.senderId, room.pinnedMessage.fromId, room.pinnedMessage.userId].includes(uid)) {
+        room.pinnedMessage = null;
+      }
+      room.auditLog = (room.auditLog || [])
+        .filter((entry) => entry?.actorId !== uid)
+        .map((entry) => (entry?.details?.targetId === uid
+          ? { ...entry, details: { ...entry.details, targetId: 'deleted-user' } }
+          : entry));
+      for (const bucket of ['supporters', 'receivers', 'activity']) {
+        if (room.stats?.[bucket]) delete room.stats[bucket][uid];
+      }
+    }
+    saveState();
+    return { ok: true, privateConversations, roomsRemoved };
+  }
+
+  return { handleRequest, getRoom, purgeUser, state };
                   }

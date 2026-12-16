@@ -47,6 +47,8 @@ import {
   assertUserNotRestricted,
   syncVerifiedIdentity,
   loginUnified,
+  deriveVerifiedIdentityFromSupabaseUser,
+  isLoginMethodEnabled,
   listUserSessions,
   revokeAuthSession,
   revokeAllUserSessions,
@@ -143,20 +145,13 @@ function publicProfilePatch(input) {
   );
 }
 
+// Same proof rule as server/app.mjs: derive the identity from the
+// server-verified Supabase user; client claims are never proof.
 function verifiedLink(user, data) {
-  const provider = data.provider || user.app_metadata?.provider;
-  const match = (user.identities || []).find((i) => i.provider === provider);
-  if (!match) throw commerceError('IDENTITY_NOT_VERIFIED', 403);
-  const providerUid = match.identity_data?.sub || match.id;
-  const requested = data.providerUid || data.provider_account_id;
-  if (!providerUid || (requested && requested !== providerUid)) {
-    throw commerceError('IDENTITY_NOT_VERIFIED', 403);
-  }
-  return {
-    provider,
-    providerUid,
-    identifier: match.identity_data?.email || match.identity_data?.phone || null,
-  };
+  return deriveVerifiedIdentityFromSupabaseUser(user, {
+    provider: data.provider,
+    providerUid: data.providerUid || data.provider_account_id,
+  });
 }
 
 const DEFAULT_ROOM_CONFIG = {
@@ -408,20 +403,31 @@ export const server = createServer(async (req, res) => {
     if (req.method === 'POST' && path === '/api/auth/session/sync') {
       const data = await body(req);
       const user = await identity(req);
-      return json(res, 200, await withUnifiedAuth(() => syncVerifiedIdentity(db, { ...verifiedLink(user, data), userId: user.id, isVerified: true })));
+      const link = verifiedLink(user, data);
+      return json(res, 200, await withUnifiedAuth(() => syncVerifiedIdentity(db, { userId: user.id, provider: link.provider, providerUid: link.providerUid, identifier: link.identifier, isVerified: true })));
     }
     if (req.method === 'POST' && path === '/api/auth/unified-login') {
       const data = await body(req);
       const provider = data.provider || detectIdentifierType(data.identifier);
+      const login = {
+        identifier: data.identifier ?? null, password: data.password ?? null, provider,
+        providerUid: data.providerUid ?? data.provider_uid ?? null,
+        ipAddress: clientIp(req), userAgent: req.headers['user-agent'] || '',
+        deviceId: data.deviceId ?? data.device_id ?? null, platform: data.platform ?? null,
+        deviceName: data.deviceName ?? data.device_name ?? null,
+        rememberMe: Boolean(data.rememberMe ?? data.remember_me),
+      };
       if (!['email', 'username'].includes(provider)) {
         const user = await identity(req);
-        const link = verifiedLink(user, { ...data, provider });
-        const verified = db.prepare('SELECT user_id FROM auth_linked_accounts WHERE provider=? AND provider_uid=? AND is_verified=1').get(link.provider, link.providerUid);
-        if (verified?.user_id !== user.id) fail(403, 'Identity not linked');
-        data.providerUid = link.providerUid;
-        data.identifier = link.identifier;
+        const link = verifiedLink(user, { provider, providerUid: login.providerUid });
+        if (!isLoginMethodEnabled(db, provider)) fail(403, 'Login method disabled');
+        assertUserNotRestricted(db, user.id);
+        syncVerifiedIdentity(db, { userId: user.id, provider: link.provider, providerUid: link.providerUid, identifier: link.identifier, isVerified: true });
+        login.providerUid = link.providerUid;
+        login.identifier = login.identifier ?? link.identifier;
+        login.verifiedProof = link;
       }
-      return json(res, 200, await withUnifiedAuth(() => loginUnified(db, { ...data, provider, ipAddress: clientIp(req), userAgent: req.headers['user-agent'] || '' })));
+      return json(res, 200, await withUnifiedAuth(() => loginUnified(db, login)));
     }
     if (req.method === 'GET' && path === '/api/auth/account-security') {
       const userId = await resolveCoreUserId();

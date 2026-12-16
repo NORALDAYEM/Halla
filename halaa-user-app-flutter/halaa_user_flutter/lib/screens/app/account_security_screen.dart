@@ -12,6 +12,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
 import '../../models/halaa_models.dart';
 import '../../services/auth_i18n.dart';
 import '../../services/supabase_auth_service.dart';
+import '../../services/push_notification_service.dart';
 import '../../widgets/social_link_popup.dart';
 
 class AccountSecurityScreen extends StatefulWidget {
@@ -20,6 +21,7 @@ class AccountSecurityScreen extends StatefulWidget {
   final SupabaseAuthService? authService;
   final String? displayName;
   final bool isArabic;
+  final VoidCallback? onAccountDeleted;
 
   const AccountSecurityScreen({
     super.key,
@@ -28,6 +30,7 @@ class AccountSecurityScreen extends StatefulWidget {
     this.authService,
     this.displayName,
     this.isArabic = true,
+    this.onAccountDeleted,
   });
 
   @override
@@ -860,16 +863,59 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
     if (confirmed != true || !mounted) return;
     setState(() => _busyAction = true);
     try {
+      // Remove this device's push token while the session is still valid;
+      // silent on failure (server also drops push_devices on deletion).
+      await PushNotificationService.shared.unregister();
       final response = await http
           .delete(Uri.parse('$_baseUrl/api/account'),
               headers: await _headers(), body: jsonEncode({'confirm': 'DELETE'}))
-          .timeout(const Duration(seconds: 15));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw StateError('delete failed');
+          .timeout(const Duration(seconds: 20));
+      final body = _safeDecode(response.body);
+      if (response.statusCode < 200 || response.statusCode >= 300 || body?['ok'] != true) {
+        // Pending or not configured on the server: the account still
+        // exists, so keep the local session and say so plainly.
+        final pending = body?['pending'] == true;
+        if (mounted) {
+          _showSnack(
+            pending
+                ? (widget.isArabic
+                    ? 'حذف الحساب معلّق من جهة الخادم ولم يكتمل بعد. حاول مرة أخرى لاحقاً.'
+                    : 'Account deletion is pending on the server and not complete yet. Please try again later.')
+                : (widget.isArabic ? 'تعذر حذف الحساب' : 'Could not delete account'),
+            isError: true,
+          );
+        }
+        return;
       }
+      // Deletion succeeded: end the local session and return to sign-in.
+      // The auth-state listener in main clears the member user, which
+      // swaps the home screen back to the login screen.
+      final authService = widget.authService ?? SupabaseAuthService.instance;
+      try {
+        await authService.signOut();
+      } catch (_) {
+        // The account is already gone server-side; local cleanup below
+        // still removes any stored tokens.
+      }
+      const storage = FlutterSecureStorage();
+      for (final key in const [
+        'halaa_auth_token',
+        'auth_token',
+        'access_token',
+        'token',
+      ]) {
+        try {
+          await storage.delete(key: key);
+        } catch (_) {}
+      }
+      _resolvedToken = null;
       if (mounted) {
+        final onAccountDeleted = widget.onAccountDeleted;
         _showSnack(widget.isArabic ? 'تم حذف الحساب' : 'Account deleted');
         Navigator.of(context).popUntil((route) => route.isFirst);
+        // Clears the member user in main so the first route is sign-in,
+        // including central-admin sessions with no Supabase auth event.
+        onAccountDeleted?.call();
       }
     } catch (_) {
       if (mounted) _showSnack(widget.isArabic ? 'تعذر حذف الحساب' : 'Could not delete account', isError: true);
