@@ -21,10 +21,12 @@ test('room and advert permissions are enforced by the server', async t=>{
       return res.end(JSON.stringify({access_token:'username-login-access',refresh_token:'username-login-refresh',user:{id:accountUserId,email:'nora@example.com',email_confirmed_at:'today'}}));
     }
     const id=req.headers.authorization?.slice(7);
-    if(!['host','guest','admin','uuiduser','account-seed','username-login-access'].includes(id)){res.writeHead(401);return res.end();}
+    if(!['host','guest','admin','uuiduser','account-seed','username-login-access','google-user','phone-user'].includes(id)){res.writeHead(401);return res.end();}
     res.setHeader('content-type','application/json');
     const userId=id==='uuiduser'?'123e4567-e89b-12d3-a456-426614174000':id==='account-seed'||id==='username-login-access'?accountUserId:id;
     const email=userId===accountUserId?'nora@example.com':null;
+    if(id==='google-user')return res.end(JSON.stringify({id:'google-user-id',email:'g@example.com',email_confirmed_at:'today',app_metadata:{provider:'google'},identities:[{provider:'google',id:'g-sub-1',identity_data:{sub:'g-sub-1',email:'g@example.com'}}],user_metadata:{}}));
+    if(id==='phone-user')return res.end(JSON.stringify({id:'phone-user-id',email:null,email_confirmed_at:null,phone:'966500000007',phone_confirmed_at:'today',app_metadata:{provider:'phone'},identities:[{provider:'phone',id:'phone-identity-1',identity_data:{sub:'phone-identity-1',phone:'966500000007'}}],user_metadata:{}}));
     res.end(JSON.stringify({id:userId,email,email_confirmed_at:'today',app_metadata:{halaa_admin:id==='admin',halaa_super_admin:id==='admin'},user_metadata:{nickname:'أحمد الحاج',username:userId===accountUserId?'nora_user':undefined}}));
   }).listen(0,'127.0.0.1');
   await once(auth,'listening');t.after(()=>auth.close());
@@ -46,6 +48,23 @@ test('room and advert permissions are enforced by the server', async t=>{
   for(let i=0;i<4;i++)assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'WrongPass123!'})).status,401);
   assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'WrongPass123!'})).status,429);
   assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'Password123!'})).status,429);
+  const noToken=(path,data)=>fetch(base+'/api/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});
+  // Google/phone unified login by identifier alone must never mint a session,
+  // and client-claimed isVerified/verifiedProof/userId are ignored.
+  assert.equal((await noToken('auth/unified-login',{provider:'google',providerUid:'g-sub-1'})).status,401);
+  assert.equal((await noToken('auth/unified-login',{provider:'phone',identifier:'+966500000007'})).status,401);
+  assert.equal((await post('auth/unified-login','host',{provider:'google',providerUid:'g-sub-1',isVerified:true,verifiedProof:{userId:'google-user-id',provider:'google',providerUid:'g-sub-1'}})).status,403);
+  assert.equal((await post('auth/session/sync','host',{provider:'google',providerUid:'g-sub-1',isVerified:true,userId:'google-user-id'})).status,403);
+  assert.equal((await post('auth/session/sync','google-user',{provider:'google',providerUid:'someone-else',isVerified:true})).status,403);
+  const synced=await post('auth/session/sync','google-user',{provider:'google',isVerified:false});
+  assert.equal(synced.status,200);
+  const syncedBody=await synced.json();
+  assert.equal(syncedBody.userId,'google-user-id');assert.equal(syncedBody.providerUid,'g-sub-1');assert.equal(syncedBody.isVerified,true);
+  const googleLogin=await post('auth/unified-login','google-user',{provider:'google'});
+  assert.equal(googleLogin.status,200);assert.equal((await googleLogin.json()).userId,'google-user-id');
+  const phoneLogin=await post('auth/unified-login','phone-user',{provider:'phone',identifier:'+966500000007'});
+  assert.equal(phoneLogin.status,200);assert.equal((await phoneLogin.json()).userId,'phone-user-id');
+  assert.equal((await post('auth/unified-login','phone-user',{provider:'phone',identifier:'+966500000099'})).status,403);
   const forgedGuest=await fetch(base+'/api/zego-token',{method:'POST',headers:{'content-type':'application/json','x-guest-id':'guest_forged'},body:JSON.stringify({room:'r1'})});
   assert.equal(forgedGuest.status,401);
   const guestSession=await (await fetch(base+'/api/guest-session',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).json();

@@ -14,3 +14,4 @@ Report suspected vulnerabilities privately to the repository owner. Do not open 
 - Admin TOTP MFA is optional and supported: if enabled, set `HALAA_ADMIN_MFA_ENCRYPTION_KEY` to an independent stable 32-byte random value, enroll MFA, store recovery codes offline, then set `HALAA_REQUIRE_ADMIN_MFA=true`.
 - Test encrypted backup verification and staged restore before relying on backups.
 - Rotate any secret that appears in chat, logs, screenshots, or a commit.
+- Unified login: email/username require the account password. Google/Facebook/phone require a Supabase access token (OAuth/OTP completed in the app) that the server verifies against Supabase; the linked identity and its `isVerified` flag are derived from that verified session only. Client-supplied `providerUid`, `identifier`, `isVerified`, or `verifiedProof` values are claims, never proof, and identifier-only social/phone login is rejected.
