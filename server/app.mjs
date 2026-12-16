@@ -8,6 +8,7 @@ import { initUsersDb, upsertUser, getUserFullProfile, listUsers, updateUser, set
 import { isIdriveConfigured, getIdriveConfig, uploadToIdrive, getFromIdrive, deleteFromIdrive, listFromIdrive } from './idrive-storage.mjs';
 import { initHalaaCoreDb, loginWithIdentity, linkExternalAccount, unlinkExternalAccount, getMeProfile, getWalletBalance, getWalletTransactions, transferGold, adminAdjustGold, getLevelProgress, addUserXp, upsertLevelRule, listBadges, getUserBadges, purchaseBadge, adminGrantBadge, adminRevokeBadge, upsertBadge, createOrUpdatePrivateRoom, getUserRooms, manageRoomMember, getAdminDashboardSummary, getAuditLogs } from './src/halaa-core-db.mjs';
 import { initAdminRbacDb, getRbacCatalog, listRoles, createOrUpdateRole, cloneRole, compareRoles, deleteRole, assignScopedRole, checkAdminPermission, freezeAdminAccount, listFeatureFlags, setFeatureFlag, getEconomySettings, updateEconomySettings, listTasks, upsertTask, listFrames, upsertFrame, addUserRestriction, listUserRestrictions, setRoomPermission, getRemoteConfig, setRemoteConfig } from './src/halaa-admin-rbac-db.mjs';
+import { PushService } from './src/modules/push/push.service.mjs';
 import { SqliteGiftRepository } from './src/modules/gifts-store/sqlite-gift-repository.mjs';
 import { SqliteBackupService } from './src/modules/backup-recovery/sqlite-backup.service.mjs';
 import { RateLimiter, clientIp as resolveClientIp, createGuestSession, detectMediaType, rateLimitError, timingSafeStringEqual, verifyGuestSession } from './src/security/http-security.mjs';
@@ -199,6 +200,7 @@ const CENTRAL_ACTION_RBAC = {
   'finance.outbox.manage': ['wallets', 'edit'],
 };
 const giftRepository = new SqliteGiftRepository({ db });
+const pushService = PushService.fromEnv({ db });
 const centralAdmin = createCentralAdminSystem({
   repository: giftRepository,
   read,
@@ -297,6 +299,20 @@ createServer(async(req,res)=>{
     }
     const MEDIA_CATEGORIES = ['badges', 'gifts', 'mic-shapes', 'mic-backgrounds', 'rooms', 'backgrounds', 'avatars', 'moments', 'files'];
     const isSafeMediaKey = (key) => typeof key === 'string' && key.startsWith('app-media/') && key.length > 10 && !key.includes('..') && !key.includes('\\') && !key.includes('\0');
+    if (path === '/api/push/devices' && (req.method === 'POST' || req.method === 'DELETE')) {
+      const user = await identity(req);
+      const data = await body(req);
+      const result = req.method === 'POST'
+        ? pushService.registerDevice({ userId: user.id, token: data.token, platform: data.platform })
+        : pushService.unregisterDevice({ userId: user.id, token: data.token });
+      return json(res, 200, { ok: true, configured: pushService.configured, ...result });
+    }
+    if (req.method === 'POST' && path === '/api/push/send') {
+      await requireRbac('notifications', 'create');
+      const data = await body(req);
+      if (typeof data.userId !== 'string' || !data.userId) fail(400, 'userId required');
+      return json(res, 200, { ok: true, ...(await pushService.sendToUser(data.userId, data)) });
+    }
     if(req.method === 'GET' && path === '/api/media/status') { await requireRbac('content', 'view'); const cfg = getIdriveConfig(); return json(res, 200, { configured: isIdriveConfigured(), bucket: cfg.bucket, region: cfg.region, endpoint: cfg.endpoint, categories: MEDIA_CATEGORIES }); }
     if(req.method === 'POST' && path === '/api/media/upload') { const { adminId } = await requireRbac('content', 'create'); enforceRateLimit(mediaUploadLimiter, adminId); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); const chunks = []; let bytes = 0; for await (const c of req) { bytes += c.length; if (bytes > 14_000_000) fail(413, 'Payload too large'); chunks.push(c); } let data; try { data = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { fail(400, 'Invalid JSON'); } const category = typeof data.category === 'string' ? data.category.trim() : ''; if (!MEDIA_CATEGORIES.includes(category)) return json(res, 400, { error: 'Invalid category' }); let rawB64 = typeof data.dataBase64 === 'string' ? data.dataBase64.trim() : ''; if (!rawB64) return json(res, 400, { error: 'Missing dataBase64' }); const m = rawB64.match(/^data:([^;]+);base64,(.*)$/i); if (m) rawB64 = m[2]; if (!/^[A-Za-z0-9+/=\s]+$/.test(rawB64)) return json(res, 400, { error: 'Invalid base64' }); const buf = Buffer.from(rawB64, 'base64'); if (!buf.length) return json(res, 400, { error: 'Empty file data' }); if (buf.length > 10_000_000) fail(413, 'File too large'); const detected = detectMediaType(buf); if (!detected) return json(res, 415, { error: 'Unsupported media type' }); const rawName = typeof data.filename === 'string' && data.filename.trim() ? data.filename.trim() : 'file'; const baseName = rawName.replace(/\.[^.]*$/, '').replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^[._]+/, '').slice(0, 80) || 'file'; const safeName = `${baseName}.${detected.ext}`; const key = 'app-media/' + category + '/' + Date.now() + '-' + crypto.randomBytes(8).toString('hex') + '-' + safeName; await uploadToIdrive({ key, body: buf, contentType: detected.mime }); return json(res, 200, { ok: true, key, category, filename: safeName, contentType: detected.mime, size: buf.length, url: '/api/media/file/' + key }); }
     if (req.method === 'GET' && path === '/api/media/list') { await requireRbac('content', 'view'); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); const cat = (new URL(req.url, 'http://localhost').searchParams.get('category') || '').trim(); if (cat && !MEDIA_CATEGORIES.includes(cat)) return json(res, 400, { error: 'Invalid category' }); const prefix = cat ? 'app-media/' + cat + '/' : 'app-media/'; const listed = await listFromIdrive(prefix); const files = (listed.items || []).filter((i) => isSafeMediaKey(i.key)).map((i) => ({ ...i, url: '/api/media/file/' + i.key })); return json(res, 200, { ok: true, prefix, files }); }
