@@ -343,7 +343,27 @@ createServer(async(req,res)=>{
       const user = await identity(req);
       const data = await body(req);
       if (data.confirm !== 'DELETE') fail(400, 'confirm must be DELETE');
-      return json(res, 200, deleteAccount(db, user.id));
+      try {
+        const result = await deleteAccount(db, user.id, {
+          supabaseUrl: env.SUPABASE_URL,
+          serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+          supabaseUser: !user.isCentralAdmin,
+        });
+        centralAdmin.ledgerService.reload();
+        centralAdmin.purgeVoiceUser(user.id, result.ownedRoomIds);
+        for (const roomId of result.seatsClearedRooms) roomEvents.publish(roomId, 'seats', { seats: read('seats:' + roomId) || {} });
+        return json(res, 200, result);
+      } catch (error) {
+        if (error?.localDeleted) {
+          centralAdmin.ledgerService.reload();
+          centralAdmin.purgeVoiceUser(user.id, error.local?.ownedRoomIds || []);
+          for (const roomId of error.local?.seatsClearedRooms || []) roomEvents.publish(roomId, 'seats', { seats: read('seats:' + roomId) || {} });
+        }
+        if (String(error?.code || '').startsWith('ACCOUNT_DELETION')) {
+          return json(res, error.statusCode || 503, { ok: false, code: error.code, status: error.pending ? 'pending' : 'failed', pending: Boolean(error.pending), localDeleted: Boolean(error.localDeleted), error: error.message });
+        }
+        throw error;
+      }
     }
     if (path === '/api/push/devices' && (req.method === 'POST' || req.method === 'DELETE')) {
       const user = await identity(req);

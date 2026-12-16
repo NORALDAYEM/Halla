@@ -49,6 +49,10 @@ services:
         value: https://uwjrboviicypyhregpoo.supabase.co
       - key: SUPABASE_PUBLISHABLE_KEY
         value: sb_publishable_QbUKNVMYDRK63NjB26tCtw_jzOaEXdR
+      # Required for account deletion (Supabase Auth Admin API). Set it in
+      # the Render dashboard; without it DELETE /api/account returns 503.
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
       - key: ZEGO_APP_ID
         value: "828861219"
       - key: IDRIVE_ENDPOINT
