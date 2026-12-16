@@ -27,7 +27,7 @@ export function createHallaModularPlatform({ sendJson, financialOutbox = null, d
   const featureFlagEngine = new HallaFeatureFlagEngine();
   const socialDomain = new HallaSocialDomainService({ eventBus });
     const walletService = new HallaWalletCommerceService({ eventBus });
-  const giftsStore = new HallaGiftsStoreService({ communicationEngine, eventBus });
+  const giftsStore = new HallaGiftsStoreService({ communicationEngine, eventBus, db });
   const levelsVip = new HallaLevelsVipService({ eventBus });
   const schemaSync = new HallaSchemaSyncVerifier();
   schemaSync.registerJob({ jobId: 'sync_users', sourceTable: 'public.users', targetTable: 'users.users_mirror' });
