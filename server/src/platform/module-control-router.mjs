@@ -119,7 +119,7 @@ export function createHallaModularPlatform({ sendJson, financialOutbox = null, d
       }
       if (method === 'GET' && pathname === '/api/v1/admin/modules/health') {
         const checks = await faultIsolation.runHealthChecks(); const outboxSnapshot = financialOutbox?.getSnapshot?.() || null; const eventBusStatus = eventBus?.getStatus?.() || null; const dbConnected = db ? true : null; moduleRegistry?.syncRuntimeHealth?.({ dbConnected, outboxSnapshot, eventBusStatus });
-        sendJson(res, 200, { ok: true, database: { connected: dbConnected }, outbox: outboxSnapshot, dlq: { eventBus: eventBusStatus, outboxDeadLetters: outboxSnapshot?.deadLetterCount ?? 0 }, health: checks, source:'module-registry:registered-checks',observedAt:new Date().toISOString(),commerce:commerceHealth?.(),robot:{status:'unverified',source:'no live room gateway'} });
+        sendJson(res, 200, { ok: true, database: { connected: dbConnected }, outbox: outboxSnapshot, dlq: { eventBus: eventBusStatus, outboxDeadLetters: outboxSnapshot?.deadLetterCount ?? 0 }, health: checks, source:'module-registry:registered-checks',observedAt:new Date().toISOString(),commerce:commerceHealth?.() });
         return true;
       }
       const modActionMatch = pathname.match(/^\/api\/v1\/admin\/modules\/([a-z0-9_]+)\/action$/);
