@@ -186,7 +186,25 @@ const backupService = new SqliteBackupService({
     list: listFromIdrive,
   },
 });
+const CENTRAL_ACTION_RBAC = {
+  'dashboard.read': ['dashboard', 'view'],
+  'rooms.manage': ['voice_rooms', 'edit'],
+  'games.config.update': ['events', 'edit'],
+  'themes.publish': ['content', 'edit'],
+  'config.update': ['remote_config', 'edit'],
+  'approvals.read': ['audit_logs', 'view'],
+  'finance.wallet.credit': ['wallets', 'grant'],
+  'finance.wallet.debit': ['wallets', 'grant'],
+  'finance.outbox.manage': ['wallets', 'edit'],
+};
 const centralAdmin = createCentralAdminSystem({
+  authorizeExternal(actor, action) {
+    const mapping = CENTRAL_ACTION_RBAC[action];
+    if (!mapping) return true;
+    const hasScope = db.prepare('SELECT 1 FROM admin_scopes WHERE admin_id = ? LIMIT 1').get(String(actor.id));
+    if (!hasScope) return actor.isSuperOwner === true;
+    return checkAdminPermission(db, { admin_id: actor.id, section: mapping[0], operation: mapping[1] }).allowed;
+  },
   backupService,
   requireConfiguredMfa: true,
   adminCredentialStorage: { load: () => read('admin:credentials'), save: value => write('admin:credentials', value) },
@@ -325,7 +343,7 @@ if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_r
     }
     if(req.method==='GET' && path==='/api/wallet') {
       const user=await identity(req);
-      return json(res,200,{coins:centralAdmin.ledgerService.getBalance(user.id,'COINS'),diamonds:centralAdmin.ledgerService.getBalance(user.id,'DIAMONDS')});
+      return json(res,200,{ok:true,...centralAdmin.ledgerService.getWalletSummary(user.id)});
     }
     if(path==='/api/gifts' && (req.method==='POST'||req.method==='GET')) {
       const user=await guestIdentity(req);
@@ -345,12 +363,15 @@ if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_r
     if(user.isGuest||String(data.recipientId).startsWith('guest_')){
       const key='guest-gifts:'+data.room,list=read(key)||[],idem=typeof data.idempotencyKey==='string'&&data.idempotencyKey?data.idempotencyKey:null;
       const existing=idem?list.find(g=>g.idempotencyKey===idem):null;
-      if(existing) return json(res,200,{ok:true,gift:existing,idempotent:true});
-      const gift={id:crypto.randomUUID(),senderId:user.id,recipientId:data.recipientId,giftId:data.giftId,roomId:data.room,idempotencyKey:idem,isGuest:true,createdAt:Date.now()};
+      if(existing) return json(res,200,{ok:true,...existing,gift:existing,idempotent:true});
+      const catalogGift=centralAdmin.ledgerService.listGiftCatalog().find(g=>g.id===data.giftId);
+      if(!catalogGift) fail(400,'هدية غير صالحة');
+      const gift={id:crypto.randomUUID(),transactionGroup:'guest_'+crypto.randomUUID(),status:'guest_preview',senderId:user.id,recipientId:data.recipientId,giftId:data.giftId,roomId:data.room,effect:catalogGift.effect,idempotencyKey:idem,isGuest:true,createdAt:Date.now()};
       list.push(gift);write(key,list.slice(-100));
-      return json(res,200,{ok:true,gift});
+      return json(res,200,{ok:true,...gift,gift});
     }
-      return json(res,200,centralAdmin.ledgerService.sendGift({senderId:user.id,recipientId:data.recipientId,giftId:data.giftId,roomId:data.room,idempotencyKey:data.idempotencyKey}));
+      const receipt=centralAdmin.ledgerService.sendGift({senderId:user.id,recipientId:data.recipientId,giftId:data.giftId,roomId:data.room,idempotencyKey:data.idempotencyKey});
+      return json(res,200,{ok:true,status:'sent',...receipt,wallet:centralAdmin.ledgerService.getWalletSummary(user.id).wallet});
     }
   const assertRolePermissionsDelegable = (permissions, adminId, actorRoleKey) => {
     if (!Array.isArray(permissions)) fail(400, 'permissions must be an array');

@@ -14,7 +14,7 @@ import { HallaGiftsStoreService } from '../modules/gifts-store/gifts-store.servi
 import { HallaLevelsVipService } from '../modules/levels-vip/levels-vip.service.mjs';
 import { HallaSchemaSyncVerifier } from './schema-sync-verifier.mjs';
 
-export function createHallaModularPlatform({ sendJson, financialOutbox = null, db = null, readJsonBody, authenticateAdminRequest, auditService = null, storageDriver = null, authorize = null, getCommerce = null, identity = null, commerceHealth = null, backupService = null } = {}) {
+export function createHallaModularPlatform({ sendJson, financialOutbox = null, db = null, readJsonBody, authenticateAdminRequest, auditService = null, storageDriver = null, authorize = null, getCommerce = null, identity = null, commerceHealth = null, backupService = null, ledgerService = null } = {}) {
   const moduleRegistry = new HallaModuleRegistry();
   const faultIsolation = new HallaFaultIsolationSystem();
   const eventBus = new HallaEventBus();
@@ -40,13 +40,13 @@ export function createHallaModularPlatform({ sendJson, financialOutbox = null, d
     contractName: 'debit',
     version: '1.8.0',
     isFinancialOrSecurityCritical: true,
-    handler: (payload, ctx) => walletService.debit({ ...payload, idempotencyKey: ctx?.idempotencyKey }),
+    handler: () => { throw Object.assign(new Error('Use the canonical financial ledger for wallet mutations'), { code: 'CANONICAL_LEDGER_REQUIRED' }); },
   });
   communicationEngine.registerContract({
     moduleId: 'reward',
     contractName: 'grantGameReward',
     version: '1.0.0',
-    handler: (payload, ctx) => walletService.credit({ ...payload, idempotencyKey: ctx?.idempotencyKey }),
+    handler: () => { throw Object.assign(new Error('Use the canonical financial ledger for wallet mutations'), { code: 'CANONICAL_LEDGER_REQUIRED' }); },
   });
   
   faultIsolation.registerHealthCheck('voice', () => voiceAdapter.getHealth());
@@ -64,7 +64,7 @@ export function createHallaModularPlatform({ sendJson, financialOutbox = null, d
       return true;
     }
       if (method === 'GET' && pathname === '/api/v1/gifts/catalog') {
-      sendJson(res, 200, { ok: true, gifts: giftsStore.listGifts() });
+      sendJson(res, 200, { ok: true, source: 'financial-ledger', gifts: ledgerService?.listGiftCatalog?.() || [] });
       return true;
       }
     
@@ -82,12 +82,15 @@ export function createHallaModularPlatform({ sendJson, financialOutbox = null, d
       const userId = req.headers.authorization && identity ? (await identity(req)).id : '';
       const appVersion = url.searchParams.get('appVersion') || '';
       const commerce = getCommerce?.();
-      sendJson(res, 200, { ok: true, ...featureFlagEngine.getSnapshot({ userId, appVersion }), themes: themeEngine.listThemes(), gifts: commerce?.repo.catalog() ?? giftsStore.listGifts(), wallet: userId && commerce ? commerce.wallet(userId) : null, levelProfile: userId && commerce ? commerce.repo.progress(userId) : null });
+      sendJson(res, 200, { ok: true, ...featureFlagEngine.getSnapshot({ userId, appVersion }), themes: themeEngine.listThemes(), gifts: commerce?.repo.catalog() ?? ledgerService?.listGiftCatalog?.() ?? [], wallet: userId && ledgerService ? ledgerService.getWalletSummary(userId).wallet : null, levelProfile: userId && commerce ? commerce.repo.progress(userId) : null });
       return true;
     }
     if (method === 'GET' && pathname === '/api/v1/wallet/balance') {
-      const userId = url.searchParams.get('userId') || '';
-      sendJson(res, 200, walletService.getWalletSummary(userId || 'guest'));
+      if (!identity || !ledgerService) { sendJson(res, 503, { ok: false, error: 'Canonical wallet is not configured' }); return true; }
+      try {
+        const user = await identity(req);
+        sendJson(res, 200, { ok: true, ...ledgerService.getWalletSummary(user.id) });
+      } catch (err) { sendJson(res, err.status || err.statusCode || 401, { ok: false, error: err.message }); }
       return true;
     }
     if (method === 'GET' && pathname === '/api/v1/levels/profile') {
