@@ -46,6 +46,15 @@ test('room and advert permissions are enforced by the server', async t=>{
   for(let i=0;i<4;i++)assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'WrongPass123!'})).status,401);
   assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'WrongPass123!'})).status,429);
   assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'Password123!'})).status,429);
+  const forgedGuest=await fetch(base+'/api/zego-token',{method:'POST',headers:{'content-type':'application/json','x-guest-id':'guest_forged'},body:JSON.stringify({room:'r1'})});
+  assert.equal(forgedGuest.status,401);
+  const guestSession=await (await fetch(base+'/api/guest-session',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).json();
+  assert.match(guestSession.guestId,/^guest_[a-f0-9]{32}$/);
+  const guestHeaders={'content-type':'application/json','x-guest-id':guestSession.guestId,'x-guest-token':guestSession.guestToken};
+  const signedGuest=await (await fetch(base+'/api/zego-token',{method:'POST',headers:guestHeaders,body:JSON.stringify({room:'r1'})})).json();
+  assert.equal(signedGuest.userID,guestSession.guestId);
+  assert.equal(signedGuest.role,'listener');
+  assert.equal((await fetch(base+'/api/seat',{method:'POST',headers:guestHeaders,body:JSON.stringify({room:'r1',action:'take',index:1})})).status,403);
   const health=await (await fetch(base+'/health')).json();
   assert.equal(health.ok,true);assert.equal(health.voice.configured,true);
   assert.equal((await fetch(base+'/api/zego/token?userID=admin&role=Host')).status,405);

@@ -31,7 +31,7 @@ class GiftCommerceClient {
 
   Future<Map<String, dynamic>> send({
     required String actorId, required String recipientId, required String giftId,
-    required String token, String? guestId, String? roomId, int quantity = 1,
+    required String token, String? guestId, String? guestToken, String? roomId, int quantity = 1,
   }) {
     if (actorId.isEmpty || recipientId.trim().isEmpty || giftId.isEmpty ||
         quantity < 1 || quantity > 99 ||
@@ -45,12 +45,12 @@ class GiftCommerceClient {
     final slot = base64Url.encode(utf8.encode(
       jsonEncode(['halaa.gift.pending.v1', origin.origin, actorId, token.isEmpty, roomId, recipientId, giftId, quantity]),
     ));
-    return _inFlight.putIfAbsent(slot, () => _submit(slot, payload, token, guestId)
+    return _inFlight.putIfAbsent(slot, () => _submit(slot, payload, token, guestId, guestToken)
         .whenComplete(() { _inFlight.remove(slot); }));
   }
 
   Future<Map<String, dynamic>> _submit(String slot, Map<String, dynamic> payload,
-      String token, String? guestId) async {
+      String token, String? guestId, String? guestToken) async {
     final prefs = await SharedPreferences.getInstance();
     var key = prefs.getString(slot);
     if (key == null) {
@@ -64,6 +64,7 @@ class GiftCommerceClient {
           'Content-Type': 'application/json', 'Idempotency-Key': key,
           if (token.isNotEmpty) 'Authorization': 'Bearer $token',
           if (token.isEmpty && guestId != null) 'X-Guest-Id': guestId,
+          if (token.isEmpty && guestToken != null) 'X-Guest-Token': guestToken,
         }, body: jsonEncode(payload)).timeout(_timeout);
     if ([400, 403, 404, 409].contains(response.statusCode)) {
       final error = jsonDecode(utf8.decode(response.bodyBytes));

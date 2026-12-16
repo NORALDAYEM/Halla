@@ -28,7 +28,20 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
   Timer? _giftPoll;
   final Set<String> _seenGifts = {};
   bool _giftBaseline = false, _polling = false;
-  late final String _guestId = 'guest_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_${identityHashCode(this).toRadixString(36)}';
+  String _guestId = '';
+  String _guestToken = '';
+  Future<void> _ensureGuestSession(Uri base) async {
+    if (_guestId.isNotEmpty && _guestToken.isNotEmpty) return;
+    final response = await http.post(base.resolve('/api/guest-session'),
+      headers: {'Content-Type': 'application/json'}, body: '{}').timeout(const Duration(seconds: 20));
+    final decoded = response.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(response.bodyBytes));
+    final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+    if (response.statusCode != 200 || data['guestId'] is! String || data['guestToken'] is! String) {
+      throw Exception(data['error'] ?? 'تعذّر إنشاء جلسة الضيف');
+    }
+    _guestId = data['guestId'] as String;
+    _guestToken = data['guestToken'] as String;
+  }
   Future<String> _resolveToken() async { final auth = widget.accessToken; if (auth == null) return ''; final token = (await auth()).trim(); if (token.isEmpty) throw StateError('انتهت الجلسة'); return token; }
   @override
   void initState() {
@@ -40,7 +53,8 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     final isGuest = token.isEmpty;
     final base = Uri.parse(widget.serverEndpoint);
     if (base.scheme != 'https' || base.origin != Uri.parse(const String.fromEnvironment('HALAA_SERVER_URL', defaultValue: 'https://halla.onrender.com')).origin) throw Exception('عنوان الخادم غير صالح');
-    final headers = {'Content-Type': 'application/json', if (!isGuest) 'Authorization': 'Bearer $token', if (isGuest) 'X-Guest-Id': _guestId};
+    if (isGuest) await _ensureGuestSession(base);
+    final headers = {'Content-Type': 'application/json', if (!isGuest) 'Authorization': 'Bearer $token', if (isGuest) 'X-Guest-Id': _guestId, if (isGuest) 'X-Guest-Token': _guestToken};
     if (body != null && isGuest) body = <String, dynamic>{...body, 'guest': true};
     final response = body == null
       ? await http.get(base.resolve(path), headers: headers).timeout(const Duration(seconds: 20))
@@ -102,9 +116,11 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     if (!_boolConfig('allowGifts') || (token.isEmpty && !_boolConfig('allowGuestGifts', fallback: false))) {
       throw StateError('إرسال الهدايا غير متاح لهذا الحساب في الغرفة');
     }
+    if (token.isEmpty) await _ensureGuestSession(Uri.parse(widget.serverEndpoint));
     final receipt = await GiftCommerceClient(Uri.parse(widget.serverEndpoint)).send(
       actorId: token.isEmpty ? _guestId : (_lastSession?['userID']?.toString() ?? ''),
       guestId: token.isEmpty ? _guestId : null,
+      guestToken: token.isEmpty ? _guestToken : null,
       token: token, roomId: widget.roomId, recipientId: recipientId, giftId: giftId, quantity: quantity,
     );
     if (!mounted) return;
@@ -130,8 +146,9 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     if (base.scheme != 'https' || base.origin != Uri.parse(const String.fromEnvironment('HALAA_SERVER_URL', defaultValue: 'https://halla.onrender.com')).origin) {
         throw Exception('عنوان الخادم غير صالح');
     }
+    if (isGuest) await _ensureGuestSession(base);
     final response = await http.post(base.resolve('/api/zego-token'),
-      headers: {'Content-Type': 'application/json', if (!isGuest) 'Authorization': 'Bearer $token' , if (isGuest) 'X-Guest-Id': _guestId }, 
+      headers: {'Content-Type': 'application/json', if (!isGuest) 'Authorization': 'Bearer $token' , if (isGuest) 'X-Guest-Id': _guestId, if (isGuest) 'X-Guest-Token': _guestToken },
       body: jsonEncode({'room': widget.roomId, if (isGuest) 'guest': true})).timeout(const Duration(seconds: 20));
     final decoded = response.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(response.bodyBytes)); final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
       if (data['code'] == 'GUEST_ENTRY_DISABLED') { _guestEntryBlocked = true; throw const _GuestEntryDisabledException(); }
@@ -146,7 +163,7 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     future: _session,
     builder: (context, snapshot) => Scaffold(
       appBar: (snapshot.hasError || !snapshot.hasData) ? AppBar(title: Text(widget.title)) : null,
-      body: Builder(builder: (context) { 
+      body: Builder(builder: (context) {
             if (snapshot.hasError && (_guestEntryBlocked || snapshot.error is _GuestEntryDisabledException)) {
           return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Text('دخول الزائر للغرفة متوقف حالياً من الإدارة', textAlign: TextAlign.center),
