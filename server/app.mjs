@@ -14,6 +14,7 @@ import { RoomEventHub } from './src/modules/realtime/room-events.mjs';
 import { PushService } from './src/modules/push/push.service.mjs';
 import { SqliteGiftRepository } from './src/modules/gifts-store/sqlite-gift-repository.mjs';
 import { SqliteBackupService } from './src/modules/backup-recovery/sqlite-backup.service.mjs';
+import { BackupScheduler } from './src/modules/backup-recovery/backup-scheduler.mjs';
 import { RateLimiter, clientIp as resolveClientIp, createGuestSession, detectMediaType, rateLimitError, timingSafeStringEqual, verifyGuestSession, verifyRoomPassword } from './src/security/http-security.mjs';
 import { evaluateSeatTake, evaluateVoiceRoomAccess } from './src/modules/voice-rooms/voice-access.mjs';
 import { SecretVault } from './src/modules/secrets/secret-vault.mjs';
@@ -211,6 +212,12 @@ const backupService = new SqliteBackupService({
     list: listFromIdrive,
   },
 });
+// Scheduled encrypted backups: off unless HALAA_BACKUP_SCHEDULE_ENABLED=true
+// and IDrive + HALAA_BACKUP_ENCRYPTION_KEY are configured (see
+// backup-scheduler.mjs). Last-run result is exposed via the admin backup
+// status endpoint; it never contains secrets.
+const backupScheduler = new BackupScheduler({ backupService });
+backupService.setScheduleStatusProvider(() => backupScheduler.status());
 const CENTRAL_ACTION_RBAC = {
   'dashboard.read': ['dashboard', 'view'],
   'rooms.manage': ['voice_rooms', 'edit'],
@@ -281,7 +288,7 @@ if (centralAdmin.superOwner?.id) {
 const DEFAULT_ROOM_CONFIG = {micCount:9,roomLevel:1,levels:DEFAULT_ROOM_LEVELS,allowGuestMic:false,allowGuestEntry:true, allowGuestGifts:false,allowGifts:true,allowChat:true,welcomeMessage:'أهلاً بكم في غرفة هلاا الصوتية',roomTitleArabic:''};
 const normalizeRoomConfig = (raw={}) => { const c = {...DEFAULT_ROOM_CONFIG,...(raw&&typeof raw==='object'?raw:{})}; const m = Number(c.micCount), l = Number(c.roomLevel); c.micCount = Number.isInteger(m)?Math.min(16,Math.max(2,m)):9; c.roomLevel = Number.isInteger(l)?Math.min(10,Math.max(1,l)):1; c.levels = Array.isArray(c.levels)&&c.levels.length?c.levels:DEFAULT_ROOM_LEVELS; c.allowGuestMic = Boolean(c.allowGuestMic); c.allowGuestEntry = Boolean(c.allowGuestEntry); c.allowGuestGifts = Boolean(c.allowGuestGifts); c.allowGifts = Boolean(c.allowGifts); c.allowChat = Boolean(c.allowChat); c.welcomeMessage = typeof c.welcomeMessage==='string'&&c.welcomeMessage.trim()?c.welcomeMessage:DEFAULT_ROOM_CONFIG.welcomeMessage; c.roomTitleArabic = typeof c.roomTitleArabic==='string'?c.roomTitleArabic:''; return c; };
 if (!read('rooms-config:global')) write('rooms-config:global', DEFAULT_ROOM_CONFIG); const getRoomConfig = (room='') => { const g = read('rooms-config:global') || DEFAULT_ROOM_CONFIG; const r = room ? (read('rooms-config:'+room) || {}) : {}; return normalizeRoomConfig({...g,...r}); };
-createServer(async(req,res)=>{
+const server = createServer(async(req,res)=>{
   try {
     if (await centralAdmin.handleRequest(req, res)) return;
     const path=new URL(req.url,'http://localhost').pathname;
@@ -933,4 +940,12 @@ try {
     token.addGrant({roomJoin:true,room,...grant(role),canUpdateOwnMetadata:false});
     return json(res,200,{url:livekitUrl,token:await token.toJwt(),role});
   } catch(e){if(e.retryAfterSeconds)res.setHeader('Retry-After',String(e.retryAfterSeconds));return json(res,e.status||e.statusCode||503,{error:(e.status||e.statusCode)?e.message:'تعذر إتمام الاتصال بالخدمة'});}
-}).listen(Number(env.PORT||3000),'0.0.0.0');
+});
+server.listen(Number(env.PORT||3000),'0.0.0.0',()=>{ backupScheduler.start(); });
+// Clean shutdown: stop scheduling, let an in-flight backup finish, then
+// close HTTP. A hard deadline keeps a hung backup/connection from blocking
+// the platform's restart forever.
+let shuttingDown=false;
+const shutdown=(signal)=>{ if(shuttingDown) return; shuttingDown=true; console.log('[shutdown] '+signal+': stopping backup scheduler and HTTP server'); const force=setTimeout(()=>process.exit(1),25000); force.unref(); server.closeIdleConnections?.(); Promise.allSettled([backupScheduler.stop(),new Promise(resolve=>server.close(()=>resolve()))]).then(()=>{ clearTimeout(force); process.exit(0); }); };
+process.on('SIGTERM',()=>shutdown('SIGTERM'));
+process.on('SIGINT',()=>shutdown('SIGINT'));
