@@ -94,6 +94,27 @@ class HalaaRemoteConfigController extends ChangeNotifier {
     return true;
   }
 
+  Future<bool> applyUnifiedBootstrap(Map<String, dynamic> body) async {
+    final cfg = body['config'];
+    if (cfg is! Map) return false;
+    final value = cfg['value'];
+    if (value is! Map) return false;
+    final version = (cfg['version'] as num?)?.toInt() ?? 0;
+    // Control-center publication is authoritative even when legacy config
+    // version is unchanged, so accept equal version with changed payload.
+    if (version < _version) return false;
+    if (version == _version && jsonEncode(value) == jsonEncode(_config)) return false;
+    _version = version == 0 ? _version : version;
+    _config = Map<String, dynamic>.from(value);
+    _loaded = true;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_cacheKey, jsonEncode({'version': _version, 'value': _config}));
+    } catch (_) {}
+    return true;
+  }
+
   Future<bool> refreshIfNewer([int? expectedVersion]) async {
     if (expectedVersion != null && expectedVersion <= _version) {
       return false;
@@ -106,13 +127,7 @@ class HalaaRemoteConfigController extends ChangeNotifier {
       final res = await http.get(uri).timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return false;
       final body = jsonDecode(res.body) as Map<String, dynamic>;
-      final cfg = body['config'] as Map<String, dynamic>?;
-      if (cfg == null) return false;
-      final incomingVersion = (cfg['version'] as num?)?.toInt() ?? 0;
-      final value = cfg['value'];
-      if (value is Map<String, dynamic>) {
-        return await applyRemotePayload(incomingVersion: incomingVersion, value: value);
-      }
+      return await applyUnifiedBootstrap(body);
     } catch (_) {
       // Keep last known good config on network failure
     }

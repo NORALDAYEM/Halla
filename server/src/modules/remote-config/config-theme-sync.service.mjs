@@ -129,6 +129,8 @@ export class CentralControlSyncService {
     return syncEvt;
   }
 
+  emitExternal(event, resourceId='app') { return this._emitSyncEvent({event, resourceId}); }
+
   subscribe(listener) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

@@ -96,6 +96,10 @@ class HalaaCentralAdminApi {
   Future<Map<String, dynamic>> commerceWrite(String section, Map<String, dynamic> data) =>
       _send('POST', '/api/v1/admin/commerce/$section', data);
 
+  Future<Map<String, dynamic>> unifiedBootstrap() => _get('/api/v1/app/bootstrap');
+  Future<Map<String, dynamic>> controlCenter() => _get('/api/v1/admin/control-center');
+  Future<Map<String, dynamic>> controlCenterWrite(String method, String path, Map<String, dynamic> body) =>
+      _send(method, '/api/v1/admin/control-center$path', body);
   Future<Map<String, dynamic>> fetchSyncStatus() => _get('/api/v1/admin/sync/status');
   Future<Map<String, dynamic>> fetchPermissions() => _get('/api/v1/admin/permissions');
   Future<Map<String, dynamic>> fetchConfig() => _get('/api/v1/admin/config');
@@ -288,6 +292,7 @@ return _get(p.isEmpty ? '/api/users' : '/api/users?${p.join('&')}');
     }) async {
     final req = http.Request(method, _secureUri(path));
     req.headers.addAll(_headers());
+    if (payload['reason'] != null) req.headers['x-admin-reason'] = '${payload['reason']}';
     req.body = jsonEncode(payload);
     final streamed = await req.send().timeout(_requestTimeout);
     final res = await http.Response.fromStream(streamed).timeout(_requestTimeout);

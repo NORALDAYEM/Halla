@@ -33,6 +33,7 @@ class SupabaseAuthService {
   bool get isCentralAdminSession => currentSession == null && _adminRoomSession != null;
   bool get isSignedIn => currentSession != null || _adminRoomSession != null;
   String? get centralAdminUsername => _adminRoomSession?['username']?.toString();
+  Future<String?> unifiedAccessToken() async => currentSession?.accessToken ?? (_adminRoomSession == null ? null : _adminAccessToken());
   String? get currentUserId => currentUser?.id ?? _adminRoomSession?['adminId']?.toString();
 
   Future<void> signOut() async {

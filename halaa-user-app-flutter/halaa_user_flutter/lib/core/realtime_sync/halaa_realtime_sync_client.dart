@@ -3,19 +3,21 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../remote_config/halaa_remote_config_controller.dart';
 import '../dynamic_theme/halaa_dynamic_theme_controller.dart';
+import '../unified/halaa_unified_app_state.dart';
 
 const String kHalaaCentralServerUrl = String.fromEnvironment('HALAA_SERVER_URL', defaultValue: 'https://halla-server.onrender.com');
 
 /// Real-Time Sync Client for Halaa User App (Sections 20, 21, 22).
-/// - Connects via Server-Sent Events (`/api/v1/sync/stream`) using standard `package:http`
+/// - Connects via Server-Sent Events (`/api/v1/app/events/stream`) using standard `package:http`
 /// - Reconnects automatically with backoff and pulls missed events via `sinceVersion`
-/// - Sends delivery acknowledgments to `/api/v1/sync/ack`
+/// - Sends delivery acknowledgments to `/api/v1/app/events/ack`
 /// - Updates only affected controllers (zero full-app restart or flicker)
 class HalaaRealtimeSyncClient {
   final String serverBaseUrl;
   final String deviceId;
   final HalaaRemoteConfigController configController;
   final HalaaDynamicThemeController themeController;
+  final HalaaUnifiedAppState? unifiedState;
 
   int _lastGlobalVersion = 0;
   bool _running = false;
@@ -26,6 +28,7 @@ class HalaaRealtimeSyncClient {
     required this.deviceId,
     required this.configController,
     required this.themeController,
+    this.unifiedState,
   });
 
   bool _isAllowedUri(Uri uri) =>
@@ -39,6 +42,7 @@ class HalaaRealtimeSyncClient {
     await Future.wait([
       configController.loadCached(),
       themeController.loadCached(),
+      if (unifiedState != null) unifiedState!.loadCached(),
     ]);
 
     // 2. Sync latest snapshot from central server
@@ -55,12 +59,19 @@ class HalaaRealtimeSyncClient {
   }
 
   Future<void> syncMissedAndBootstrap() async {
-    await Future.wait([
-      configController.refreshIfNewer(),
-      themeController.refreshIfNewer(),
-    ]);
+    final bootstrap = await unifiedState?.refresh();
+    if (bootstrap != null) {
+      await Future.wait([
+        configController.applyUnifiedBootstrap(bootstrap),
+        themeController.applyUnifiedBootstrap(bootstrap),
+      ]);
+      final v = (bootstrap['globalVersion'] as num?)?.toInt() ?? 0;
+      if (v > _lastGlobalVersion) _lastGlobalVersion = v;
+    } else if (unifiedState == null) {
+      await Future.wait([configController.refreshIfNewer(), themeController.refreshIfNewer()]);
+    }
 
-    final uri = Uri.parse('$serverBaseUrl/api/v1/sync/events?sinceVersion=$_lastGlobalVersion');
+    final uri = Uri.parse('$serverBaseUrl/api/v1/app/events?sinceVersion=$_lastGlobalVersion');
     if (!_isAllowedUri(uri)) return;
     try {
       final res = await http.get(uri).timeout(const Duration(seconds: 8));
@@ -86,12 +97,11 @@ class HalaaRealtimeSyncClient {
     final type = (event['event'] ?? '').toString();
     switch (type) {
       case 'theme.updated':
-        await themeController.refreshIfNewer();
-        break;
       case 'config.updated':
       case 'feature.updated':
       case 'maintenance.updated':
-        await configController.refreshIfNewer();
+      case 'roles.updated':
+        await syncMissedAndBootstrap();
         break;
       default:
         break;
@@ -105,7 +115,7 @@ class HalaaRealtimeSyncClient {
   }
 
   Future<void> _acknowledge(String eventId, int appliedVersion) async {
-    final uri = Uri.parse('$serverBaseUrl/api/v1/sync/ack');
+    final uri = Uri.parse('$serverBaseUrl/api/v1/app/events/ack');
     if (!_isAllowedUri(uri)) return;
     try {
       await http
@@ -127,7 +137,7 @@ class HalaaRealtimeSyncClient {
   Future<void> _connectLoop() async {
     int backoffSeconds = 2;
     while (_running) {
-      final uri = Uri.parse('$serverBaseUrl/api/v1/sync/stream');
+      final uri = Uri.parse('$serverBaseUrl/api/v1/app/events/stream');
       if (!_isAllowedUri(uri)) return;
       try {
         _streamClient?.close();
