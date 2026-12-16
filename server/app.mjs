@@ -155,7 +155,7 @@ async function body(req) {
   try { return JSON.parse(Buffer.concat(chunks).toString()); } catch { fail(400,'بيانات غير صالحة'); }
 }
 function roomRole(user,room) {
-  if (user.app_metadata?.halaa_admin === true || read('room:'+room)?.owner===user.id) return 'owner';
+  if (user.app_metadata?.halaa_admin === true || read('room:'+room)?.owner===user.id || db.prepare('SELECT owner_user_id FROM rooms WHERE room_id = ?').get(room)?.owner_user_id===user.id) return 'owner';
   const assigned = user.app_metadata?.halaa_rooms?.[room];
   if (assigned==='owner'||assigned==='moderator') return assigned;
   const override=read('role:'+room+':'+user.id);
@@ -207,7 +207,7 @@ export function validAd(a) {
     && Number.isInteger(a.imageIndex) && a.imageIndex>=0 && a.imageIndex<4
     && ['start','end'].every(k=>a[k]===null || Number.isFinite(a[k])) && (a.start===null || a.end===null || a.start<a.end);
 }
-const validRoom = room => typeof room === 'string' && (roomIds.has(room) || Boolean(read('room:'+room)));
+const validRoom = room => typeof room === 'string' && (roomIds.has(room) || Boolean(read('room:'+room)) || Boolean(db.prepare("SELECT 1 FROM rooms WHERE room_id = ? AND status = 'active'").get(room)));
 const backupService = new SqliteBackupService({
   db,
   storage: {
@@ -267,6 +267,7 @@ const centralAdmin = createCentralAdminSystem({
   secretVault,
   identity,
   guestIdentity,
+  roomOwner(roomId) { return read('room:'+roomId)?.owner || db.prepare('SELECT owner_user_id FROM rooms WHERE room_id = ?').get(roomId)?.owner_user_id || null; },
   ledgerStorage:{atomic:fn=>giftRepository.atomic(fn),load:()=>read('finance:ledger'),save:value=>write('finance:ledger',value)},
   manageVoiceRoom(data) {
     if(!validRoom(data.room)) fail(404,'الغرفة غير موجودة');
@@ -406,7 +407,7 @@ if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_r
       if(centralAdmin.controlSync.getCurrentConfig().value.features.voiceRooms===false) fail(503,'الغرف متوقفة مؤقتاً للصيانة');
       const data=await body(req);
       const room=data.room ?? (typeof data.roomID==='string' ? data.roomID.replace(/^halaa_/,'') : '');
-      if(typeof room!=='string'||!room||(!roomIds.has(room)&&!read('room:'+room))) fail(404,'الغرفة غير موجودة');
+      if(typeof room!=='string'||!room||!validRoom(room)) fail(404,'الغرفة غير موجودة');
       const roomCfg=getRoomConfig(room);
       const roomID='halaa_'+room, userID=user.id;
       const providerRoomID=zegoRoomId(room);
@@ -829,6 +830,9 @@ try {
     const roomName = data.title_ar || data.title || data.name;
     if (typeof roomName !== 'string' || !roomName.trim() || roomName.trim().length > 64) fail(400, 'Room name must contain 1 to 64 characters');
     let micCount = 8;
+    // Every registered user may create their own room; ensure the local
+    // profile exists first (username-only accounts may not be synced yet).
+    try { const meta = user.user_metadata || {}; upsertUser(db, { id: userId, username: meta.username || meta.full_name || user.email || userId, display_name: meta.full_name || meta.nickname || meta.username || user.email || userId, email: user.email || null, phone: user.phone || null }); } catch {}
     if (user.app_metadata?.halaa_admin === true) {
       await requireRbac('voice_rooms', 'create');
     } else {
@@ -845,7 +849,7 @@ try {
         micCount = requestedMicCount;
       }
     }
-    return json(res, 200, createOrUpdatePrivateRoom(db, {
+    const createdRoom = createOrUpdatePrivateRoom(db, {
       owner_user_id: userId,
       title_ar: roomName.trim(),
       description: typeof data.description === 'string' ? data.description.trim() : '',
@@ -853,7 +857,13 @@ try {
       privacy: 'private',
       max_members: data.max_members ?? data.maxMembers ?? 20,
       mic_count: micCount,
-    }));
+    });
+    // Register as a live voice room so token/seat/owner checks work at once.
+    write('room:'+createdRoom.room_id, { id: createdRoom.room_id, title: createdRoom.title_ar, category: createdRoom.category, owner: userId });
+    write('rooms-config:'+createdRoom.room_id, { micCount, allowGuestMic: false, allowGuestEntry: true });
+    const voiceRoom = centralAdmin.voiceRoom(createdRoom.room_id);
+    Object.assign(voiceRoom, { name: createdRoom.title_ar, ownerId: userId, description: createdRoom.description || voiceRoom.description, category: createdRoom.category, accessMode: 'public', micCount, directSeatEnabled: true, requireSeatApproval: false, lockedSeats: [] });
+    return json(res, 201, { ...createdRoom, id: createdRoom.room_id, title: createdRoom.title_ar, owner: userId });
   }
   if (req.method === 'POST' && path === '/rooms/members') {
     const data = await body(req);

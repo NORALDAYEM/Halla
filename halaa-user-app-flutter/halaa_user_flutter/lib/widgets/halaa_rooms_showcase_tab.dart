@@ -5,9 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'halaa_adaptive_image.dart';
 class HalaaRoomsShowcaseTab extends StatefulWidget {
-  const HalaaRoomsShowcaseTab({super.key, required this.serverEndpoint, required this.openRoom});
+  const HalaaRoomsShowcaseTab({super.key, required this.serverEndpoint, required this.openRoom, this.accessToken});
   final String serverEndpoint;
   final void Function(String id, String title) openRoom;
+  final Future<String> Function()? accessToken;
   @override
   State<HalaaRoomsShowcaseTab> createState() => _HalaaRoomsShowcaseTabState();
 }
@@ -293,6 +294,30 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
     }).toList();
   }
 
+
+  Future<void> _createMyRoom() async {
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('إنشاء غرفتي الخاصة'),
+      content: TextField(controller: ctrl, autofocus: true, decoration: const InputDecoration(hintText: 'اسم الغرفة')),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('إنشاء ودخول'))],
+    ));
+    if (name == null || name.isEmpty || !mounted) return;
+    try {
+      final token = await widget.accessToken?.call();
+      if (token == null || token.isEmpty) throw StateError('سجّل الدخول أولاً لإنشاء غرفتك');
+      final base = widget.serverEndpoint.trim().replaceAll(RegExp(r'/+$'), '');
+      final res = await http.post(Uri.parse('$base/rooms/private'), headers: {'content-type': 'application/json', 'authorization': 'Bearer $token'}, body: jsonEncode({'name': name, 'maxMembers': 50})).timeout(const Duration(seconds: 20));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode >= 300) throw StateError('${data['error'] ?? 'تعذر إنشاء الغرفة'}');
+      final id = '${data['room_id'] ?? data['id'] ?? ''}';
+      if (id.isEmpty) throw StateError('تعذر إنشاء الغرفة');
+      if (mounted) widget.openRoom(id, name);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Bad state: ', ''))));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -320,6 +345,8 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
               ],
             ),
           ),
+          const SizedBox(height: 12),
+          FilledButton.icon(onPressed: _createMyRoom, icon: const Icon(Icons.add_home_work_rounded), label: const Text('إنشاء غرفتي الخاصة')),
           const SizedBox(height: 12),
           _buildEventBanner(cs),
           const SizedBox(height: 12),

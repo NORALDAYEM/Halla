@@ -104,14 +104,22 @@ test('admin user APIs and RBAC endpoints enforce authorization and persist grant
   const memberRoom = await request('/rooms/private', {
     token: 'member', method: 'POST', data: { name: 'My room', description: 'Room description', maxMembers: 30, owner_user_id: 'root' },
   });
-  assert.equal(memberRoom.status, 200);
+  assert.equal(memberRoom.status, 201);
   const memberRoomBody = await memberRoom.json();
   assert.equal(memberRoomBody.owner_user_id, 'member');
   assert.equal(memberRoomBody.description, 'Room description');
   assert.equal(memberRoomBody.max_members, 30);
   assert.equal((await request('/rooms/private', { token: 'member', method: 'POST', data: { name: 'Second room' } })).status, 409);
+  // Owner can enter own room, take host seat, then token can publish.
+  const ownToken = await (await request('/api/zego-token', { token: 'member', method: 'POST', data: { room: memberRoomBody.room_id } })).json();
+  assert.equal(ownToken.role, 'owner'); assert.equal(ownToken.canPublish, true);
+  assert.equal((await request('/api/seat', { token: 'member', method: 'POST', data: { room: memberRoomBody.room_id, action: 'take', index: 0 } })).status, 200);
+  // Registered member can take a normal seat in a public room and publish.
+  assert.equal((await request('/api/seat', { token: 'member', method: 'POST', data: { room: 'r1', action: 'take', index: 1 } })).status, 200);
+  const speakerToken = await (await request('/api/zego-token', { token: 'member', method: 'POST', data: { room: 'r1' } })).json();
+  assert.equal(speakerToken.role, 'speaker'); assert.equal(speakerToken.canPublish, true);
   const rootRoomResponse = await request('/rooms/private', { token: 'root', method: 'POST', data: { name: 'Root room', maxMembers: 2 } });
-  assert.equal(rootRoomResponse.status, 200);
+  assert.equal(rootRoomResponse.status, 201);
   const rootRoom = await rootRoomResponse.json();
   assert.equal((await request('/rooms/members', {
     token: 'member', method: 'POST', data: { room_id: rootRoom.room_id, user_id: 'member', role: 'moderator' },
