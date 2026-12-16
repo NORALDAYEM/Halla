@@ -8,6 +8,7 @@ import { initUsersDb, upsertUser, getUserFullProfile, listUsers, updateUser, set
 import { isIdriveConfigured, getIdriveConfig, uploadToIdrive, getFromIdrive, deleteFromIdrive, listFromIdrive } from './idrive-storage.mjs';
 import { initHalaaCoreDb, loginWithIdentity, linkExternalAccount, unlinkExternalAccount, getMeProfile, getWalletBalance, getWalletTransactions, transferGold, adminAdjustGold, getLevelProgress, addUserXp, upsertLevelRule, listBadges, getUserBadges, purchaseBadge, adminGrantBadge, adminRevokeBadge, upsertBadge, createOrUpdatePrivateRoom, getUserRooms, manageRoomMember, getAdminDashboardSummary, getAuditLogs } from './src/halaa-core-db.mjs';
 import { initAdminRbacDb, getRbacCatalog, listRoles, createOrUpdateRole, cloneRole, compareRoles, deleteRole, assignScopedRole, checkAdminPermission, freezeAdminAccount, listFeatureFlags, setFeatureFlag, getEconomySettings, updateEconomySettings, listTasks, upsertTask, listFrames, upsertFrame, addUserRestriction, listUserRestrictions, setRoomPermission, getRemoteConfig, setRemoteConfig } from './src/halaa-admin-rbac-db.mjs';
+import { RateLimiter, clientIp as resolveClientIp, createGuestSession, detectMediaType, rateLimitError, timingSafeStringEqual, verifyGuestSession } from './src/security/http-security.mjs';
 import { initUnifiedAuthDb, assertUserNotRestricted, syncVerifiedIdentity, loginUnified, isLoginMethodEnabled, normalizeUsername, maskIdentifier, checkBruteForceLock, recordFailedLoginAttempt, clearFailedLoginAttempts, logLoginAttempt, listUserSessions, revokeAuthSession, revokeAllUserSessions, issueVerificationCode, completeAccountRecovery, adminGetAuthOverview, adminSearchUsersByAnyIdentifier, adminSetAuthSetting, adminRestrictUser, adminGetLoginStats } from './src/modules/unified-auth/unified-auth-service.mjs';
 const env = process.env;
 const zegoAppId = Number(env.ZEGO_APP_ID || 828861219);
@@ -48,7 +49,19 @@ db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT N
 initUsersDb(db); initUnifiedAuthDb(db);
 initHalaaCoreDb(db);
 initAdminRbacDb(db); const unifiedAuthStatus = (err) => { const c = err?.code || ''; if (['USER_RESTRICTED', 'LOGIN_METHOD_DISABLED', 'FORBIDDEN'].includes(c)) return 403; if (['INVALID_CREDENTIALS', 'UNAUTHORIZED'].includes(c)) return 401; if (['ACCOUNT_TEMPORARILY_LOCKED', 'TOO_MANY_ATTEMPTS', 'RATE_LIMITED'].includes(c)) return 429; if (['CONFLICT', 'IDENTITY_ALREADY_LINKED'].includes(c)) return 409; return err?.status || err?.statusCode || 400; }; const withUnifiedAuth = async (fn) => { try { return await fn(); } catch (err) { if (!err.status && !err.statusCode) err.status = unifiedAuthStatus(err); throw err; } };
-function clientIp(req) { const xff = req.headers['x-forwarded-for']; if (xff) return String(Array.isArray(xff) ? xff[0] : xff).split(',')[0].trim(); const real = req.headers['x-real-ip'] || req.headers['cf-connecting-ip']; if (real) return String(real).trim(); return req.socket?.remoteAddress || ''; }
+const clientIp = (req) => resolveClientIp(req);
+const guestSessionSecret = env.HALAA_GUEST_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+if (!env.HALAA_GUEST_SESSION_SECRET) console.warn('HALAA_GUEST_SESSION_SECRET is not set; guest sessions will reset on restart. Set a stable 32+ character secret in production.');
+const guestSessionLimiter = new RateLimiter({ limit: 30, windowMs: 60_000 });
+const roomTokenLimiter = new RateLimiter({ limit: 120, windowMs: 60_000 });
+const seatLimiter = new RateLimiter({ limit: 120, windowMs: 60_000 });
+const giftLimiter = new RateLimiter({ limit: 30, windowMs: 60_000 });
+const mediaUploadLimiter = new RateLimiter({ limit: 30, windowMs: 60_000 });
+function enforceRateLimit(limiter, key) {
+  const result = limiter.check(key);
+  if (!result.allowed) throw rateLimitError(result);
+}
+
 const read = key => JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value ?? 'null');
 const write = (key, value) => db.prepare('INSERT OR REPLACE INTO settings VALUES (?,?)').run(key, JSON.stringify(value));
 const authReady = Boolean(env.SUPABASE_URL && env.SUPABASE_PUBLISHABLE_KEY);
@@ -97,10 +110,13 @@ async function identity(req) {
 }
 async function guestIdentity(req) {
   if ((req.headers.authorization || '').startsWith('Bearer ')) return identity(req);
-  const raw = String(req.headers['x-guest-id'] || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-  const id = raw ? (raw.startsWith('guest_') ? raw : 'guest_' + raw) : 'guest_' + crypto.randomBytes(6).toString('hex');
-  return { id, isGuest: true, user_metadata: { nickname: 'Guest' } };
+  const guest = verifyGuestSession(String(req.headers['x-guest-token'] || ''), { secret: guestSessionSecret });
+  if (!guest) fail(401, 'جلسة الضيف غير صالحة أو منتهية');
+  const claimed = String(req.headers['x-guest-id'] || '').trim();
+  if (claimed && claimed !== guest.id) fail(401, 'جلسة الضيف غير صالحة أو منتهية');
+  return guest;
 }
+
 async function body(req) {
   const chunks=[]; let bytes=0;
   for await (const c of req) { bytes+=c.length; if(bytes>16384) fail(413,'الطلب كبير'); chunks.push(c); }
@@ -152,7 +168,7 @@ function zegoUserName(name, userId) {
   value = value.replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 32);
   return value || `member_${zegoUserId(userId).slice(-8)}`;
 }
-const json=(res,status,data)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(data));};
+const json=(res,status,data)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(data));};
 export function validAd(a) {
   if (!a || typeof a.enabled!=='boolean' || !['gold','diamond','shimmer','none'].includes(a.effect) || !['zoom','fade','pulse','static'].includes(a.motion)) return false;
   return ['title','subtitle','badge','cta'].every(k=>typeof a[k]==='string'&&a[k].trim().length>0&&a[k].length<=180)
@@ -188,7 +204,7 @@ if (centralAdmin.superOwner?.id) {
     });
   }
 }
-const DEFAULT_ROOM_CONFIG = {micCount:9,roomLevel:1,levels:DEFAULT_ROOM_LEVELS,allowGuestMic:true,allowGuestEntry:true, allowGuestGifts:true,allowGifts:true,allowChat:true,welcomeMessage:'أهلاً بكم في غرفة هلاا الصوتية',roomTitleArabic:''};
+const DEFAULT_ROOM_CONFIG = {micCount:9,roomLevel:1,levels:DEFAULT_ROOM_LEVELS,allowGuestMic:false,allowGuestEntry:true, allowGuestGifts:false,allowGifts:true,allowChat:true,welcomeMessage:'أهلاً بكم في غرفة هلاا الصوتية',roomTitleArabic:''};
 const normalizeRoomConfig = (raw={}) => { const c = {...DEFAULT_ROOM_CONFIG,...(raw&&typeof raw==='object'?raw:{})}; const m = Number(c.micCount), l = Number(c.roomLevel); c.micCount = Number.isInteger(m)?Math.min(16,Math.max(2,m)):9; c.roomLevel = Number.isInteger(l)?Math.min(10,Math.max(1,l)):1; c.levels = Array.isArray(c.levels)&&c.levels.length?c.levels:DEFAULT_ROOM_LEVELS; c.allowGuestMic = Boolean(c.allowGuestMic); c.allowGuestEntry = Boolean(c.allowGuestEntry); c.allowGuestGifts = Boolean(c.allowGuestGifts); c.allowGifts = Boolean(c.allowGifts); c.allowChat = Boolean(c.allowChat); c.welcomeMessage = typeof c.welcomeMessage==='string'&&c.welcomeMessage.trim()?c.welcomeMessage:DEFAULT_ROOM_CONFIG.welcomeMessage; c.roomTitleArabic = typeof c.roomTitleArabic==='string'?c.roomTitleArabic:''; return c; };
 if (!read('rooms-config:global')) write('rooms-config:global', DEFAULT_ROOM_CONFIG); const getRoomConfig = (room='') => { const g = read('rooms-config:global') || DEFAULT_ROOM_CONFIG; const r = room ? (read('rooms-config:'+room) || {}) : {}; return normalizeRoomConfig({...g,...r}); };
 createServer(async(req,res)=>{
@@ -215,7 +231,7 @@ createServer(async(req,res)=>{
         return user.id;
       }
       const secret = env.HALAA_ADMIN_SECRET;
-      if (secret && req.headers['x-admin-secret'] === secret) return 'admin_secret';
+      if (env.HALAA_ALLOW_SHARED_ADMIN_SECRET === 'true' && timingSafeStringEqual(String(req.headers['x-admin-secret'] || ''), secret || '')) return 'admin_secret';
       fail(403, 'Forbidden');
     };
     const requireRbac = async (section, operation, scope = {}) => {
@@ -229,16 +245,16 @@ createServer(async(req,res)=>{
       res.setHeader('Access-Control-Allow-Origin',req.headers.origin);
       res.setHeader('Vary','Origin');
       if(req.method==='OPTIONS'){
-        res.writeHead(204,{'Access-Control-Allow-Methods':'GET, POST, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, x-guest-id'});
+        res.writeHead(204,{'Access-Control-Allow-Methods':'GET, POST, PATCH, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, x-guest-id, x-guest-token, Idempotency-Key'});
         return res.end();
       }
     }
     const MEDIA_CATEGORIES = ['badges', 'gifts', 'mic-shapes', 'mic-backgrounds', 'rooms', 'backgrounds', 'avatars', 'moments', 'files'];
     const isSafeMediaKey = (key) => typeof key === 'string' && key.startsWith('app-media/') && key.length > 10 && !key.includes('..') && !key.includes('\\') && !key.includes('\0');
     if(req.method === 'GET' && path === '/api/media/status') { await requireRbac('content', 'view'); const cfg = getIdriveConfig(); return json(res, 200, { configured: isIdriveConfigured(), bucket: cfg.bucket, region: cfg.region, endpoint: cfg.endpoint, categories: MEDIA_CATEGORIES }); }
-    if(req.method === 'POST' && path === '/api/media/upload') { await requireRbac('content', 'create'); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); const chunks = []; let bytes = 0; for await (const c of req) { bytes += c.length; if (bytes > 26214400) fail(413, 'Payload too large'); chunks.push(c); } let data; try { data = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { fail(400, 'Invalid JSON'); } const category = typeof data.category === 'string' ? data.category.trim() : ''; if (!MEDIA_CATEGORIES.includes(category)) return json(res, 400, { error: 'Invalid category' }); let rawB64 = typeof data.dataBase64 === 'string' ? data.dataBase64.trim() : ''; if (!rawB64) return json(res, 400, { error: 'Missing dataBase64' }); let detectedType = ''; const m = rawB64.match(/^data:([^;]+);base64,(.*)$/i); if (m) { detectedType = m[1]; rawB64 = m[2]; } const buf = Buffer.from(rawB64, 'base64'); if (!buf.length) return json(res, 400, { error: 'Empty file data' }); const rawName = typeof data.filename === 'string' && data.filename.trim() ? data.filename.trim() : 'file'; const safeName = rawName.replace(/\.{2,}/g, '.').replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^[._]+/, '') || 'file'; const contentType = (typeof data.contentType === 'string' && data.contentType.trim()) || detectedType || 'application/octet-stream'; const key = 'app-media/' + category + '/' + Date.now() + '-' + safeName; await uploadToIdrive({ key, body: buf, contentType }); return json(res, 200, { ok: true, key, category, filename: safeName, contentType, size: buf.length, url: '/api/media/file/' + key }); }
+    if(req.method === 'POST' && path === '/api/media/upload') { const { adminId } = await requireRbac('content', 'create'); enforceRateLimit(mediaUploadLimiter, adminId); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); const chunks = []; let bytes = 0; for await (const c of req) { bytes += c.length; if (bytes > 14_000_000) fail(413, 'Payload too large'); chunks.push(c); } let data; try { data = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { fail(400, 'Invalid JSON'); } const category = typeof data.category === 'string' ? data.category.trim() : ''; if (!MEDIA_CATEGORIES.includes(category)) return json(res, 400, { error: 'Invalid category' }); let rawB64 = typeof data.dataBase64 === 'string' ? data.dataBase64.trim() : ''; if (!rawB64) return json(res, 400, { error: 'Missing dataBase64' }); const m = rawB64.match(/^data:([^;]+);base64,(.*)$/i); if (m) rawB64 = m[2]; if (!/^[A-Za-z0-9+/=\s]+$/.test(rawB64)) return json(res, 400, { error: 'Invalid base64' }); const buf = Buffer.from(rawB64, 'base64'); if (!buf.length) return json(res, 400, { error: 'Empty file data' }); if (buf.length > 10_000_000) fail(413, 'File too large'); const detected = detectMediaType(buf); if (!detected) return json(res, 415, { error: 'Unsupported media type' }); const rawName = typeof data.filename === 'string' && data.filename.trim() ? data.filename.trim() : 'file'; const baseName = rawName.replace(/\.[^.]*$/, '').replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^[._]+/, '').slice(0, 80) || 'file'; const safeName = `${baseName}.${detected.ext}`; const key = 'app-media/' + category + '/' + Date.now() + '-' + crypto.randomBytes(8).toString('hex') + '-' + safeName; await uploadToIdrive({ key, body: buf, contentType: detected.mime }); return json(res, 200, { ok: true, key, category, filename: safeName, contentType: detected.mime, size: buf.length, url: '/api/media/file/' + key }); }
     if (req.method === 'GET' && path === '/api/media/list') { await requireRbac('content', 'view'); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); const cat = (new URL(req.url, 'http://localhost').searchParams.get('category') || '').trim(); if (cat && !MEDIA_CATEGORIES.includes(cat)) return json(res, 400, { error: 'Invalid category' }); const prefix = cat ? 'app-media/' + cat + '/' : 'app-media/'; const listed = await listFromIdrive(prefix); const files = (listed.items || []).filter((i) => isSafeMediaKey(i.key)).map((i) => ({ ...i, url: '/api/media/file/' + i.key })); return json(res, 200, { ok: true, prefix, files }); }
-    if(req.method === 'GET' && path.startsWith('/api/media/file/')) { let key = ''; try { key = decodeURIComponent(path.slice('/api/media/file/'.length)); } catch { return json(res, 400, { error: 'Invalid key' }); } if (!isSafeMediaKey(key)) return json(res, 403, { error: 'Forbidden media path' }); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); try { const file = await getFromIdrive(key); res.writeHead(200, { 'Content-Type': file.contentType || 'application/octet-stream', 'Content-Length': String(file.body.length), 'Cache-Control': 'public, max-age=31536000' }); return res.end(file.body); } catch (err) { if (String(err?.message || '').includes('(404)')) return json(res, 404, { error: 'File not found' }); return json(res, 502, { error: err?.message || 'IDrive fetch failed' }); } }
+    if(req.method === 'GET' && path.startsWith('/api/media/file/')) { let key = ''; try { key = decodeURIComponent(path.slice('/api/media/file/'.length)); } catch { return json(res, 400, { error: 'Invalid key' }); } if (!isSafeMediaKey(key)) return json(res, 403, { error: 'Forbidden media path' }); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); try { const file = await getFromIdrive(key); const detected = detectMediaType(file.body); if (!detected) return json(res, 415, { error: 'Unsupported media type' }); res.writeHead(200, { 'Content-Type': detected.mime, 'Content-Length': String(file.body.length), 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Content-Disposition': 'inline' }); return res.end(file.body); } catch (err) { if (String(err?.message || '').includes('(404)')) return json(res, 404, { error: 'File not found' }); return json(res, 502, { error: 'IDrive fetch failed' }); } }
     if(req.method === 'DELETE' && path.startsWith('/api/media/file/')) { await requireRbac('content', 'delete'); let key = ''; try { key = decodeURIComponent(path.slice('/api/media/file/'.length)); } catch { return json(res, 400, { error: 'Invalid key' }); } if (!isSafeMediaKey(key)) return json(res, 403, { error: 'Forbidden media path' }); if (!isIdriveConfigured()) return json(res, 503, { error: 'IDrive e2 is not configured' }); await deleteFromIdrive(key); return json(res, 200, { ok: true, deleted: true, key }); }
     if(req.method==='GET' && ['/','/halaa_voice_app.html','/halaa_mobile_screens_showcase.html'].includes(path)){
       const file=path.includes('showcase')?'halaa_mobile_screens_showcase.html':'halaa_voice_app.html';
@@ -248,10 +264,11 @@ createServer(async(req,res)=>{
 if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_rooms','edit');const data=await body(req);const room=typeof data.room==='string'?data.room:(typeof data.roomId==='string'?data.roomId:'');if(room&&!validRoom(room))fail(404,'Room not found');const rawPatch=(data.config&&typeof data.config==='object')?data.config:data;const patch={...rawPatch,micCount:rawPatch.micCount??rawPatch.maxMics,roomLevel:rawPatch.roomLevel??rawPatch.level};if(patch.micCount!==undefined){const m=Number(patch.micCount);if(!Number.isInteger(m)||m<2||m>16)fail(400,'micCount must be between 2 and 16');}if(patch.roomLevel!==undefined){const l=Number(patch.roomLevel);if(!Number.isInteger(l)||l<1||l>10)fail(400,'roomLevel must be between 1 and 10');}for(const k of ['allowGuestMic','allowGuestEntry','allowGuestGifts','allowGifts','allowChat'])if(patch[k]!==undefined&&typeof patch[k]!=='boolean')fail(400,`${k} must be a boolean`);if(patch.welcomeMessage!==undefined&&(typeof patch.welcomeMessage!=='string'||patch.welcomeMessage.length>500))fail(400,'welcomeMessage must be 500 characters or fewer');if(patch.roomTitleArabic!==undefined&&(typeof patch.roomTitleArabic!=='string'||patch.roomTitleArabic.length>100))fail(400,'roomTitleArabic must be 100 characters or fewer');if(patch.levels!==undefined&&(!Array.isArray(patch.levels)||patch.levels.length>10))fail(400,'levels must be an array of at most 10 entries');const key=room?'rooms-config:'+room:'rooms-config:global';const prev=read(key)||(room?{}:DEFAULT_ROOM_CONFIG);const allowed=['micCount','roomLevel','levels','allowGuestMic','allowGuestEntry','allowGuestGifts','allowGifts','allowChat','welcomeMessage','roomTitleArabic'];const next={...prev};for(const k of allowed)if(patch[k]!==undefined)next[k]=patch[k];write(key,room?next:normalizeRoomConfig(next));const cfg=getRoomConfig(room);const response={...cfg,maxMics:cfg.micCount,level:cfg.roomLevel};return json(res,200,{ok:true,room:room||'global',...response,config:response});}
     if(req.method==='GET' && path==='/api/presence')return json(res,200,await presence());
     if(req.method==='GET' && path==='/api/config') return json(res,200,{authUrl:env.SUPABASE_URL||'',publicKey:env.SUPABASE_PUBLISHABLE_KEY||'',voiceReady:voiceReady||zegoReady,zegoAppId,zegoReady,ad:read('homeAd'),rooms:db.prepare("SELECT value FROM settings WHERE key LIKE 'room:%' ORDER BY rowid DESC LIMIT 200").all().map(row=>{const {id,title,category}=JSON.parse(row.value);return {id,title,category};})});
+    if(req.method==='POST' && path==='/api/guest-session') { enforceRateLimit(guestSessionLimiter, clientIp(req) || 'unknown'); return json(res,200,{ok:true,...createGuestSession({secret:guestSessionSecret})}); }
     if(req.method==='GET' && path==='/api/zego/token') return json(res,405,{error:'Use authenticated POST'});
     if(req.method==='POST' && ['/api/zego-token','/api/zego/token'].includes(path)){
       if(!zegoReady) fail(503,'يرجى ضبط متغير ZEGO_SERVER_SECRET في إعدادات الخادم');
-          const user=await guestIdentity(req);
+          const user=await guestIdentity(req); enforceRateLimit(roomTokenLimiter, user.id);
       if(centralAdmin.controlSync.getCurrentConfig().value.features.voiceRooms===false) fail(503,'الغرف متوقفة مؤقتاً للصيانة');
       const data=await body(req);
       const room=data.room ?? (typeof data.roomID==='string' ? data.roomID.replace(/^halaa_/,'') : '');
@@ -277,7 +294,7 @@ if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_r
       return json(res,200,{roomConfig,appID:zegoAppId,roomID,userID,providerRoomID,providerUserID,providerUserName:zegoUserName(userName,userID),role,token,expiresIn:900,userName});
     }
     if(req.method==='POST' && path==='/api/seat') {
-      const user=await guestIdentity(req),data=await body(req);
+      const user=await guestIdentity(req),data=await body(req); enforceRateLimit(seatLimiter, user.id);
       if(!validRoom(data.room)) fail(404,'الغرفة غير موجودة');
       if(read('zego-ban:'+data.room+':'+user.id)) fail(403,'الدخول ممنوع');
       if(!['take','release'].includes(data.action)) fail(400,'عملية غير مدعومة');
@@ -309,7 +326,10 @@ if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_r
         const gifts=[...centralAdmin.ledgerService.idempotencyCache.values()].filter(g=>g.roomId===data.room&&g.giftId).slice(-50);
               return json(res,200,{gifts:[...gifts,...(read('guest-gifts:'+data.room)||[])].slice(-50)});
       }
+      enforceRateLimit(giftLimiter, user.id);
       if(centralAdmin.controlSync.getCurrentConfig().value.features.gifts===false) fail(503,'الهدايا متوقفة مؤقتاً');
+      if(typeof data.giftId!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(data.giftId)) fail(400,'هدية غير صالحة');
+      if(user.isGuest && !getRoomConfig(data.room).allowGuestGifts) fail(403,'هدايا الضيوف غير متاحة في هذه الغرفة');
       if(typeof data.recipientId!=='string'||!read('member:'+data.recipientId)) fail(404,'المستلم غير موجود');
     if(user.isGuest||String(data.recipientId).startsWith('guest_')){
       const key='guest-gifts:'+data.room,list=read(key)||[],idem=typeof data.idempotencyKey==='string'&&data.idempotencyKey?data.idempotencyKey:null;
@@ -796,5 +816,5 @@ try {
     const token=new AccessToken(env.LIVEKIT_API_KEY,env.LIVEKIT_API_SECRET,{identity:user.id,name:String(user.user_metadata?.display_name||'عضو').slice(0,60),ttl:'5m',metadata:JSON.stringify({role})});
     token.addGrant({roomJoin:true,room,...grant(role),canUpdateOwnMetadata:false});
     return json(res,200,{url:env.LIVEKIT_URL,token:await token.toJwt(),role});
-  } catch(e){return json(res,e.status||e.statusCode||503,{error:(e.status||e.statusCode)?e.message:'تعذر إتمام الاتصال بالخدمة'});}
+  } catch(e){if(e.retryAfterSeconds)res.setHeader('Retry-After',String(e.retryAfterSeconds));return json(res,e.status||e.statusCode||503,{error:(e.status||e.statusCode)?e.message:'تعذر إتمام الاتصال بالخدمة'});}
 }).listen(Number(env.PORT||3000),'0.0.0.0');

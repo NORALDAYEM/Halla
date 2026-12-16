@@ -10,6 +10,7 @@ import { GiftCommerce } from './modules/gifts-store/gift-commerce.mjs';
 import { commerceRouter } from './modules/gifts-store/commerce-router.mjs';
 import { CommerceDelivery } from './platform/sqlite-commerce-delivery.mjs';
 import { createUiRegistryRouter } from './modules/ui-registry/ui-registry-router.mjs';
+import { RateLimiter, clientIp } from './security/http-security.mjs';
 
 function sendJson(res, statusCode, body) {
   res.writeHead(statusCode, {
@@ -79,19 +80,24 @@ export function createCentralAdminSystem(options = {}) {
     }
   }
 
-  // Simple sliding-window rate limiter per IP for /api/v1/admin/* & /api/v1/auth/admin/*
-  const rateBuckets = new Map(); let lastRateCleanup = 0;
-  function checkRateLimit(ip, limit = 120, windowMs = 60_000) {
-    const now = Date.now(); if (now - lastRateCleanup >= windowMs) { lastRateCleanup = now; for (const [k, v] of rateBuckets.entries()) { const active = v.filter((t) => now - t < windowMs); if (active.length === 0) rateBuckets.delete(k); else rateBuckets.set(k, active); } }
-    const bucket = rateBuckets.get(ip) || [];
-    const recent = bucket.filter((t) => now - t < windowMs);
-    if (recent.length >= limit) {
+  // Scoped rate limits: public reads and room polling must not share the
+  // admin bucket, and forwarded IPs are trusted only when the deployment
+  // explicitly configures HALAA_TRUSTED_PROXY_HOPS.
+  const adminRateLimiter = new RateLimiter({ limit: 300, windowMs: 60_000 });
+  const adminAuthRateLimiter = new RateLimiter({ limit: 30, windowMs: 60_000 });
+  function checkRateLimit(pathname, ip) {
+    const isAdminAuth = pathname.startsWith('/api/v1/auth/admin/');
+    const isAdmin = pathname.startsWith('/api/v1/admin/')
+      || pathname.startsWith('/api/v1/sync/')
+      || pathname.startsWith('/api/v1/security/');
+    if (!isAdminAuth && !isAdmin) return;
+    const result = (isAdminAuth ? adminAuthRateLimiter : adminRateLimiter).check(`${ip || 'unknown'}`);
+    if (!result.allowed) {
       const err = new Error('TOO_MANY_REQUESTS: Rate limit exceeded');
       err.statusCode = 429;
+      err.retryAfterSeconds = result.retryAfterSeconds;
       throw err;
     }
-    recent.push(now);
-    rateBuckets.set(ip, recent);
   }
 
   function authenticateAdminRequest(req) {
@@ -126,7 +132,7 @@ export function createCentralAdminSystem(options = {}) {
    * so existing routes in server/app.mjs continue working untouched.
    */
   async function handleRequest(req, res) {
-    const url = new URL(req.url || '/', 'http://localhost'); const ip = req.socket?.remoteAddress || 'unknown'; try { checkRateLimit(ip); } catch (err) { sendJson(res, err.statusCode || 429, { ok: false, error: err.message }); return true; }
+    const url = new URL(req.url || '/', 'http://localhost'); const ip = clientIp(req) || 'unknown'; try { checkRateLimit(url.pathname, ip); } catch (err) { if (err.retryAfterSeconds) res.setHeader('Retry-After', String(err.retryAfterSeconds)); sendJson(res, err.statusCode || 429, { ok: false, error: err.message }); return true; }
     if (url.pathname.startsWith('/api/v1/admin/robot/')) {
       authorize(req, 'dashboard.read');
       sendJson(res,503,{ok:false,code:'ROBOT_GATEWAY_UNCONFIGURED',source:'robot.router',observedAt:new Date().toISOString()});

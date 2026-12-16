@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { hashRoomPassword } from '../../security/http-security.mjs';
 
 const DEFAULT_PURPLE_THEME = {
   id: 'halaa_default_purple',
@@ -502,7 +503,7 @@ function hasRoomPermission(room, actor, permKey) {
           const allowed = ['name', 'avatarUrl', 'description', 'category', 'language', 'country', 'welcomeMessage', 'rules', 'accessMode', 'maxMembers', 'micCount', 'micLayout', 'micSize', 'directSeatEnabled', 'requireSeatApproval', 'lockedSeats', 'seatTierRestrictions', 'ownerMicStyle', 'modMicStyle', 'chatPermission', 'allowImagesAndStickers', 'antiSpamIntervalMs', 'bannedWords', 'activeThemeId'];
           for (const key of allowed) if (body[key] !== undefined) room[key] = body[key];
           if (body.micCount !== undefined && ![5, 8, 10, 15, 20].includes(Number(body.micCount))) room.micCount = 5;
-          if (typeof body.password === 'string') room.passwordHash = body.password ? crypto.createHash('sha256').update(body.password).digest('hex') : '';
+          if (typeof body.password === 'string') { if (body.password.length > 128) { sendJson(res, 400, { ok: false, error: 'كلمة مرور الغرفة طويلة جداً' }); return true; } room.passwordHash = body.password ? hashRoomPassword(body.password) : ''; }
           room.updatedAt = new Date().toISOString();
           pushAudit(room, actor, 'update_room_settings', { keys: Object.keys(body) });
           saveState();
