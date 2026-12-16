@@ -69,7 +69,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
       (int _) => _frame,
     );
     _renewTimer = Timer.periodic(
-      const Duration(minutes: 10),
+      const Duration(minutes: 5),
       (_) => unawaited(_renewRoomToken()),
     );
   }
@@ -109,7 +109,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
       if (mounted) setState(() => _renewError = null);
     } catch (_) {
       if (mounted) {
-        setState(() => _renewError = 'تعذّر تحديث الاتصال الصوتي. أعد تحميل الغرفة.');
+        setState(() => _renewError = 'تعذّر تحديث الاتصال الصوتي؛ سنعيد المحاولة تلقائياً.');
       }
     } finally {
       _renewing = false;

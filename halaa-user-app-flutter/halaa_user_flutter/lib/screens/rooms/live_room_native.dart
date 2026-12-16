@@ -48,6 +48,8 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   Map<String, dynamic>? _replyTo;
 
   Timer? _tokenTimer;
+  int _tokenRetry = 0;
+  bool _tokenErrorShown = false;
   Timer? _syncTimer;
   final _chatCtrl = TextEditingController();
   final _chatScroll = ScrollController();
@@ -104,7 +106,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
       if (_jumpLatest == atBottom && mounted) setState(() => _jumpLatest = !atBottom);
     });
     _bootstrap();
-    _tokenTimer = Timer.periodic(const Duration(seconds: 20), (_) => _renewToken());
+    _scheduleTokenRenewal();
     _syncTimer = Timer.periodic(const Duration(seconds: 5), (_) => _syncState());
   }
 
@@ -146,13 +148,49 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
         HalaaRoomThemeCache.saveTheme(_roomId, _theme);
       }
     });
+    final muted = room['mutedMicUsers'];
+    if (muted is List && muted.contains(_userId) && !_selfMuted) {
+      _selfMuted = true;
+      ZegoUIKit().turnMicrophoneOn(false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم كتم الميكروفون من إدارة الغرفة.')),
+        );
+      }
+    }
+    final banned = room['bannedUsers'];
+    if (banned is Map && banned.containsKey(_userId) && mounted) {
+      _releaseSeatWithoutBlocking();
+      Navigator.of(context).maybePop();
+    }
+  }
+
+  void _scheduleTokenRenewal([Duration delay = const Duration(minutes: 10)]) {
+    _tokenTimer?.cancel();
+    _tokenTimer = Timer(delay, () => unawaited(_renewToken()));
   }
 
   Future<void> _renewToken() async {
     try {
-      final data = await widget.renew(); final token = '${data['token'] ?? ''}';
-      if (token.isNotEmpty) ZegoUIKit().renewRoomToken(token);
-    } catch (_) {}
+      final data = await widget.renew();
+      final token = '${data['token'] ?? ''}'.trim();
+      if (token.isEmpty) throw StateError('لم يصل رمز اتصال جديد');
+      await ZegoUIKit().renewRoomToken(token);
+      _tokenRetry = 0;
+      _tokenErrorShown = false;
+      final renewAfter = int.tryParse('${data['renewAfterSeconds'] ?? 600}') ?? 600;
+      _scheduleTokenRenewal(Duration(seconds: renewAfter.clamp(60, 720)));
+    } catch (error) {
+      _tokenRetry++;
+      final delay = Duration(seconds: [15, 30, 60, 120][(_tokenRetry - 1).clamp(0, 3)]);
+      _scheduleTokenRenewal(delay);
+      if (mounted && !_tokenErrorShown) {
+        _tokenErrorShown = true;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذّر تجديد الاتصال الصوتي؛ سنعيد المحاولة تلقائياً.')),
+        );
+      }
+    }
   }
 
   List<ZegoLiveAudioRoomLayoutRowConfig> _seatRows(int count) {
@@ -255,6 +293,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   Future<void> _syncSeatChange(int? index) async {
     try {
       await widget.updateSeat(index);
+      await _renewToken();
     } catch (error) {
       if (!mounted) return;
       if (index != null) {
