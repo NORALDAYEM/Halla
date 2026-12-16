@@ -191,3 +191,20 @@ redirect to `mobile-update.html` (app download). Admin web (`admin/`)
 remains supported. Run `node scripts/check-mobile-only-rooms.mjs` to verify.
 Note: CI still builds the user web bundle, but it can only show the
 download screen; removing that CI step needs the `workflows` permission.
+
+
+## Android emulator room video
+
+The `verify-room` job runs `.github/scripts/record_room_scenario.py` after
+`check_room_entry.py`. It records guest entry (or fills `HALAA_TEST_USERNAME`
+when provided, without a password/secret), entering the room, tapping an
+empty seat and taking/requesting the mic, then uploads
+`emulator-room-video` artifact containing MP4, screenshots and logcat.
+If guest mic is policy-blocked, that state is captured in the video.
+
+Manual workflow step (GitHub App lacks `workflows` permission): in
+`.github/workflows/android-user-release.yml`, after
+`python3 .github/scripts/check_room_entry.py` add
+`python3 .github/scripts/record_room_scenario.py`, then an
+`actions/upload-artifact@v4` step with `if: always()`, name
+`emulator-room-video`, path `emulator-artifacts/`.
