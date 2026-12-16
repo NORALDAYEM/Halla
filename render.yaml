@@ -1,0 +1,73 @@
+# Halla server on Render — prepared 2026-12-16, not yet committed.
+# Place at the repository root. Secrets are prompted in the Render dashboard
+# (sync: false) and are never stored in Git.
+services:
+  - type: web
+    name: halla-server
+    runtime: node
+    plan: starter
+    region: frankfurt
+    # Server reads ../index.html, so build/start from the repo root.
+    buildCommand: cd server && npm ci --omit=dev
+    startCommand: cd server && npm start
+    healthCheckPath: /health
+    numInstances: 1
+    disk:
+      name: halla-data
+      mountPath: /var/data
+      sizeGB: 10
+    envVars:
+      - key: NODE_VERSION
+        value: "22.13.0"
+      - key: HALAA_DB
+        value: /var/data/halaa.sqlite
+      - key: HALAA_BACKUP_RESTORE_DIR
+        value: /var/data/restore
+      - key: HALAA_TRUSTED_PROXY_HOPS
+        value: "1"
+      - key: HALAA_ALLOW_SHARED_ADMIN_SECRET
+        value: "false"
+      - key: HALAA_ALLOW_UNENCRYPTED_BACKUP
+        value: "false"
+      # Set to "true" only after admin TOTP enrollment is done.
+      - key: HALAA_REQUIRE_ADMIN_MFA
+        value: "false"
+      - key: HALAA_GUEST_SESSION_SECRET
+        generateValue: true
+      - key: HALAA_ADMIN_TOKEN_SECRET
+        generateValue: true
+      - key: HALAA_SUPER_OWNER_USER
+        sync: false
+      - key: HALAA_SUPER_OWNER_PASS
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: ZEGO_APP_ID
+        sync: false
+      - key: ZEGO_SERVER_SECRET
+        sync: false
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: IDRIVE_ENDPOINT
+        sync: false
+      - key: IDRIVE_BUCKET
+        sync: false
+      - key: IDRIVE_ACCESS_KEY
+        sync: false
+      - key: IDRIVE_SECRET_KEY
+        sync: false
+      # 32 random bytes, base64 or hex. Store a copy offline; losing it
+      # makes encrypted backups unreadable.
+      - key: HALAA_BACKUP_ENCRYPTION_KEY
+        sync: false
+      # 32 random bytes, base64 or hex.
+      - key: HALAA_ADMIN_MFA_ENCRYPTION_KEY
+        sync: false
+      - key: FCM_SERVICE_ACCOUNT_JSON
+        sync: false
