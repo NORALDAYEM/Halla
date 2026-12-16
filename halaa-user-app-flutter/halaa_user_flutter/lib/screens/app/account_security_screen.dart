@@ -842,6 +842,42 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
     );
   }
 
+
+  Future<void> _deleteAccount() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(widget.isArabic ? 'حذف الحساب نهائياً؟' : 'Delete account permanently?'),
+        content: Text(widget.isArabic
+            ? 'سيُحذف حسابك وبياناتك ولا يمكن التراجع.'
+            : 'Your account and data will be deleted and cannot be restored.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(widget.isArabic ? 'إلغاء' : 'Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: Text(widget.isArabic ? 'حذف نهائي' : 'Delete')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busyAction = true);
+    try {
+      final response = await http
+          .delete(Uri.parse('$_baseUrl/api/account'),
+              headers: await _headers(), body: jsonEncode({'confirm': 'DELETE'}))
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw StateError('delete failed');
+      }
+      if (mounted) {
+        _showSnack(widget.isArabic ? 'تم حذف الحساب' : 'Account deleted');
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    } catch (_) {
+      if (mounted) _showSnack(widget.isArabic ? 'تعذر حذف الحساب' : 'Could not delete account', isError: true);
+    } finally {
+      if (mounted) setState(() => _busyAction = false);
+    }
+  }
+
   Widget _buildSessionsCard(Color turquoise) {
     final sessions = _listOfMaps('activeSessions');
 
@@ -862,6 +898,17 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
               child: Text(
                 widget.isArabic ? 'تسجيل الخروج من الكل' : 'Sign out all',
                 style: TextStyle(color: turquoise, fontSize: 12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              onPressed: _busyAction ? null : _deleteAccount,
+              child: Text(
+                widget.isArabic ? 'حذف الحساب نهائياً' : 'Delete account permanently',
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
               ),
             ),
           ),
