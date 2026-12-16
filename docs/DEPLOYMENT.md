@@ -175,3 +175,8 @@ once with Flutter, review their manifests, then run the check with
 > guard user-app generation with `[ -d android ] ||` / `[ -d ios ] ||`
 > before `flutter create`, and add a step running
 > `node scripts/check-flutter-platforms.mjs` before Flutter analysis.
+> Also replace the inline APK verification in `android-user-release.yml`
+> with `bash scripts/verify-android-installers.sh installers
+> halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml` (same strict
+> checks, but strips CRLF from the pubspec version before comparing
+> versionCode/versionName with `aapt` output).
