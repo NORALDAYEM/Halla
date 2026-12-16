@@ -27,3 +27,14 @@ Release CI advances the published build in `app_version.json`; keep `VERSION.jso
 2. Put `google-services.json` in the Android app folder and `GoogleService-Info.plist` in the iOS Runner; neither file is in this repository yet, so push stays inactive in the client until they are added.
 3. Set `FCM_SERVICE_ACCOUNT_JSON` on the server to the Firebase service-account JSON (secret store only).
 4. Devices register through `POST /api/push/devices`; admins send through `POST /api/push/send` with the notifications RBAC permission. Dead FCM tokens are removed automatically.
+
+## PostgreSQL and Redis foundation
+
+`docker-compose.yml` runs local PostgreSQL 16 and Redis 7. Set `DATABASE_URL` and `REDIS_URL` in the secret store. Copy existing SQLite data with:
+
+```bash
+cd server
+DATABASE_URL=postgres://... HALAA_DB=/path/halaa.sqlite npm run migrate:postgres
+```
+
+The migration is idempotent (`ON CONFLICT DO NOTHING`) and transactional. SQLite remains the live store until the repository layer is cut over table by table and verified; do not point two live writers at both databases.
