@@ -8,6 +8,7 @@ import { initUsersDb, upsertUser, getUserFullProfile, listUsers, updateUser, set
 import { isIdriveConfigured, getIdriveConfig, uploadToIdrive, getFromIdrive, deleteFromIdrive, listFromIdrive } from './idrive-storage.mjs';
 import { initHalaaCoreDb, loginWithIdentity, linkExternalAccount, unlinkExternalAccount, getMeProfile, getWalletBalance, getWalletTransactions, transferGold, adminAdjustGold, getLevelProgress, addUserXp, upsertLevelRule, listBadges, getUserBadges, purchaseBadge, adminGrantBadge, adminRevokeBadge, upsertBadge, createOrUpdatePrivateRoom, getUserRooms, manageRoomMember, getAdminDashboardSummary, getAuditLogs } from './src/halaa-core-db.mjs';
 import { initAdminRbacDb, getRbacCatalog, listRoles, createOrUpdateRole, cloneRole, compareRoles, deleteRole, assignScopedRole, checkAdminPermission, freezeAdminAccount, listFeatureFlags, setFeatureFlag, getEconomySettings, updateEconomySettings, listTasks, upsertTask, listFrames, upsertFrame, addUserRestriction, listUserRestrictions, setRoomPermission, getRemoteConfig, setRemoteConfig } from './src/halaa-admin-rbac-db.mjs';
+import { RoomEventHub } from './src/modules/realtime/room-events.mjs';
 import { PushService } from './src/modules/push/push.service.mjs';
 import { SqliteGiftRepository } from './src/modules/gifts-store/sqlite-gift-repository.mjs';
 import { SqliteBackupService } from './src/modules/backup-recovery/sqlite-backup.service.mjs';
@@ -201,6 +202,7 @@ const CENTRAL_ACTION_RBAC = {
 };
 const giftRepository = new SqliteGiftRepository({ db });
 const pushService = PushService.fromEnv({ db });
+const roomEvents = new RoomEventHub();
 const centralAdmin = createCentralAdminSystem({
   repository: giftRepository,
   read,
@@ -299,6 +301,15 @@ createServer(async(req,res)=>{
     }
     const MEDIA_CATEGORIES = ['badges', 'gifts', 'mic-shapes', 'mic-backgrounds', 'rooms', 'backgrounds', 'avatars', 'moments', 'files'];
     const isSafeMediaKey = (key) => typeof key === 'string' && key.startsWith('app-media/') && key.length > 10 && !key.includes('..') && !key.includes('\\') && !key.includes('\0');
+    if (req.method === 'GET' && path.startsWith('/api/rooms/') && path.endsWith('/events')) {
+      const roomId = decodeURIComponent(path.slice('/api/rooms/'.length, -'/events'.length));
+      if (!validRoom(roomId)) fail(404, 'الغرفة غير موجودة');
+      const user = await guestIdentity(req);
+      if (read('zego-ban:' + roomId + ':' + user.id)) fail(403, 'الدخول ممنوع');
+      const sinceId = Number(req.headers['last-event-id'] || new URL(req.url, 'http://localhost').searchParams.get('since') || 0);
+      roomEvents.subscribe(roomId, req, res, { sinceId: Number.isFinite(sinceId) ? sinceId : 0 });
+      return;
+    }
     if (path === '/api/push/devices' && (req.method === 'POST' || req.method === 'DELETE')) {
       const user = await identity(req);
       const data = await body(req);
@@ -371,6 +382,7 @@ if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_r
         seats[data.index]={userID:user.id,expires:Date.now()+60000};
       }
       write('seats:'+data.room,seats);
+      roomEvents.publish(data.room, 'seats', { seats });
       return json(res,200,{ok:true});
     }
     if(req.method==='GET' && path==='/api/wallet') {
@@ -401,9 +413,11 @@ if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_r
       if(!catalogGift) fail(400,'هدية غير صالحة');
       const gift={id:crypto.randomUUID(),transactionGroup:'guest_'+crypto.randomUUID(),status:'guest_preview',senderId:user.id,recipientId:data.recipientId,giftId:data.giftId,roomId:data.room,effect:catalogGift.effect,idempotencyKey:idem,isGuest:true,createdAt:Date.now()};
       list.push(gift);write(key,list.slice(-100));
+      roomEvents.publish(data.room, 'gift', gift);
       return json(res,200,{ok:true,...gift,gift});
     }
       const receipt=centralAdmin.ledgerService.sendGift({senderId:user.id,recipientId:data.recipientId,giftId:data.giftId,roomId:data.room,idempotencyKey:data.idempotencyKey});
+      roomEvents.publish(data.room, 'gift', receipt);
       return json(res,200,{ok:true,status:'sent',...receipt,wallet:centralAdmin.ledgerService.getWalletSummary(user.id).wallet});
     }
   const assertRolePermissionsDelegable = (permissions, adminId, actorRoleKey) => {

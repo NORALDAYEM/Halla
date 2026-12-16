@@ -26,6 +26,9 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
   Map<String, dynamic> get _roomConfig => (_lastSession?['roomConfig'] is Map) ? Map<String, dynamic>.from(_lastSession!['roomConfig'] as Map) : const <String, dynamic>{};
   bool _boolConfig(String key, {bool fallback = true}) => _roomConfig[key] is bool ? _roomConfig[key] as bool : fallback;
   Timer? _giftPoll;
+  http.Client? _eventClient;
+  bool _eventsRunning = false;
+  int _lastEventId = 0;
   final Set<String> _seenGifts = {};
   bool _giftBaseline = false, _polling = false;
   String _guestId = '';
@@ -46,8 +49,54 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
   @override
   void initState() {
     super.initState();
-    _giftPoll = Timer.periodic(const Duration(seconds: 3), (_) => _pollGifts());
+    _giftPoll = Timer.periodic(const Duration(seconds: 30), (_) => _pollGifts());
+    unawaited(_connectRoomEvents());
   }
+
+  Future<void> _connectRoomEvents() async {
+    if (_eventsRunning) return;
+    _eventsRunning = true;
+    var backoffSeconds = 2;
+    while (mounted && _eventsRunning) {
+      try {
+        final token = await _resolveToken();
+        final base = Uri.parse(widget.serverEndpoint);
+        if (token.isEmpty) await _ensureGuestSession(base);
+        _eventClient?.close();
+        _eventClient = http.Client();
+        final request = http.Request('GET', base.resolve('/api/rooms/${Uri.encodeComponent(widget.roomId)}/events'));
+        request.headers.addAll({
+          'Accept': 'text/event-stream',
+          if (token.isNotEmpty) 'Authorization': 'Bearer $token',
+          if (token.isEmpty) 'X-Guest-Id': _guestId,
+          if (token.isEmpty) 'X-Guest-Token': _guestToken,
+          if (_lastEventId > 0) 'Last-Event-ID': '$_lastEventId',
+        });
+        final response = await _eventClient!.send(request).timeout(const Duration(seconds: 15));
+        if (response.statusCode == 200) {
+          backoffSeconds = 2;
+          await for (final line in response.stream.transform(utf8.decoder).transform(const LineSplitter())) {
+            if (!mounted || !_eventsRunning) break;
+            if (line.startsWith('id:')) _lastEventId = int.tryParse(line.substring(3).trim()) ?? _lastEventId;
+            if (line.startsWith('data:')) {
+              try {
+                final event = jsonDecode(line.substring(5).trim());
+                if (event is Map && event['type'] == 'gift' && event['data'] is Map) {
+                  _giftBaseline = true;
+                  _displayReceipt(Map<String, dynamic>.from(event['data'] as Map));
+                }
+              } catch (_) {}
+            }
+          }
+        }
+      } catch (_) {}
+      if (!mounted || !_eventsRunning) break;
+      await Future.delayed(Duration(seconds: backoffSeconds));
+      backoffSeconds = (backoffSeconds * 2).clamp(2, 30);
+      unawaited(_pollGifts());
+    }
+  }
+
   Future<Map<String, dynamic>> _request(String path, {Map<String, dynamic>? body}) async {
     final token = await _resolveToken();
     final isGuest = token.isEmpty;
@@ -133,6 +182,8 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
   @override
   void dispose() {
     _giftPoll?.cancel();
+    _eventsRunning = false;
+    _eventClient?.close();
     HalaaAnimationEngine.instance.clearQueue();
     unawaited(_request('/api/seat', body:{'room':widget.roomId,'action':'release'}).catchError((_) => <String,dynamic>{}));
     super.dispose();
