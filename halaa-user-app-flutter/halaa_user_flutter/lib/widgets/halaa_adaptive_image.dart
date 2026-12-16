@@ -12,7 +12,7 @@ enum HalaaImageSlot {
 
 class HalaaAdaptiveImage extends StatelessWidget {
   static const String _defaultBackendBaseUrl =
-      'https' '://halla.' 'onrender.com';
+      'https://halla-server.onrender.com';
 
   final String source;
   final HalaaImageSlot slot;

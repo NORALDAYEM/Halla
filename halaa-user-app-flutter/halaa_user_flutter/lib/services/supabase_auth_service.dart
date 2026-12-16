@@ -9,7 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class SupabaseAuthService {
   static const String endpoint =String.fromEnvironment('SUPABASE_URL', defaultValue:  'https://uwjrboviicypyhregpoo.supabase.co');
   static const String publicKey = String.fromEnvironment('SUPABASE_ANON_KEY', defaultValue: 'sb_publishable_QbUKNVMYDRK63NjB26tCtw_jzOaEXdR');
-  static const String adminServerUrl = String.fromEnvironment('HALAA_SERVER_URL', defaultValue: 'https://halla.onrender.com');
+  static const String adminServerUrl = String.fromEnvironment('HALAA_SERVER_URL', defaultValue: 'https://halla-server.onrender.com');
   static final SupabaseAuthService instance = SupabaseAuthService();
   static bool _initialized = false;
   final HalaaStorage _storage = HalaaStorage();
