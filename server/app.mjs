@@ -8,6 +8,7 @@ import { initUsersDb, upsertUser, getUserFullProfile, listUsers, updateUser, set
 import { isIdriveConfigured, getIdriveConfig, uploadToIdrive, getFromIdrive, deleteFromIdrive, listFromIdrive } from './idrive-storage.mjs';
 import { initHalaaCoreDb, loginWithIdentity, linkExternalAccount, unlinkExternalAccount, getMeProfile, getWalletBalance, getWalletTransactions, transferGold, adminAdjustGold, getLevelProgress, addUserXp, upsertLevelRule, listBadges, getUserBadges, purchaseBadge, adminGrantBadge, adminRevokeBadge, upsertBadge, createOrUpdatePrivateRoom, getUserRooms, manageRoomMember, getAdminDashboardSummary, getAuditLogs } from './src/halaa-core-db.mjs';
 import { initAdminRbacDb, getRbacCatalog, listRoles, createOrUpdateRole, cloneRole, compareRoles, deleteRole, assignScopedRole, checkAdminPermission, freezeAdminAccount, listFeatureFlags, setFeatureFlag, getEconomySettings, updateEconomySettings, listTasks, upsertTask, listFrames, upsertFrame, addUserRestriction, listUserRestrictions, setRoomPermission, getRemoteConfig, setRemoteConfig } from './src/halaa-admin-rbac-db.mjs';
+import { deleteAccount } from './src/modules/privacy/account-deletion.mjs';
 import { launchReadiness } from './src/platform/launch-readiness.mjs';
 import { RoomEventHub } from './src/modules/realtime/room-events.mjs';
 import { PushService } from './src/modules/push/push.service.mjs';
@@ -310,6 +311,12 @@ createServer(async(req,res)=>{
       const sinceId = Number(req.headers['last-event-id'] || new URL(req.url, 'http://localhost').searchParams.get('since') || 0);
       roomEvents.subscribe(roomId, req, res, { sinceId: Number.isFinite(sinceId) ? sinceId : 0 });
       return;
+    }
+    if (req.method === 'DELETE' && path === '/api/account') {
+      const user = await identity(req);
+      const data = await body(req);
+      if (data.confirm !== 'DELETE') fail(400, 'confirm must be DELETE');
+      return json(res, 200, deleteAccount(db, user.id));
     }
     if (path === '/api/push/devices' && (req.method === 'POST' || req.method === 'DELETE')) {
       const user = await identity(req);
