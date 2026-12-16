@@ -11,6 +11,8 @@ import 'screens/app/member_home_screen.dart';
 import 'services/halaa_storage.dart';
 import 'services/member_session_storage.dart';
 import 'services/supabase_auth_service.dart';
+import 'services/push_notification_service.dart';
+import 'package:firebase_messaging/firebase_messaging.dart' show RemoteMessage;
 import 'theme/halaa_themes.dart';
 import 'widgets/app_update_gate.dart';
 import 'core/dynamic_theme/halaa_dynamic_theme_controller.dart';
@@ -80,6 +82,14 @@ class _HalaaUserAppState extends State<HalaaUserApp> {
         onError: _handleAuthError,
       );
     }
+    // Push: configure callbacks only. Firebase/FCM initialize after sign-in
+    // (see _initPushAfterLogin), never before, so guests are not prompted.
+    PushNotificationService.shared.configure(
+      serverBaseUrl: kHalaaCentralServerUrl,
+      accessToken: () async => _auth.currentSession?.accessToken,
+      onForegroundMessage: _showPushMessage,
+      onNotificationOpened: _showPushMessage,
+    );
     _bootstrap();
     _realtimeSyncClient = HalaaRealtimeSyncClient(
       serverBaseUrl: kHalaaCentralServerUrl,
@@ -91,6 +101,26 @@ class _HalaaUserAppState extends State<HalaaUserApp> {
   }
 
   void _remoteChanged() { if (mounted) setState(() {}); }
+
+  /// Initializes push after sign-in. No-op for guests / signed-out users;
+  /// failures inside the service are silent.
+  void _initPushAfterLogin() {
+    if (_auth.currentSession == null) return;
+    unawaited(PushNotificationService.shared.initialize());
+  }
+
+  void _showPushMessage(RemoteMessage message) {
+    final notification = message.notification;
+    final title = notification?.title?.trim() ?? '';
+    final body = notification?.body?.trim() ?? '';
+    final text = [title, body].where((part) => part.isNotEmpty).join('\n');
+    if (text.isEmpty) return;
+    final context = halaaNavigatorKey.currentContext;
+    if (context == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text), duration: const Duration(seconds: 5)),
+    );
+  }
   @override
   void dispose() {
     _dynamicThemeController.removeListener(_remoteChanged);
@@ -124,9 +154,16 @@ _recovering = false;
 }
 _ready = true;
 });
+if (state.event == AuthChangeEvent.signedIn ||
+    state.event == AuthChangeEvent.initialSession) {
+_initPushAfterLogin();
+}
 }
 break;
 case AuthChangeEvent.signedOut:
+// Stop push re-registration; server removal already happened in onLogout
+// when the token was still valid. Silent if the session is already gone.
+unawaited(PushNotificationService.shared.unregister());
 await _storage.setMemberUser(null);
 if (!mounted) return;
 setState(() {
@@ -188,6 +225,7 @@ await _storage.setMemberUser(null);
       _memberUser = resolvedMember;
       _ready = true;
     });
+    if (session != null) _initPushAfterLogin();
 } catch (_) {
 if (!mounted) return;
 final session = _auth.currentSession;
@@ -308,6 +346,7 @@ _ready = true;
                   authService: _auth,
                   onLoggedIn: (u) async {
                     await _storage.setMemberUser(u);
+                    _initPushAfterLogin();
                     unawaited(HalaaUiRegistry.instance.initialize(serverUrl: _cfg.serverEndpoint));
                     if (!mounted) return;
                     setState(() => _memberUser = u);
@@ -323,6 +362,7 @@ _ready = true;
                   config: _cfg,
                   roomsNotice: _roomsNotice,
                   onLogout: () async {
+                    await PushNotificationService.shared.unregister();
                     await _auth.signOut();
                     await _storage.setMemberUser(null);
                     if (!mounted) return;
