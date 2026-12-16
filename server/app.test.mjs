@@ -14,6 +14,12 @@ test('room and advert permissions are enforced by the server', async t=>{
       recoverCalls.push({query:Object.fromEntries(requestUrl.searchParams),body:JSON.parse(raw||'{}'),apikey:req.headers.apikey});
       res.setHeader('content-type','application/json');return res.end('{}');
     }
+    if(req.method==='POST'&&requestUrl.pathname==='/auth/v1/admin/users'){
+      let raw='';for await(const chunk of req)raw+=chunk;const b=JSON.parse(raw||'{}');
+      res.setHeader('content-type','application/json');
+      if(req.headers.apikey!=='service-test'||b.email!=='new_user@users.halla.invalid'||b.email_confirm!==true){res.writeHead(400);return res.end('{}');}
+      return res.end(JSON.stringify({id:'123e4567-e89b-12d3-a456-426614174002',email:b.email,email_confirmed_at:'today'}));
+    }
     if(req.method==='POST'&&requestUrl.pathname==='/auth/v1/token'){
       let raw='';for await(const chunk of req)raw+=chunk;
       const credentials=JSON.parse(raw||'{}');
@@ -21,7 +27,7 @@ test('room and advert permissions are enforced by the server', async t=>{
       if(credentials.password==='Unconfirmed123!'){
         res.writeHead(400);return res.end(JSON.stringify({code:'email_not_confirmed',message:'Email not confirmed'}));
       }
-      if(credentials.email!=='nora@example.com'||credentials.password!=='Password123!'){
+      if(!((credentials.email==='nora@example.com'||credentials.email==='new_user@users.halla.invalid')&&credentials.password==='Password123!')){
         res.writeHead(400);return res.end(JSON.stringify({message:'Invalid login credentials'}));
       }
       return res.end(JSON.stringify({access_token:'username-login-access',refresh_token:'username-login-refresh',user:{id:accountUserId,email:'nora@example.com',email_confirmed_at:'today'}}));
@@ -37,7 +43,7 @@ test('room and advert permissions are enforced by the server', async t=>{
   }).listen(0,'127.0.0.1');
   await once(auth,'listening');t.after(()=>auth.close());
   const port=31872, base='http://127.0.0.1:'+port;
-  const proc=spawn(process.execPath,['app.mjs'],{env:{...process.env,PORT:String(port),ZEGO_SERVER_SECRET:'0123456789abcdef0123456789abcdef',HALAA_DB:':memory:',SUPABASE_URL:'http://127.0.0.1:'+auth.address().port,SUPABASE_PUBLISHABLE_KEY:'test',HALAA_RECOVERY_DELIVERY_URL:'',HALAA_RECOVERY_DELIVERY_TOKEN:'',LIVEKIT_URL:'wss://localhost',LIVEKIT_API_KEY:'test',LIVEKIT_API_SECRET:'test-secret-used-only-for-unit-tests'}});
+  const proc=spawn(process.execPath,['app.mjs'],{env:{...process.env,PORT:String(port),ZEGO_SERVER_SECRET:'0123456789abcdef0123456789abcdef',HALAA_DB:':memory:',SUPABASE_URL:'http://127.0.0.1:'+auth.address().port,SUPABASE_PUBLISHABLE_KEY:'test',SUPABASE_SERVICE_ROLE_KEY:'service-test',HALAA_RECOVERY_DELIVERY_URL:'',HALAA_RECOVERY_DELIVERY_TOKEN:'',LIVEKIT_URL:'wss://localhost',LIVEKIT_API_KEY:'test',LIVEKIT_API_SECRET:'test-secret-used-only-for-unit-tests'}});
   t.after(()=>proc.kill());
   let logs='';proc.stderr.on('data',c=>logs+=c);
   for(let i=0;i<60;i++){if(proc.exitCode!==null)assert.fail(logs);try{await fetch(base+'/api/config');break;}catch{await new Promise(r=>setTimeout(r,100));}}
@@ -51,17 +57,16 @@ test('room and advert permissions are enforced by the server', async t=>{
   const usernameSession=await usernameLogin.json();
   assert.equal(usernameSession.userId,accountUserId);
   assert.equal(usernameSession.supabaseRefreshToken,'username-login-refresh');
+  const registered=await post('auth/username-register','unused',{username:'New_User',password:'Password123!'});
+  assert.equal(registered.status,201);assert.equal((await registered.json()).username,'new_user');
+  assert.equal((await post('auth/username-register','unused',{username:'new_user',password:'Password123!'})).status,409);
+  assert.equal((await post('auth/unified-login','unused',{provider:'email',identifier:'nora@example.com',password:'Password123!'})).status,403);
   const recovery=await post('auth/recovery/request','unused',{channel:'email',target:'nora@example.com'});
-  assert.equal(recovery.status,202);const recoveryBody=await recovery.json();
-  assert.equal(recoveryBody.ok,true);assert.equal('code' in recoveryBody,false);
-  assert.doesNotMatch(JSON.stringify(recoveryBody),/\d{6}/);
+  assert.equal(recovery.status,403);const recoveryBody=await recovery.json();assert.match(recoveryBody.error,/متوقفة مؤقتاً/);
   const recoveryUnknown=await post('auth/recovery/request','unused',{channel:'email',target:'ghost@example.com'});
-  assert.equal(recoveryUnknown.status,202);assert.deepEqual(await recoveryUnknown.json(),recoveryBody);
-  assert.deepEqual(recoverCalls.map(call=>call.body),[{email:'nora@example.com'},{email:'ghost@example.com'}]);
-  assert.equal(recoverCalls[0].query.redirect_to,'com.halla.voiceclubs://auth/callback');
-  assert.equal(recoverCalls[0].apikey,'test');
+  assert.equal(recoveryUnknown.status,403);assert.deepEqual(recoverCalls,[]);
   const recoverySms=await post('auth/recovery/request','unused',{channel:'sms',target:'+966500000001'});
-  assert.equal(recoverySms.status,503);assert.equal((await recoverySms.json()).ok,false);
+  assert.equal(recoverySms.status,403);
   for(let i=0;i<4;i++)assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'WrongPass123!'})).status,401);
   assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'WrongPass123!'})).status,429);
   assert.equal((await post('auth/username-login','unused',{identifier:'nora_user',password:'Password123!'})).status,429);
@@ -69,7 +74,7 @@ test('room and advert permissions are enforced by the server', async t=>{
   // Google/phone unified login by identifier alone must never mint a session,
   // and client-claimed isVerified/verifiedProof/userId are ignored.
   assert.equal((await noToken('auth/unified-login',{provider:'google',providerUid:'g-sub-1'})).status,401);
-  assert.equal((await noToken('auth/unified-login',{provider:'phone',identifier:'+966500000007'})).status,401);
+  assert.equal((await noToken('auth/unified-login',{provider:'phone',identifier:'+966500000007'})).status,403);
   assert.equal((await post('auth/unified-login','host',{provider:'google',providerUid:'g-sub-1',isVerified:true,verifiedProof:{userId:'google-user-id',provider:'google',providerUid:'g-sub-1'}})).status,403);
   assert.equal((await post('auth/session/sync','host',{provider:'google',providerUid:'g-sub-1',isVerified:true,userId:'google-user-id'})).status,403);
   assert.equal((await post('auth/session/sync','google-user',{provider:'google',providerUid:'someone-else',isVerified:true})).status,403);
@@ -80,7 +85,7 @@ test('room and advert permissions are enforced by the server', async t=>{
   const googleLogin=await post('auth/unified-login','google-user',{provider:'google'});
   assert.equal(googleLogin.status,200);assert.equal((await googleLogin.json()).userId,'google-user-id');
   const phoneLogin=await post('auth/unified-login','phone-user',{provider:'phone',identifier:'+966500000007'});
-  assert.equal(phoneLogin.status,200);assert.equal((await phoneLogin.json()).userId,'phone-user-id');
+  assert.equal(phoneLogin.status,403);
   assert.equal((await post('auth/unified-login','phone-user',{provider:'phone',identifier:'+966500000099'})).status,403);
   const forgedGuest=await fetch(base+'/api/zego-token',{method:'POST',headers:{'content-type':'application/json','x-guest-id':'guest_forged'},body:JSON.stringify({room:'r1'})});
   assert.equal(forgedGuest.status,401);

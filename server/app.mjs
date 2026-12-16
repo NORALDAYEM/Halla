@@ -614,6 +614,38 @@ try {
       identifier: link.identifier, isVerified: true,
     })));
   }
+  if (req.method === 'POST' && path === '/api/auth/username-register') {
+    const data = await body(req);
+    const username = normalizeUsername(data.username ?? data.identifier);
+    if (!username) fail(400, 'اسم المستخدم يجب أن يكون 3-32 حرفاً إنجليزياً أو رقماً أو . _ -');
+    if (typeof data.password !== 'string' || data.password.length < 6 || data.password.length > 1024) fail(400, 'كلمة المرور يجب أن تكون 6 أحرف على الأقل');
+    if (!authReady || !env.SUPABASE_SERVICE_ROLE_KEY) fail(503, 'خدمة إنشاء الحسابات غير متصلة');
+    enforceRateLimit(recoveryIpLimiter, 'register:' + (clientIp(req) || 'unknown'));
+    if (db.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE LIMIT 1').get(username)) fail(409, 'اسم المستخدم مستخدم بالفعل، اختر اسماً آخر');
+    const syntheticEmail = `${username}@users.halla.invalid`;
+    let createResponse;
+    try {
+      createResponse = await fetch(new URL('/auth/v1/admin/users', env.SUPABASE_URL), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` },
+        body: JSON.stringify({ email: syntheticEmail, password: data.password, email_confirm: true, user_metadata: { username, nickname: String(data.displayName || username).slice(0, 60), gender: data.gender || '', country: data.country || '' } }),
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch { fail(503, 'تعذر الاتصال بخدمة الحسابات'); }
+    const created = await createResponse.json().catch(() => null);
+    if (!createResponse.ok || !created?.id) {
+      if (createResponse.status === 422 || createResponse.status === 409) fail(409, 'اسم المستخدم مستخدم بالفعل، اختر اسماً آخر');
+      fail(503, 'تعذر إنشاء الحساب الآن، حاول مرة أخرى');
+    }
+    upsertUser(db, { id: created.id, username, display_name: String(data.displayName || username).slice(0, 60), email: syntheticEmail, phone: null, last_ip: clientIp(req), last_login_at: new Date().toISOString() });
+    const tokenResponse = await fetch(new URL('/auth/v1/token?grant_type=password', env.SUPABASE_URL), {
+      method: 'POST', headers: { 'content-type': 'application/json', apikey: env.SUPABASE_PUBLISHABLE_KEY },
+      body: JSON.stringify({ email: syntheticEmail, password: data.password }), signal: AbortSignal.timeout(8000),
+    }).catch(() => null);
+    const session = tokenResponse?.ok ? await tokenResponse.json().catch(() => null) : null;
+    if (!session?.refresh_token) fail(503, 'تم إنشاء الحساب، سجّل الدخول باسم المستخدم');
+    return json(res, 201, { ok: true, userId: created.id, username, supabaseRefreshToken: session.refresh_token });
+  }
   if (req.method === 'POST' && path === '/api/auth/username-login') {
     const data = await body(req);
     const username = normalizeUsername(data.identifier);
@@ -720,7 +752,8 @@ try {
       deviceName: data.deviceName ?? data.device_name ?? null,
       rememberMe: Boolean(data.rememberMe ?? data.remember_me),
     };
-    if (provider === 'email' || provider === 'username') {
+    if (provider === 'email' || provider === 'phone') fail(403, 'الدخول بالبريد والهاتف متوقف مؤقتاً، استخدم اسم المستخدم');
+    if (provider === 'username') {
       return json(res, 200, await withUnifiedAuth(() => loginUnified(db, login)));
     }
     // Google/Facebook/phone: the identifier alone proves nothing. Require a
@@ -762,7 +795,7 @@ try {
     enforceRateLimit(recoveryIpLimiter, clientIp(req) || 'unknown');
     const targetKey = crypto.createHash('sha256').update(String(data.channel || '') + ':' + String(data.target || '').trim().toLowerCase()).digest('hex');
     enforceRateLimit(recoveryTargetLimiter, targetKey);
-    const result = await requestRecoveryCode({ db, env, channel: data.channel, target: data.target });
+    fail(403, 'استعادة الحساب بالبريد والهاتف متوقفة مؤقتاً'); const result = await requestRecoveryCode({ db, env, channel: data.channel, target: data.target });
     return json(res, result.status, result.body);
   }
   if (req.method === 'POST' && path === '/api/auth/recovery/complete') {

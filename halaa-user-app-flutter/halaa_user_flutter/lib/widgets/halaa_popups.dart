@@ -177,13 +177,13 @@ Future<void> showEmailAccessPopup({
               ),
               const SizedBox(height: 10),
             ],
-            TextField(
+            if (!isSignup) TextField(
               controller: emailCtrl,
-              keyboardType: isSignup ? TextInputType.emailAddress : TextInputType.text,
+              keyboardType: TextInputType.text,
               textDirection: TextDirection.ltr,
               style: const TextStyle(color: Colors.white),
               decoration: _glassFieldDeco(
-                isSignup ? 'البريد الإلكتروني' : adminLogin ? 'اسم مستخدم الإدارة' : 'البريد الإلكتروني أو اسم المستخدم',
+                adminLogin ? 'اسم مستخدم الإدارة' : 'اسم المستخدم',
                 primary,
               ),
             ),
@@ -308,17 +308,15 @@ Future<void> showEmailAccessPopup({
             const SizedBox(height: 14),
             ElevatedButton(
               onPressed: busy ? null : () async {
-                final email = emailCtrl.text.trim();
+                final email = isSignup ? nickCtrl.text.trim() : emailCtrl.text.trim();
                 final pass = passCtrl.text;
                 final nick = nickCtrl.text.trim();
                 if (isSignup && nick.isEmpty) {
                   setState(() => errorMsg = 'اسم المستخدم غير صحيح');
                   return;
                 }
-                if (email.isEmpty || (isSignup && !email.contains('@'))) {
-                  setState(
-                    () => errorMsg = 'البريد الإلكتروني أو اسم المستخدم غير صحيح',
-                  );
+                if (email.isEmpty) {
+                  setState(() => errorMsg = 'اسم المستخدم غير صحيح');
                   return;
                 }
                 if (pass.isEmpty || (isSignup && pass.length < 6)) {
@@ -332,12 +330,16 @@ Future<void> showEmailAccessPopup({
                 setState(() { busy = true; errorMsg = null; });
                 try {
                   if (isSignup) {
-                    final result = await authService.auth.signUp(email: email, password: pass,
-                      emailRedirectTo: authService.redirect,
-                      data: {'nickname': nick, 'gender': gender, 'country': country});
-                    if (result.session != null) { await authService.syncCurrentUserToServer(); final u = authService.displayName ?? nick; if (ctx.mounted) Navigator.of(ctx).pop(); onLoggedIn?.call(u); return; } if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تحقّق من بريدك لتأكيد الحساب ثم سجّل الدخول.')));
-                    }
+                    final cfg = await HalaaStorage().loadConfig();
+                    final response = await http.post(Uri.parse('${cfg.serverEndpoint}/api/auth/username-register'), headers: {'Content-Type': 'application/json'}, body: jsonEncode({'username': nick, 'password': pass, 'gender': gender, 'country': country})).timeout(const Duration(seconds: 15));
+                    final result = jsonDecode(response.body);
+                    if (response.statusCode != 201) { if (ctx.mounted) setState(() => errorMsg = result is Map && result['error'] is String ? result['error'] : 'تعذر إنشاء الحساب'); return; }
+                    final refresh = result is Map ? result['supabaseRefreshToken'] : null;
+                    if (refresh is! String || refresh.isEmpty) { if (ctx.mounted) setState(() => errorMsg = 'تم إنشاء الحساب، سجّل الدخول باسم المستخدم'); return; }
+                    await authService.auth.setSession(refresh);
+                    await authService.syncCurrentUserToServer();
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    onLoggedIn?.call(nick);
                     return;
                   } else if (adminLogin) {
                     final cfg = await HalaaStorage().loadConfig();
@@ -350,12 +352,7 @@ Future<void> showEmailAccessPopup({
                     onLoggedIn?.call(adminName);
                     return;
                   } else {
-                    final kind = AuthI18n.detectIdentifierType(email);
-                    if (kind == 'email') {
-                      await authService.auth.signInWithPassword(email: email, password: pass);
-                    } else if (kind == 'phone') {
-                      await authService.auth.signInWithPassword(phone: email, password: pass);
-                    } else {
+                    if (true) {
                       final cfg = await HalaaStorage().loadConfig();
                       final response = await http.post(
                         Uri.parse('${cfg.serverEndpoint}/api/auth/username-login'),
@@ -369,7 +366,7 @@ Future<void> showEmailAccessPopup({
                       final result = jsonDecode(response.body);
                       final refresh = result is Map ? result['supabaseRefreshToken'] : null;
                       if (refresh is! String || refresh.isEmpty) {
-                        if (ctx.mounted) setState(() => errorMsg = 'استخدم البريد أو الهاتف الموثّق لإكمال الدخول إلى حسابك');
+                        if (ctx.mounted) setState(() => errorMsg = 'تعذر إكمال الدخول باسم المستخدم');
                         return;
                       }
                       await authService.auth.setSession(refresh);
@@ -382,7 +379,7 @@ Future<void> showEmailAccessPopup({
                   }
                 } on AuthException catch (e) {
                   if (ctx.mounted) { setState(() => errorMsg = isSignup && e.code == 'email_not_confirmed'
-                      ? 'أكّد بريدك الإلكتروني أولاً.' : isSignup ? 'تعذّر إنشاء الحساب. راجع البريد وقوة كلمة المرور.' : AuthI18n.tr('invalid_credentials')); }
+                      ? 'تعذّر إنشاء الحساب.' : isSignup ? 'تعذّر إنشاء الحساب. راجع اسم المستخدم وقوة كلمة المرور.' : AuthI18n.tr('invalid_credentials')); }
                 } on SocketException catch (_) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('check_internet')); } on TimeoutException catch (_) { if (ctx.mounted) setState(() => errorMsg = AuthI18n.tr('server_unreachable')); } catch (error) {
                   final raw = error.toString();
                   final message = adminLogin
@@ -464,7 +461,7 @@ Future<void> _showPasswordRecoveryDialog(
               keyboardType: TextInputType.text,
               textDirection: TextDirection.ltr,
               style: useGlassFields ? const TextStyle(color: Colors.white) : null,
-              decoration: fieldDecoration('البريد الإلكتروني أو رقم الهاتف الموثّق'),
+              decoration: fieldDecoration('الاستعادة بالبريد والهاتف متوقفة مؤقتاً'),
             ),
             if (phoneOtpSent) ...[
               const SizedBox(height: 10),
