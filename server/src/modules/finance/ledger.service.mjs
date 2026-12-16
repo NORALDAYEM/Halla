@@ -12,6 +12,12 @@ function createError(message, statusCode) {
  * - Strict idempotencyKey deduplication (duplicate requests execute once only)
  * - Requires AccessControlService + ApprovalService verification
  */
+export const CANONICAL_CURRENCIES = Object.freeze({
+  COINS: Object.freeze({ code: 'COINS', source: 'financial-ledger', purpose: 'room gifts and coin balance' }),
+  DIAMONDS: Object.freeze({ code: 'DIAMONDS', source: 'financial-ledger', purpose: 'gift recipient rewards' }),
+  GOLD: Object.freeze({ code: 'GOLD', source: 'core-sqlite-wallets', purpose: 'badges, levels and gold transfers', independent: true }),
+});
+
 export const CANONICAL_GIFT_CATALOG = Object.freeze({
   rose: Object.freeze({ id: 'rose', name: 'وردة', coins: 10, price: 10, diamonds: 5, effect: 'rose', currency: 'COINS' }),
   crown: Object.freeze({ id: 'crown', name: 'تاج', coins: 100, price: 100, diamonds: 50, effect: 'crown', currency: 'COINS' }),
@@ -77,6 +83,7 @@ export class FinancialLedgerService {
       source: 'financial-ledger',
       coins,
       diamonds,
+      currencies: CANONICAL_CURRENCIES,
       wallet: { currency: 'COINS', balance: coins, diamonds },
     };
   }
