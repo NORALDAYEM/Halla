@@ -850,29 +850,29 @@ style: TextStyle(color: t.textPrimary, fontSize: 12.5, height: 1.3),
 Column(
 mainAxisSize: MainAxisSize.min,
 children: [
-InkWell(
+Semantics(button: true, label: 'الرد على الرسالة', child: InkWell(
 onTap: () => onReplyMessage(msg),
 child: Padding(
 padding: const EdgeInsets.all(2),
 child: Icon(Icons.reply_rounded, size: 14, color: t.textSecondary),
 ),
-),
+)),
 if (canManageRoom)
-InkWell(
+Semantics(button: true, label: 'حذف الرسالة', child: InkWell(
 onTap: () => onDeleteMessage(msg),
 child: const Padding(
 padding: EdgeInsets.all(2),
 child: Icon(Icons.delete_outline_rounded, size: 14, color: Color(0xFFFF6B81)),
 ),
-)
+))
 else
-InkWell(
+Semantics(button: true, label: 'الإبلاغ عن الرسالة', child: InkWell(
 onTap: () => onReportMessage(msg),
 child: Padding(
 padding: const EdgeInsets.all(2),
 child: Icon(Icons.flag_outlined, size: 13, color: t.textSecondary),
 ),
-),
+)),
 ],
 ),
 ],
@@ -1049,10 +1049,10 @@ border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
 ),
 child: Row(
 children: [
-InkWell(
+Semantics(button: true, label: 'اختيار رمز تعبيري', child: InkWell(
 onTap: onTapEmoji,
 child: Icon(Icons.emoji_emotions_outlined, color: t.gold, size: 19),
-),
+)),
 const SizedBox(width: 6),
 Expanded(
 child: TextField(
