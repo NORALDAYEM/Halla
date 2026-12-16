@@ -16,9 +16,9 @@ allprojects {
     }
 }
 
-// ZEGO's library modules declare API 31, below their resolved AndroidX requirements.
+// ZEGO (API 31) and file_picker (API 34) declare below their resolved AndroidX requirements.
 subprojects {
-    if (name.startsWith("zego_")) {
+    if (name.startsWith("zego_") || name == "file_picker") {
         plugins.withId("com.android.library") {
             extensions.getByType<com.android.build.api.variant.LibraryAndroidComponentsExtension>()
                 .finalizeDsl { android -> android.compileSdk = 37 }
