@@ -116,9 +116,12 @@ is in the repository and no delivery is claimed without it:
 1. Firebase project with the Android/iOS apps; `google-services.json`
    (Android app folder) and `GoogleService-Info.plist` (iOS Runner) are
    present in the repo and must match that project.
-2. Server secret `FCM_SERVICE_ACCOUNT_JSON` set to the Firebase
-   service-account JSON (hosting secret store only, never committed). Without
-   it the server registers devices but cannot send (`configured:false`).
+2. Firebase service-account JSON supplied to the server, either as the
+   `FCM_SERVICE_ACCOUNT_JSON` secret or as a Render Secret File named
+   `fcm-service-account.json` (read by default from
+   `/etc/secrets/fcm-service-account.json`; set `FCM_SERVICE_ACCOUNT_FILE`
+   only for a different path). Never commit it. Without a valid inline value
+   or file the server registers devices but cannot send (`configured:false`).
 3. iOS only: an APNs auth key (`.p8`) uploaded to Firebase Cloud Messaging
    settings, plus the Push Notifications capability / `aps-environment`
    entitlement in the signed build. `UIBackgroundModes: remote-notification`

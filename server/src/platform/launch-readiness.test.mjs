@@ -28,3 +28,17 @@ test('launch readiness blocks missing production secrets', () => {
   assert.equal(ready.ready, true);
   assert.deepEqual(ready.blockers, []);
 });
+
+test('launch readiness recognizes an FCM Render secret file', () => {
+  const result = launchReadiness(
+    { FCM_SERVICE_ACCOUNT_FILE: '/etc/secrets/fcm-service-account.json' },
+    {
+      readFileSync: () => JSON.stringify({
+        project_id: 'halaa-test',
+        client_email: 'push@halaa-test.iam.gserviceaccount.com',
+        private_key: 'test-private-key',
+      }),
+    },
+  );
+  assert.equal(result.checks.find((check) => check.id === 'push').ok, true);
+});

@@ -14,7 +14,7 @@
 ## Gate 2 — public launch
 
 - [ ] Privacy policy, account/data deletion, support contact and refund terms published.
-- [ ] Firebase config files added and `FCM_SERVICE_ACCOUNT_JSON` set; push tested on devices.
+- [ ] Firebase config files added and `FCM_SERVICE_ACCOUNT_JSON` set or the `fcm-service-account.json` Render secret file uploaded; push tested on devices.
 - [ ] Flutter analyze/test and signed builds pass in CI.
 - [ ] Load test at expected peak rooms; error monitoring and alerts on.
 

@@ -1,3 +1,5 @@
+import { loadFcmServiceAccount } from '../modules/push/fcm-service-account.mjs';
+
 function isSet(env, name) {
   return typeof env[name] === 'string' && env[name].trim().length > 0;
 }
@@ -9,7 +11,7 @@ function keyBytes(value) {
   try { return Buffer.from(clean, 'base64').length; } catch { return 0; }
 }
 
-export function launchReadiness(env = process.env) {
+export function launchReadiness(env = process.env, { readFileSync } = {}) {
   const checks = [
     { id: 'guest-secret', ok: (env.HALAA_GUEST_SESSION_SECRET || '').length >= 32, required: true },
     { id: 'admin-credentials', ok: isSet(env, 'HALAA_SUPER_OWNER_USER') && isSet(env, 'HALAA_SUPER_OWNER_PASS'), required: true },
@@ -23,7 +25,7 @@ export function launchReadiness(env = process.env) {
     { id: 'backup-restore-dir', ok: isSet(env, 'HALAA_BACKUP_RESTORE_DIR'), required: true },
     { id: 'mfa-key', ok: keyBytes(env.HALAA_ADMIN_MFA_ENCRYPTION_KEY) === 32, required: false },
     { id: 'mfa-required', ok: env.HALAA_REQUIRE_ADMIN_MFA === 'true', required: false },
-    { id: 'push', ok: isSet(env, 'FCM_SERVICE_ACCOUNT_JSON'), required: false },
+    { id: 'push', ok: Boolean(loadFcmServiceAccount({ env, readFileSync })), required: false },
     { id: 'postgres', ok: isSet(env, 'DATABASE_URL'), required: false },
     { id: 'redis', ok: isSet(env, 'REDIS_URL'), required: false },
   ];
