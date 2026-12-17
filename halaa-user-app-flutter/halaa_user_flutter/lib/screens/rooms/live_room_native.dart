@@ -59,8 +59,6 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     return role == 'owner' || role == 'admin';
   }
 
-  bool get _canPublish => widget.session['canPublish'] == true;
-
   @override
   void initState() {
     super.initState();
@@ -71,18 +69,12 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
         : ZegoUIKitPrebuiltLiveAudioRoomConfig.audience();
     // No elapsed-time counter (00:04) at the top of the room.
     _config.duration.isVisible = false;
-    // Seats stay OPEN: ZEGO locks all seats when the host joins by default
-    // (closeWhenJoining=true), so an audience tap only sends a request
-    // nobody approves and the user can never sit. Open seats = tap & sit.
+    // The host keeps seats open so audience members can tap an empty seat
+    // and take it through ZEGO's built-in seat flow.
     _config.seat.closeWhenJoining = false;
-    // No reserved host seat: every empty seat is tappable by everyone.
-    _config.seat.hostIndexes = const [];
-    // Anyone granted publish privilege joins as SPEAKER, not audience:
-    // audience taps only send a seat request when seats are (or were)
-    // locked, and with no host present it is never approved.
-    if (!_isHost && _canPublish) {
-      _config.role = ZegoLiveAudioRoomRole.speaker;
-    }
+    // The API reserves seat 0 for the room owner. Keep the ZEGO UI aligned
+    // so members do not see a seat they cannot take on the server.
+    _config.seat.hostIndexes = const [0];
     if (_isHost) {
       for (final delay in const [1, 3, 6]) {
         Future<void>.delayed(Duration(seconds: delay), () {
