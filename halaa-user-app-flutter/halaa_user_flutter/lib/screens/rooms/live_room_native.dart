@@ -131,6 +131,13 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     final appID = int.tryParse('${widget.session['appID'] ?? 828861219}') ?? 828861219;
 
     return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.roomTitle.trim().isEmpty ? 'الغرفة الصوتية' : widget.roomTitle.trim(),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
       body: ZegoUIKitPrebuiltLiveAudioRoom(
         appID: appID,
         userID: _userId,

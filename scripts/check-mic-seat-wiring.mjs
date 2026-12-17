@@ -22,6 +22,7 @@ const checks = [
   ['seats open not locked', native.includes('_config.seat.closeWhenJoining = false')],
   ['publishers retain the audience seat flow', !native.includes('ZegoLiveAudioRoomRole.speaker')],
   ['server-reserved host seat stays reserved', native.includes('_config.seat.hostIndexes = const [0]')],
+  ['native room title remains visible', native.includes('widget.roomTitle.trim()')],
   ['host unlocks seats', native.includes('.seat.host.open()')],
 ];
 const failed = checks.filter(([, ok]) => !ok).map(([name]) => name);
