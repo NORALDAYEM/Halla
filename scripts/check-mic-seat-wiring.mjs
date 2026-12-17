@@ -1,15 +1,20 @@
 import { readFileSync } from 'node:fs';
 
-// Regression guard for the 193 mic bug: the glass overlay renders its own
-// seats grid above the ZEGO seats. If seats/onSeatTap are not wired, taps
-// land on the overlay and never reach the seat-taking flow.
+// Regression guard: rooms use the stock ZEGO design (factory reset).
+// No custom overlay/foreground may sit above the seats, and the seat
+// tap must run the server reservation + publish-token flow with an
+// Arabic diagnostic instead of failing silently.
 const native = readFileSync(
   'halaa-user-app-flutter/halaa_user_flutter/lib/screens/rooms/live_room_native.dart',
   'utf8',
 );
 const checks = [
-  ['overlay seats wired', native.includes('seats: _overlaySeats()')],
-  ['overlay seat tap wired', native.includes('onSeatTap: (seat) => unawaited(_handleSeatTap(seat.index - 1))')],
+  ['no glass overlay', !native.includes('HalaaRoomGlassOverlay')],
+  ['no custom foreground', !native.includes('config.foreground')],
+  ['no custom seat rendering', !native.includes('foregroundBuilder') && !native.includes('backgroundBuilder')],
+  ['default menu bars kept', !native.includes('topMenuBar.buttons = const []') && !native.includes('bottomMenuBar')],
+  ['stock zego config', native.includes('ZegoUIKitPrebuiltLiveAudioRoomConfig.host()') && native.includes('ZegoUIKitPrebuiltLiveAudioRoomConfig.audience()')],
+  ['seat tap wired', native.includes('onClicked: (index, user) => unawaited(_handleSeatTap(index))')],
   ['taken seats tracked', native.includes('_takenSeats = Map<int, ZegoUIKitUser>.from(taken)')],
   ['strict publish token', native.includes('_renewTokenStrict(requirePublish: true)')],
   ['seat heartbeat', native.includes('_startSeatHeartbeat()')],
