@@ -1,1 +1,1 @@
-{"minRequiredBuild":183,"notes":"sourceBuild is the pubspec build in source; releasedBuild is the latest published build recorded in app_version.json and advanced by release CI.","releasedBuild":243,"sourceBuild":193,"version":"3.2.2"}
+{"minRequiredBuild":183,"notes":"sourceBuild is the pubspec build in source; releasedBuild is the latest published build recorded in app_version.json and advanced by release CI.","releasedBuild":243,"sourceBuild":194,"version":"3.2.2"}

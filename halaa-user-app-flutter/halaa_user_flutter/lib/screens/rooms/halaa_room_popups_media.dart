@@ -231,12 +231,16 @@ Future<void> showHalaaQuickSettingsSheet({
             ),
             ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.picture_in_picture_alt_rounded, color: theme.purpleGlow), title: Text('تصغير الغرفة', style: TextStyle(color: theme.textPrimary)), onTap: () { Navigator.pop(ctx); onMinimize(); }),
             ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.bug_report_outlined, color: theme.muted), title: Text('الإبلاغ عن مشكلة', style: TextStyle(color: theme.textPrimary)), onTap: () { Navigator.pop(ctx); onReportIssue(); }),
-            if (canManageRoom) ...[
-              Divider(color: theme.purpleGlow.withAlpha(55)),
-              Text('إعدادات الغرفة العامة (للإدارة والمالك)', style: TextStyle(color: theme.gold, fontWeight: FontWeight.w700, fontSize: 13)),
-              ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.palette_rounded, color: theme.pinkGlow), title: Text('تغيير ثيم الغرفة', style: TextStyle(color: theme.textPrimary)), onTap: () { Navigator.pop(ctx); onOpenThemes(); }),
-              ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.admin_panel_settings_rounded, color: theme.gold), title: Text('إعدادات الغرفة المتقدمة', style: TextStyle(color: theme.textPrimary)), onTap: () { Navigator.pop(ctx); onOpenRoomAdmin(); }),
-            ],
+            Divider(color: theme.purpleGlow.withAlpha(55)),
+            Text('إعدادات الغرفة العامة (للإدارة والمالك)', style: TextStyle(color: theme.gold, fontWeight: FontWeight.w700, fontSize: 13)),
+            ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.palette_rounded, color: theme.pinkGlow), title: Text('تغيير ثيم الغرفة', style: TextStyle(color: theme.textPrimary)), onTap: () { Navigator.pop(ctx); onOpenThemes(); }),
+            ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.admin_panel_settings_rounded, color: theme.gold), title: Text('إعدادات الغرفة المتقدمة', style: TextStyle(color: theme.textPrimary)), subtitle: canManageRoom ? null : Text('متاحة لمالك الغرفة والمشرفين — أنشئ غرفتك الخاصة لإدارتها', style: TextStyle(color: theme.textSecondary, fontSize: 12)), onTap: () {
+              if (!canManageRoom) {
+                ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(duration: Duration(seconds: 8), content: Text('إعدادات الغرفة المتقدمة متاحة لمالك الغرفة والمشرفين فقط. أنشئ غرفتك الخاصة من قائمة الغرف وستكون مالكها.')));
+                return;
+              }
+              Navigator.pop(ctx); onOpenRoomAdmin();
+            }),
           ],
         );
       },
