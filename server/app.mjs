@@ -291,9 +291,11 @@ if (centralAdmin.superOwner?.id) {
     });
   }
 }
-const DEFAULT_ROOM_CONFIG = {micCount:9,roomLevel:1,levels:DEFAULT_ROOM_LEVELS,allowGuestMic:false,allowGuestEntry:true, allowGuestGifts:false,allowGifts:true,allowChat:true,welcomeMessage:'أهلاً بكم في غرفة هلاا الصوتية',roomTitleArabic:''};
+const DEFAULT_ROOM_CONFIG = {micCount:9,roomLevel:1,levels:DEFAULT_ROOM_LEVELS,allowGuestMic:true,allowGuestEntry:true, allowGuestGifts:false,allowGifts:true,allowChat:true,welcomeMessage:'أهلاً بكم في غرفة هلاا الصوتية',roomTitleArabic:''};
 const normalizeRoomConfig = (raw={}) => { const c = {...DEFAULT_ROOM_CONFIG,...(raw&&typeof raw==='object'?raw:{})}; const m = Number(c.micCount), l = Number(c.roomLevel); c.micCount = Number.isInteger(m)?Math.min(16,Math.max(2,m)):9; c.roomLevel = Number.isInteger(l)?Math.min(10,Math.max(1,l)):1; c.levels = Array.isArray(c.levels)&&c.levels.length?c.levels:DEFAULT_ROOM_LEVELS; c.allowGuestMic = Boolean(c.allowGuestMic); c.allowGuestEntry = Boolean(c.allowGuestEntry); c.allowGuestGifts = Boolean(c.allowGuestGifts); c.allowGifts = Boolean(c.allowGifts); c.allowChat = Boolean(c.allowChat); c.welcomeMessage = typeof c.welcomeMessage==='string'&&c.welcomeMessage.trim()?c.welcomeMessage:DEFAULT_ROOM_CONFIG.welcomeMessage; c.roomTitleArabic = typeof c.roomTitleArabic==='string'?c.roomTitleArabic:''; return c; };
-if (!read('rooms-config:global')) write('rooms-config:global', DEFAULT_ROOM_CONFIG); const getRoomConfig = (room='') => { const g = read('rooms-config:global') || DEFAULT_ROOM_CONFIG; const r = room ? (read('rooms-config:'+room) || {}) : {}; return normalizeRoomConfig({...g,...r}); };
+if (!read('rooms-config:global')) write('rooms-config:global', DEFAULT_ROOM_CONFIG);
+// 198: guest mic seeded false => guest token publish=0 => ZEGO refused seats.
+if (!read('rooms-config:guest-mic-open-198')) { const g=read('rooms-config:global')||{}; write('rooms-config:global',{...g,allowGuestMic:true}); write('rooms-config:guest-mic-open-198',true); } const getRoomConfig = (room='') => { const g = read('rooms-config:global') || DEFAULT_ROOM_CONFIG; const r = room ? (read('rooms-config:'+room) || {}) : {}; return normalizeRoomConfig({...g,...r}); };
 const server = createServer(async(req,res)=>{
   try {
     if (await centralAdmin.handleRequest(req, res)) return;
@@ -860,7 +862,7 @@ try {
     });
     // Register as a live voice room so token/seat/owner checks work at once.
     write('room:'+createdRoom.room_id, { id: createdRoom.room_id, title: createdRoom.title_ar, category: createdRoom.category, owner: userId });
-    write('rooms-config:'+createdRoom.room_id, { micCount, allowGuestMic: false, allowGuestEntry: true });
+    write('rooms-config:'+createdRoom.room_id, { micCount, allowGuestMic: true, allowGuestEntry: true });
     const voiceRoom = centralAdmin.voiceRoom(createdRoom.room_id);
     Object.assign(voiceRoom, { name: createdRoom.title_ar, ownerId: userId, description: createdRoom.description || voiceRoom.description, category: createdRoom.category, accessMode: 'public', micCount, directSeatEnabled: true, requireSeatApproval: false, lockedSeats: [] });
     return json(res, 201, { ...createdRoom, id: createdRoom.room_id, title: createdRoom.title_ar, owner: userId });

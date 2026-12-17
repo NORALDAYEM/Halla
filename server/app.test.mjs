@@ -95,7 +95,7 @@ test('room and advert permissions are enforced by the server', async t=>{
   const signedGuest=await (await fetch(base+'/api/zego-token',{method:'POST',headers:guestHeaders,body:JSON.stringify({room:'r1'})})).json();
   assert.equal(signedGuest.userID,guestSession.guestId);
   assert.equal(signedGuest.role,'listener');
-  assert.equal((await fetch(base+'/api/seat',{method:'POST',headers:guestHeaders,body:JSON.stringify({room:'r1',action:'take',index:1})})).status,403);
+  assert.equal(signedGuest.canPublish,true);assert.equal((await fetch(base+'/api/seat',{method:'POST',headers:guestHeaders,body:JSON.stringify({room:'r1',action:'take',index:1})})).status,200);assert.equal((await fetch(base+'/api/seat',{method:'POST',headers:guestHeaders,body:JSON.stringify({room:'r1',action:'release'})})).status,200);
   const health=await (await fetch(base+'/health')).json();
   assert.equal(health.ok,true);assert.equal(health.voice.configured,true);
   assert.equal((await fetch(base+'/api/zego/token?userID=admin&role=Host')).status,405);
