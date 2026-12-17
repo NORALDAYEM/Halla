@@ -1,7 +1,7 @@
 {
   "minRequiredBuild": 183,
   "notes": "sourceBuild is the pubspec build in source; releasedBuild is the latest published APK build and must never exceed sourceBuild.",
-  "releasedBuild": 194,
-  "sourceBuild": 194,
+  "releasedBuild": 195,
+  "sourceBuild": 195,
   "version": "3.2.2"
 }

@@ -1,7 +1,7 @@
 {
   "user_app": {
     "latest_version": "3.2.2",
-    "latest_build": 194,
+    "latest_build": 195,
     "min_required_build": 183,
     "force_update": false,
     "update_type": "minor",
@@ -16,7 +16,7 @@
     "download_url": "https://noraldayem.github.io/Halla/mobile-update.html?app=user_app",
     "platforms": {
       "android": {
-        "latest_build": 194,
+        "latest_build": 195,
         "latest_version": "3.2.2",
         "min_required_build": 183,
         "force_update": false,
@@ -30,12 +30,12 @@
     },
     "review_candidate": {
       "version": "3.2.2",
-      "build": 194
+      "build": 195
     }
   },
   "admin_app": {
     "latest_version": "3.2.2",
-    "latest_build": 194,
+    "latest_build": 195,
     "min_required_build": 183,
     "force_update": false,
     "update_type": "minor",
@@ -50,7 +50,7 @@
     "download_url": "https://github.com/NORALDAYEM/Halla/releases/download/latest/Halaa-Admin-Android.apk",
     "review_candidate": {
       "version": "3.2.2",
-      "build": 194
+      "build": 195
     }
   }
 }
