@@ -10,6 +10,7 @@ import 'halaa_room_glass_overlay.dart';
 import 'halaa_room_popups_extras.dart';
 import 'halaa_room_popups_media.dart';
 import 'halaa_room_popups_primary.dart';
+import 'halaa_room_seats_grid.dart';
 import 'halaa_room_theme_engine.dart';
 
 class HalaaRoomKit extends StatefulWidget {
@@ -57,6 +58,9 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   int _micCount = 5;
   int _pendingReqs = 0;
   int? _selfSeat;
+  Map<int, ZegoUIKitUser> _takenSeats = {};
+  Timer? _seatHeartbeat;
+  bool _seatBusy = false;
   bool _selfMuted = false;
   bool _roomMuted = false;
   bool _speakerOn = true;
@@ -114,6 +118,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   void dispose() {
     _tokenTimer?.cancel();
     _syncTimer?.cancel();
+    _seatHeartbeat?.cancel();
     _chatCtrl.dispose();
     _chatScroll.dispose();
     super.dispose();
@@ -170,16 +175,24 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     _tokenTimer = Timer(delay, () => unawaited(_renewToken()));
   }
 
+  Future<Map<String, dynamic>> _renewTokenStrict({bool requirePublish = false}) async {
+    final data = await widget.renew();
+    final token = '${data['token'] ?? ''}'.trim();
+    if (token.isEmpty) throw StateError('لم يصل رمز اتصال جديد من الخادم');
+    if (requirePublish && data['canPublish'] != true) {
+      throw StateError('الخادم لم يمنح صلاحية النشر بعد (الدور: ${data['role'] ?? 'غير معروف'})');
+    }
+    await ZegoUIKit().renewRoomToken(token);
+    _tokenRetry = 0;
+    _tokenErrorShown = false;
+    final renewAfter = int.tryParse('${data['renewAfterSeconds'] ?? 600}') ?? 600;
+    _scheduleTokenRenewal(Duration(seconds: renewAfter.clamp(60, 720)));
+    return data;
+  }
+
   Future<void> _renewToken() async {
     try {
-      final data = await widget.renew();
-      final token = '${data['token'] ?? ''}'.trim();
-      if (token.isEmpty) throw StateError('لم يصل رمز اتصال جديد');
-      await ZegoUIKit().renewRoomToken(token);
-      _tokenRetry = 0;
-      _tokenErrorShown = false;
-      final renewAfter = int.tryParse('${data['renewAfterSeconds'] ?? 600}') ?? 600;
-      _scheduleTokenRenewal(Duration(seconds: renewAfter.clamp(60, 720)));
+      await _renewTokenStrict();
     } catch (error) {
       _tokenRetry++;
       final delay = Duration(seconds: [15, 30, 60, 120][(_tokenRetry - 1).clamp(0, 3)]);
@@ -308,7 +321,8 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   Future<void> _syncSeatChange(int? index) async {
     try {
       await widget.updateSeat(index);
-      await _renewToken();
+      await _renewTokenStrict(requirePublish: index != null);
+      if (index != null) _startSeatHeartbeat();
     } catch (error) {
       if (!mounted) return;
       if (index != null) {
@@ -322,79 +336,120 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
           ZegoUIKit().turnMicrophoneOn(false);
         }
         if (mounted) setState(() => _selfSeat = null);
-        if (mounted) {
-          final message = error.toString().replaceFirst('Bad state: ', '');
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(message)),
-          );
-        }
+        _micDiagnostic('مزامنة المقعد', error);
       }
     }
   }
 
-  Future<void> _handleAudienceSeatClick(int index, ZegoUIKitUser? user) async {
+  void _micDiagnostic(String stage, Object? detail) {
+    if (!mounted) return;
+    final text = '$detail'.replaceFirst('Bad state: ', '').replaceFirst('Exception: ', '');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 8),
+        content: Text('تعذّر الصعود على المايك — $stage: $text'),
+      ),
+    );
+  }
+
+  void _startSeatHeartbeat() {
+    _seatHeartbeat?.cancel();
+    // Server seat reservations expire after 120s; refresh while seated so
+    // the publish privilege survives token renewal.
+    _seatHeartbeat = Timer.periodic(const Duration(seconds: 60), (_) async {
+      final seat = _selfSeat;
+      if (seat == null) return;
+      try { await widget.updateSeat(seat); } catch (_) {}
+    });
+  }
+
+  List<HalaaSeatModel> _overlaySeats() {
+    final locked = _roomState['lockedSeats'];
+    return List<HalaaSeatModel>.generate(_micCount, (index) {
+      final user = _takenSeats[index];
+      final isLocked = locked is List && locked.contains(index);
+      return HalaaSeatModel(
+        index: index + 1,
+        state: user != null
+            ? HalaaSeatState.occupied
+            : (isLocked ? HalaaSeatState.locked : HalaaSeatState.empty),
+        userName: user?.name,
+        isHost: index == 0,
+      );
+    });
+  }
+
+  Future<void> _handleSeatTap(int index) async {
+    if (_seatBusy) return;
     final controller = ZegoUIKitPrebuiltLiveAudioRoomController();
-    if (user != null) {
-      if (user.id == _providerUserId && _selfSeat != null) {
+    final occupant = _takenSeats[index];
+    if (occupant != null) {
+      if (occupant.id == _providerUserId) {
+        _seatHeartbeat?.cancel();
         await controller.seat.speaker.leave(showDialog: true);
+      } else {
+        _micDiagnostic('المقعد', 'هذا المقعد مشغول بمستخدم آخر');
       }
       return;
     }
-
     final lockedSeats = _roomState['lockedSeats'];
-    if (controller.seat.isRoomSeatLocked ||
-        controller.seat.isAHostSeatIndex(index) ||
-        (lockedSeats is List && lockedSeats.contains(index))) {
+    if (!_isOwner && controller.seat.isAHostSeatIndex(index)) {
+      _micDiagnostic('المقعد', 'مقعد المضيف محجوز لمالك الغرفة، اختر مقعداً آخر');
       return;
     }
-
-    final permission = await Permission.microphone.request();
-    if (!mounted) return;
-    if (!permission.isGranted) {
-      final needsSettings =
-          permission.isPermanentlyDenied || permission.isRestricted;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            needsSettings
-                ? 'اسمح للتطبيق باستخدام الميكروفون من إعدادات الجهاز ثم حاول مجدداً.'
-                : 'يلزم السماح باستخدام الميكروفون للصعود على المقعد.',
-          ),
-          action: needsSettings
-              ? SnackBarAction(
-                  label: 'الإعدادات',
-                  onPressed: () => unawaited(openAppSettings().then((_) {})),
-                )
-              : null,
-        ),
-      );
+    if (lockedSeats is List && lockedSeats.contains(index)) {
+      _micDiagnostic('المقعد', 'هذا المقعد مقفل من إدارة الغرفة');
       return;
     }
-
-    // Entry token has publish privilege 0 for listeners: reserve seat on
-    // server first, renew ZEGO token (canPublish), then sit via UIKit.
+    if (controller.seat.isRoomSeatLocked && !_isOwner) {
+      _micDiagnostic('المقاعد', 'المقاعد مقفلة حالياً وتحتاج موافقة المضيف');
+      return;
+    }
+    _seatBusy = true;
     try {
-      await widget.updateSeat(index);
-      await _renewToken();
-    } catch (error) {
+      final permission = await Permission.microphone.request();
       if (!mounted) return;
-      final message = error.toString().replaceFirst('Bad state: ', '');
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-      return;
-    }
-    final joined = await controller.seat.audience.take(index);
-    if (!joined) {
-      await widget.updateSeat(null).catchError((_) => <String, dynamic>{});
-      await _renewToken();
+      if (!permission.isGranted) {
+        _micDiagnostic('إذن الميكروفون', permission.isPermanentlyDenied || permission.isRestricted
+            ? 'الإذن مرفوض نهائياً، فعّله من إعدادات الجهاز ثم حاول مجدداً'
+            : 'يلزم السماح باستخدام الميكروفون');
+        return;
+      }
+      // 1) Reserve the seat on the server. 2) Renew the ZEGO token and
+      // verify publish privilege. 3) Sit via UIKit and turn the mic on.
+      try {
+        await widget.updateSeat(index);
+      } catch (error) {
+        _micDiagnostic('حجز المقعد في الخادم', error);
+        return;
+      }
+      try {
+        await _renewTokenStrict(requirePublish: true);
+      } catch (error) {
+        await widget.updateSeat(null).catchError((_) => <String, dynamic>{});
+        _micDiagnostic('تجديد رمز الصوت', error);
+        return;
+      }
+      final joined = await controller.seat.audience.take(index);
+      if (!joined && !_isOwner) {
+        await widget.updateSeat(null).catchError((_) => <String, dynamic>{});
+        await _renewToken();
+        _micDiagnostic('مقعد ZEGO', 'رفضت خدمة الصوت الجلوس على المقعد ${index + 1}');
+        return;
+      }
+      if (mounted) setState(() => _selfSeat = index);
+      _startSeatHeartbeat();
+      ZegoUIKit().turnMicrophoneOn(true);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذر حجز المقعد؛ حدّث الغرفة وحاول مجدداً.')),
+          const SnackBar(content: Text('أنت الآن على المايك 🎙️')),
         );
       }
-      return;
+    } catch (error) {
+      _micDiagnostic('غير متوقع', error);
+    } finally {
+      _seatBusy = false;
     }
-    if (mounted) setState(() => _selfSeat = index);
-    ZegoUIKit().turnMicrophoneOn(true);
   }
 
   @override
@@ -555,6 +610,8 @@ config.seat.backgroundBuilder = (ctx, size, user, extraInfo) => const SizedBox.s
       onTapChampion: () => showHalaaChampionSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ),
       onTapTreasure: () => showHalaaLuckyTreasureSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ),
       onTapPrivateMessages: () => showHalaaPrivateMessagesSheet(context: context, theme: _theme, api: _api, lowQualityMode: _lowQ),
+      seats: _overlaySeats(),
+      onSeatTap: (seat) => unawaited(_handleSeatTap(seat.index - 1)),
     );
 
     return Scaffold(
@@ -568,15 +625,16 @@ config.seat.backgroundBuilder = (ctx, size, user, extraInfo) => const SizedBox.s
             return true;
           },
           seat: ZegoLiveAudioRoomSeatEvents(
-            onClicked: _isOwner
-                ? null
-                : (index, user) =>
-                    unawaited(_handleAudienceSeatClick(index, user)),
+            onClicked: (index, user) => unawaited(_handleSeatTap(index)),
             onChanged: (taken, _) {
               int? mine;
               taken.forEach((idx, u) { if (u.id == _providerUserId) mine = idx; });
+              if (mounted) {
+                setState(() => _takenSeats = Map<int, ZegoUIKitUser>.from(taken));
+              }
               if (mounted && mine != _selfSeat) {
                 setState(() => _selfSeat = mine);
+                if (mine == null) _seatHeartbeat?.cancel();
                 unawaited(_syncSeatChange(mine));
               }
             },

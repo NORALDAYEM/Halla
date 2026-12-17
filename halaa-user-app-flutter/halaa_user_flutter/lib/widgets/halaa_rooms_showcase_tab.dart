@@ -790,7 +790,7 @@ class _HalaaRoomsShowcaseTabState extends State<HalaaRoomsShowcaseTab> with Sing
   Widget _buildRoomCard(ColorScheme cs, _RoomItem room) {
     return InkWell(
       borderRadius: BorderRadius.circular(18),
-      onTap: () => widget.openRoom(room.id, room.name),
+      onTap: () => room.id == 'r5' ? _createMyRoom() : widget.openRoom(room.id, room.name),
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
