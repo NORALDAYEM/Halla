@@ -177,7 +177,7 @@ function zegoUserId(userId) {
   return `u_${crypto.createHash('sha256').update(value).digest('hex').slice(0, 30)}`;
 }
 function zegoRoomId(room) {
-  const value = `halaa_${room}`;
+  const value = `halaa199_${room}`; // fresh namespace: old ZEGO rooms carry locked-seat state
   if (/^[A-Za-z0-9_]{1,64}$/.test(value)) return value;
   return `r_${crypto.createHash('sha256').update(value).digest('hex').slice(0, 30)}`;
 }

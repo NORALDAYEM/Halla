@@ -20,6 +20,9 @@ const checks = [
   ['seat name non-empty', native.includes("'عضو هلا'")],
   ['publish privilege up front', access.includes('manager || !isGuest || allowGuestMic')],
   ['seats open not locked', native.includes('_config.seat.closeWhenJoining = false')],
+  ['publisher joins as speaker', native.includes('ZegoLiveAudioRoomRole.speaker')],
+  ['no reserved host seat', native.includes('_config.seat.hostIndexes = const []')],
+  ['host unlocks seats', native.includes('.seat.host.open()')],
 ];
 const failed = checks.filter(([, ok]) => !ok).map(([name]) => name);
 if (failed.length) {
