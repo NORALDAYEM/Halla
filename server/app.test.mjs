@@ -106,7 +106,7 @@ test('room and advert permissions are enforced by the server', async t=>{
   assert.equal((await post('zego-token','guest',{room:'unknown'})).status,404);
   const zego=await (await post('zego-token','guest',{room:'r1',userID:'admin'})).json();
   assert.equal(zego.userID,'guest');assert.equal(zego.role,'listener');assert.equal(zego.roomID,'halaa_r1');
-  assert.equal(zego.providerUserID,'guest');assert.equal(zego.providerRoomID,'halaa_r1');
+  assert.equal(zego.providerUserID,'guest');assert.equal(zego.providerRoomID,'halaa199_r1');
   assert.ok(zego.token.startsWith('04'));
   assert.equal(zego.appID,828861219);
   const bytes=Buffer.from(zego.token.slice(2),'base64');
@@ -120,7 +120,7 @@ test('room and advert permissions are enforced by the server', async t=>{
   const uuidSession=await (await post('zego-token','uuiduser',{room:'r1'})).json();
   assert.equal(uuidSession.userID,'123e4567-e89b-12d3-a456-426614174000');
   assert.equal(uuidSession.providerUserID,'123e4567e89b12d3a456426614174000');
-  assert.equal(uuidSession.providerRoomID,'halaa_r1');
+  assert.equal(uuidSession.providerRoomID,'halaa199_r1');
   assert.equal(uuidSession.providerUserName,'ahmd_alhaj');
   const uuidBytes=Buffer.from(uuidSession.token.slice(2),'base64');
   const uuidIvLength=uuidBytes.readUInt16BE(8),uuidIv=uuidBytes.subarray(10,10+uuidIvLength);
