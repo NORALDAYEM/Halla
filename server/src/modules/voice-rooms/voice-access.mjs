@@ -40,7 +40,7 @@ export function evaluateVoiceRoomAccess({
     }
   }
   const mutedMic = Array.isArray(room.mutedMicUsers) && room.mutedMicUsers.includes(userId);
-  const canPublish = !mutedMic && (manager || (seated && (!isGuest || allowGuestMic)));
+  const canPublish = !mutedMic && (manager || !isGuest || allowGuestMic); // publish privilege up front, like appSign in the official ZEGO sample; UIKit seat logic gates the mic
   return {
     allowed: true,
     canPublish,

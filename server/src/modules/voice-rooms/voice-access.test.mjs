@@ -12,8 +12,10 @@ test('voice access enforces bans, password, private and guest entry', () => {
   assert.equal(evaluateVoiceRoomAccess({ room: {}, userId: 'g1', isGuest: true, allowGuestEntry: false }).code, 'GUEST_ENTRY_DISABLED');
 });
 
-test('publish privilege requires a seat and respects mic mute', () => {
-  assert.equal(evaluateVoiceRoomAccess({ room: {}, userId: 'g1', isGuest: true, allowGuestMic: true }).canPublish, false);
+test('publish privilege is granted up front and respects mic mute', () => {
+  assert.equal(evaluateVoiceRoomAccess({ room: {}, userId: 'u1' }).canPublish, true);
+  assert.equal(evaluateVoiceRoomAccess({ room: {}, userId: 'g1', isGuest: true }).canPublish, false);
+  assert.equal(evaluateVoiceRoomAccess({ room: {}, userId: 'g1', isGuest: true, allowGuestMic: true }).canPublish, true);
   assert.equal(evaluateVoiceRoomAccess({ room: {}, userId: 'g1', isGuest: true, allowGuestMic: true, seated: true }).canPublish, true);
   const muted = evaluateVoiceRoomAccess({ room: { mutedMicUsers: ['u1'] }, userId: 'u1', seated: true });
   assert.equal(muted.canPublish, false);
