@@ -50,13 +50,27 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   Map<int, ZegoUIKitUser> _takenSeats = {};
   bool _seatBusy = false;
   bool _selfMuted = false;
+  // Created once: recreating the ZEGO config/events on every rebuild
+  // (room state syncs every 5s) resets the prebuilt room and drops the
+  // local seat, so the user's name never stays on the mic seat.
+  late final ZegoUIKitPrebuiltLiveAudioRoomConfig _config;
+  late final ZegoUIKitPrebuiltLiveAudioRoomEvents _events;
 
   String get _roomId => '${widget.session['roomID'] ?? widget.session['room'] ?? 'halaa_main_room'}';
   String get _userId => '${widget.session['userID'] ?? 'user'}';
-  String get _userName => '${widget.session['userName'] ?? 'عضو هلا'}';
+  String _nonEmpty(Object? value, String fallback) {
+    final text = '${value ?? ''}'.trim();
+    return text.isEmpty ? fallback : text;
+  }
+
+  // Seat label: the real (Arabic) display name, never an empty string.
+  String get _userName => _nonEmpty(
+        widget.session['userName'],
+        _nonEmpty(widget.session['providerUserName'], 'عضو هلا'),
+      );
   String get _providerRoomId => '${widget.session['providerRoomID'] ?? _roomId}';
   String get _providerUserId => '${widget.session['providerUserID'] ?? _userId}';
-  String get _providerUserName => '${widget.session['providerUserName'] ?? _userName}';
+  String get _providerUserName => _userName;
   String get _role => '${widget.session['role'] ?? 'member'}';
   bool get _isOwner => _role == 'owner' || _role == 'admin';
 
@@ -71,9 +85,52 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
       role: _role,
       tokenProvider: widget.accessToken,
     );
+    _config = _createConfig();
+    _events = _createEvents();
     unawaited(_syncState());
     _scheduleTokenRenewal();
     _syncTimer = Timer.periodic(const Duration(seconds: 5), (_) => _syncState());
+  }
+
+  ZegoUIKitPrebuiltLiveAudioRoomConfig _createConfig() {
+    final config = _isOwner
+        ? ZegoUIKitPrebuiltLiveAudioRoomConfig.host()
+        : ZegoUIKitPrebuiltLiveAudioRoomConfig.audience();
+    config.turnOnMicrophoneWhenJoining = _isOwner;
+    if (_isOwner) config.seat.takeIndexWhenJoining = 0;
+    final roomConfig = widget.session['roomConfig'];
+    config.seat.closeWhenJoining = roomConfig is Map &&
+        (roomConfig['requireSeatApproval'] == true ||
+            roomConfig['directSeatEnabled'] == false);
+    // No elapsed-time counter (00:04) at the top of the room.
+    config.duration.isVisible = false;
+    return config;
+  }
+
+  ZegoUIKitPrebuiltLiveAudioRoomEvents _createEvents() {
+    return ZegoUIKitPrebuiltLiveAudioRoomEvents(
+      onLeaveConfirmation: (_, __) async {
+        _releaseSeatWithoutBlocking();
+        return true;
+      },
+      seat: ZegoLiveAudioRoomSeatEvents(
+        onClicked: (index, user) => unawaited(_handleSeatTap(index)),
+        onChanged: (taken, _) {
+          int? mine;
+          taken.forEach((idx, u) {
+            if (u.id == _providerUserId) mine = idx;
+          });
+          if (mounted) {
+            setState(() => _takenSeats = Map<int, ZegoUIKitUser>.from(taken));
+          }
+          if (mounted && mine != _selfSeat) {
+            setState(() => _selfSeat = mine);
+            if (mine == null) _seatHeartbeat?.cancel();
+            unawaited(_syncSeatChange(mine));
+          }
+        },
+      ),
+    );
   }
 
   @override
@@ -88,7 +145,9 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     final res = await _api.fetchRoomState();
     if (!mounted || res['ok'] != true) return;
     final room = res['room'] is Map ? Map<String, dynamic>.from(res['room'] as Map) : <String, dynamic>{};
-    setState(() => _roomState = room);
+    if (room.toString() != _roomState.toString()) {
+      setState(() => _roomState = room);
+    }
     final muted = room['mutedMicUsers'];
     if (muted is List && muted.contains(_userId) && !_selfMuted) {
       _selfMuted = true;
@@ -240,7 +299,11 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
         return;
       }
       final joined = await controller.seat.audience.take(index);
-      if (!joined && !_isOwner) {
+      // Verify the seat (and therefore the name on it) is really ours;
+      // never announce mic success for a seat ZEGO did not grant.
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      final seatedIndex = controller.seat.getSeatIndexByUserID(_providerUserId);
+      if (!joined || seatedIndex != index) {
         await widget.updateSeat(null).catchError((_) => <String, dynamic>{});
         await _renewToken();
         _micDiagnostic('مقعد ZEGO', 'رفضت خدمة الصوت الجلوس على المقعد ${index + 1}');
@@ -266,17 +329,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     final appID = int.tryParse('${widget.session['appID'] ?? 828861219}') ?? 828861219;
     final token = '${widget.session['token'] ?? ''}';
 
-    // Factory reset: stock ZEGO config. Default design, seats, layout,
-    // top/bottom menu bars and in-room messages; nothing custom sits
-    // above the seats.
-    final config = _isOwner
-        ? ZegoUIKitPrebuiltLiveAudioRoomConfig.host()
-        : ZegoUIKitPrebuiltLiveAudioRoomConfig.audience();
-    config.turnOnMicrophoneWhenJoining = _isOwner;
-    if (_isOwner) config.seat.takeIndexWhenJoining = 0;
-    config.seat.closeWhenJoining =
-        _roomState['requireSeatApproval'] == true || _roomState['directSeatEnabled'] == false;
-
+    // Factory reset: stock ZEGO config, created once in initState.
     return Scaffold(
       body: ZegoUIKitPrebuiltLiveAudioRoom(
         appID: appID,
@@ -284,30 +337,8 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
         userName: _providerUserName,
         roomID: _providerRoomId,
         token: token,
-        config: config,
-        events: ZegoUIKitPrebuiltLiveAudioRoomEvents(
-          onLeaveConfirmation: (_, __) async {
-            _releaseSeatWithoutBlocking();
-            return true;
-          },
-          seat: ZegoLiveAudioRoomSeatEvents(
-            onClicked: (index, user) => unawaited(_handleSeatTap(index)),
-            onChanged: (taken, _) {
-              int? mine;
-              taken.forEach((idx, u) {
-                if (u.id == _providerUserId) mine = idx;
-              });
-              if (mounted) {
-                setState(() => _takenSeats = Map<int, ZegoUIKitUser>.from(taken));
-              }
-              if (mounted && mine != _selfSeat) {
-                setState(() => _selfSeat = mine);
-                if (mine == null) _seatHeartbeat?.cancel();
-                unawaited(_syncSeatChange(mine));
-              }
-            },
-          ),
-        ),
+        config: _config,
+        events: _events,
       ),
     );
   }
