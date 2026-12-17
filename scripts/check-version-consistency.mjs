@@ -28,8 +28,13 @@ for (const app of ['user_app', 'admin_app']) {
   if (entry.review_candidate?.version !== version.version) errors.push(`${app}: review_candidate version mismatch`);
   if (entry.review_candidate?.build !== version.sourceBuild) errors.push(`${app}: review_candidate build mismatch`);
 }
-if (!(version.minRequiredBuild <= version.sourceBuild && version.sourceBuild <= version.releasedBuild)) {
-  errors.push('Build ordering must be minRequiredBuild <= sourceBuild <= releasedBuild');
+if (!(version.minRequiredBuild <= version.releasedBuild && version.releasedBuild <= version.sourceBuild)) {
+  errors.push('Build ordering must be minRequiredBuild <= releasedBuild <= sourceBuild; latest_build is the published APK build, not a CI run number');
+}
+for (const app of ['user_app', 'admin_app']) {
+  for (const [platform, entry] of Object.entries(manifest[app]?.platforms ?? {})) {
+    if (entry.latest_build !== version.releasedBuild) errors.push(`${app}.${platform}: latest_build mismatch`);
+  }
 }
 
 if (errors.length) {
