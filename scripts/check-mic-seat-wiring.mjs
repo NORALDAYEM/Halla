@@ -1,28 +1,24 @@
 import { readFileSync } from 'node:fs';
 
-// Regression guard: rooms use the stock ZEGO design (factory reset).
-// No custom overlay/foreground may sit above the seats, and the seat
-// tap must run the server reservation + publish-token flow with an
-// Arabic diagnostic instead of failing silently.
+// Regression guard: rooms are the official ZEGO Live Audio Room
+// integration only. No custom overlay, seat rendering or seat-tap
+// handler may override the prebuilt seat logic, the timer stays
+// hidden, and the server grants publish privilege up front.
 const native = readFileSync(
   'halaa-user-app-flutter/halaa_user_flutter/lib/screens/rooms/live_room_native.dart',
   'utf8',
 );
+const access = readFileSync('server/src/modules/voice-rooms/voice-access.mjs', 'utf8');
 const checks = [
   ['no glass overlay', !native.includes('HalaaRoomGlassOverlay')],
-  ['no custom foreground', !native.includes('config.foreground')],
-  ['no custom seat rendering', !native.includes('foregroundBuilder') && !native.includes('backgroundBuilder')],
-  ['default menu bars kept', !native.includes('topMenuBar.buttons = const []') && !native.includes('bottomMenuBar')],
+  ['no custom foreground', !native.includes('config.foreground') && !native.includes('foregroundBuilder') && !native.includes('backgroundBuilder')],
   ['stock zego config', native.includes('ZegoUIKitPrebuiltLiveAudioRoomConfig.host()') && native.includes('ZegoUIKitPrebuiltLiveAudioRoomConfig.audience()')],
-  ['seat tap wired', native.includes('onClicked: (index, user) => unawaited(_handleSeatTap(index))')],
-  ['taken seats tracked', native.includes('_takenSeats = Map<int, ZegoUIKitUser>.from(taken)')],
-  ['strict publish token', native.includes('_renewTokenStrict(requirePublish: true)')],
-  ['seat heartbeat', native.includes('_startSeatHeartbeat()')],
-  ['arabic diagnostic', native.includes('تعذّر الصعود على المايك')],
-  ['no room timer', native.includes('config.duration.isVisible = false')],
-  ['config created once', native.includes('_config = _createConfig()') && native.includes('config: _config')],
-  ['seat name non-empty', native.includes("String get _providerUserName => _userName")],
-  ['seat verified after take', native.includes('getSeatIndexByUserID(_providerUserId)')],
+  ['prebuilt seat logic untouched', !native.includes('onClicked') && !native.includes('audience.take') && !native.includes('_handleSeatTap')],
+  ['seat changes mirrored', native.includes('onChanged: (taken, _)')],
+  ['no room timer', native.includes('_config.duration.isVisible = false')],
+  ['config created once', native.includes('config: _config')],
+  ['seat name non-empty', native.includes("'عضو هلا'")],
+  ['publish privilege up front', access.includes('manager || !isGuest || allowGuestMic')],
 ];
 const failed = checks.filter(([, ok]) => !ok).map(([name]) => name);
 if (failed.length) {

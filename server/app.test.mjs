@@ -115,7 +115,7 @@ test('room and advert permissions are enforced by the server', async t=>{
   const decipher=crypto.createDecipheriv('aes-256-cbc',Buffer.from('0123456789abcdef0123456789abcdef'),iv);
   const decrypted=JSON.parse(Buffer.concat([decipher.update(bytes.subarray(12+ivLength)),decipher.final()]));
   assert.equal(decrypted.user_id,'guest');
-  assert.deepEqual(JSON.parse(decrypted.payload).privilege,{'1':1,'2':0});
+  assert.deepEqual(JSON.parse(decrypted.payload).privilege,{'1':1,'2':1});
   assert.equal(decrypted.expire-decrypted.ctime,900);
   const uuidSession=await (await post('zego-token','uuiduser',{room:'r1'})).json();
   assert.equal(uuidSession.userID,'123e4567-e89b-12d3-a456-426614174000');
