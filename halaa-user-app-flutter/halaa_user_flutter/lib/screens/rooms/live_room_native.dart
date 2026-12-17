@@ -127,7 +127,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
         config: _config,
         events: _events,
       ),
-      ),
-    );
+      );
+  
   }
 }
