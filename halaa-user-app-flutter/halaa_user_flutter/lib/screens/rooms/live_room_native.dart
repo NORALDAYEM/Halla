@@ -69,6 +69,10 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
         : ZegoUIKitPrebuiltLiveAudioRoomConfig.audience();
     // No elapsed-time counter (00:04) at the top of the room.
     _config.duration.isVisible = false;
+    // Seats stay OPEN: ZEGO locks all seats when the host joins by default
+    // (closeWhenJoining=true), so an audience tap only sends a request
+    // nobody approves and the user can never sit. Open seats = tap & sit.
+    _config.seat.closeWhenJoining = false;
     _events = ZegoUIKitPrebuiltLiveAudioRoomEvents(
       onLeaveConfirmation: (_, __) async {
         _mirrorSeat(null);

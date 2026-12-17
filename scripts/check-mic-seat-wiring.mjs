@@ -19,6 +19,7 @@ const checks = [
   ['config created once', native.includes('config: _config')],
   ['seat name non-empty', native.includes("'عضو هلا'")],
   ['publish privilege up front', access.includes('manager || !isGuest || allowGuestMic')],
+  ['seats open not locked', native.includes('_config.seat.closeWhenJoining = false')],
 ];
 const failed = checks.filter(([, ok]) => !ok).map(([name]) => name);
 if (failed.length) {
