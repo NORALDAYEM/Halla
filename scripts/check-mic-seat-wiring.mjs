@@ -19,6 +19,10 @@ const checks = [
   ['strict publish token', native.includes('_renewTokenStrict(requirePublish: true)')],
   ['seat heartbeat', native.includes('_startSeatHeartbeat()')],
   ['arabic diagnostic', native.includes('تعذّر الصعود على المايك')],
+  ['no room timer', native.includes('config.duration.isVisible = false')],
+  ['config created once', native.includes('_config = _createConfig()') && native.includes('config: _config')],
+  ['seat name non-empty', native.includes("String get _providerUserName => _userName")],
+  ['seat verified after take', native.includes('getSeatIndexByUserID(_providerUserId)')],
 ];
 const failed = checks.filter(([, ok]) => !ok).map(([name]) => name);
 if (failed.length) {
