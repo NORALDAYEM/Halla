@@ -1,20 +1,22 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-  <base href="/Halla/halaa-web/">
-  <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#c4f9ef">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="هلاا">
-  <link rel="apple-touch-icon" href="assets/assets/images/halaa-clear.webp">
-  <link rel="manifest" href="manifest.json">
-  <title>هلاا | ألعاب ودردشة</title>
-  <style>html,body{overscroll-behavior:none;overscroll-behavior-y:none;touch-action:pan-x pan-y;}</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تحميل تطبيق هلا</title>
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var target = new URL('/Halla/mobile-update.html', window.location.origin);
+  target.searchParams.set('app', 'user_app');
+  if (params.get('roomID')) target.searchParams.set('roomID', params.get('roomID'));
+  window.location.replace(target.toString());
+})();
+</script>
 </head>
-<body style="margin:0;background:#d5e1dd;color:#1a4250;font-family:system-ui,-apple-system,sans-serif;">
-  <script src="flutter_bootstrap.js" async></script>
+<body style="font-family:system-ui;text-align:center;padding:3rem 1rem">
+<h1>هلا متاح على Android وiPhone فقط</h1>
+<p>الغرف لا تُفتح من المتصفح.</p>
+<a href="/Halla/mobile-update.html?app=user_app">تحميل التطبيق</a>
 </body>
 </html>
