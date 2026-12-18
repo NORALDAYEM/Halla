@@ -476,6 +476,9 @@ if(req.method==='POST' && path==='/api/rooms/config'){await requireRbac('voice_r
       if(centralAdmin.controlSync.getCurrentConfig().value.features.gifts===false) fail(503,'الهدايا متوقفة مؤقتاً');
       if(typeof data.giftId!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(data.giftId)) fail(400,'هدية غير صالحة');
       if(user.isGuest && !getRoomConfig(data.room).allowGuestGifts) fail(403,'هدايا الضيوف غير متاحة في هذه الغرفة');
+      // Seat occupant ids are ZEGO provider ids (UUIDs lose their dashes);
+      // map them back to the member id before the existence check.
+      if(typeof data.recipientId==='string'&&!read('member:'+data.recipientId)&&/^[0-9a-f]{32}$/i.test(data.recipientId)){const uuid=data.recipientId.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,'$1-$2-$3-$4-$5');if(read('member:'+uuid))data.recipientId=uuid;}
       if(typeof data.recipientId!=='string'||!read('member:'+data.recipientId)) fail(404,'المستلم غير موجود');
     if(user.isGuest||String(data.recipientId).startsWith('guest_')){
       const key='guest-gifts:'+data.room,list=read(key)||[],idem=typeof data.idempotencyKey==='string'&&data.idempotencyKey?data.idempotencyKey:null;

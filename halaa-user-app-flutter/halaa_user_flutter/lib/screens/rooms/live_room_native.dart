@@ -43,7 +43,9 @@ class HalaaRoomKit extends StatefulWidget {
 
 class _HalaaRoomKitState extends State<HalaaRoomKit> {
   Timer? _tokenTimer;
+  Timer? _seatHeartbeat;
   int? _selfSeat;
+  Map<int, ZegoUIKitUser> _takenSeats = const {};
   late final ZegoUIKitPrebuiltLiveAudioRoomConfig _config;
   late final ZegoUIKitPrebuiltLiveAudioRoomEvents _events;
 
@@ -51,7 +53,19 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   String get _userId => '${widget.session['providerUserID'] ?? widget.session['userID'] ?? 'user'}';
   String get _userName {
     final name = '${widget.session['userName'] ?? ''}'.trim();
-    return name.isEmpty ? 'عضو هلا' : name;
+    if (name.isEmpty || name == 'Guest') return 'ضيف هلا';
+    return name;
+  }
+
+  bool get _canPublish => widget.session['canPublish'] == true;
+  Map<String, dynamic> get _roomConfig => widget.session['roomConfig'] is Map
+      ? Map<String, dynamic>.from(widget.session['roomConfig'] as Map)
+      : const <String, dynamic>{};
+  bool _configFlag(String key, {bool fallback = true}) =>
+      _roomConfig[key] is bool ? _roomConfig[key] as bool : fallback;
+  int get _micCount {
+    final value = int.tryParse('${_roomConfig['micCount'] ?? 9}') ?? 9;
+    return value.clamp(2, 16);
   }
 
   bool get _isHost {
@@ -75,6 +89,31 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     // The API reserves seat 0 for the room owner. Keep the ZEGO UI aligned
     // so members do not see a seat they cannot take on the server.
     _config.seat.hostIndexes = const [0];
+    // Anyone the server granted publish privilege joins as SPEAKER so a
+    // tap on an empty seat sits directly (audience taps only send a
+    // request nobody may approve). Mic stays off until seated.
+    if (!_isHost && _canPublish) {
+      _config.role = ZegoLiveAudioRoomRole.speaker;
+    }
+    if (!_isHost) _config.turnOnMicrophoneWhenJoining = false;
+    // Seat count comes from the room settings: host seat on its own
+    // row, the rest in rows of four.
+    final rows = <ZegoLiveAudioRoomLayoutRowConfig>[
+      ZegoLiveAudioRoomLayoutRowConfig(
+          count: 1, alignment: ZegoLiveAudioRoomLayoutAlignment.center),
+    ];
+    var remaining = _micCount - 1;
+    while (remaining > 0) {
+      final count = remaining >= 4 ? 4 : remaining;
+      rows.add(ZegoLiveAudioRoomLayoutRowConfig(
+          count: count,
+          alignment: ZegoLiveAudioRoomLayoutAlignment.spaceAround));
+      remaining -= count;
+    }
+    _config.seat.layout.rowConfigs = rows;
+    // Chat follows the room settings.
+    _config.bottomMenuBar.showInRoomMessageButton = _configFlag('allowChat');
+    _config.inRoomMessage.visible = _configFlag('allowChat');
     if (_isHost) {
       for (final delay in const [1, 3, 6]) {
         Future<void>.delayed(Duration(seconds: delay), () {
@@ -89,6 +128,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
       },
       seat: ZegoLiveAudioRoomSeatEvents(
         onChanged: (taken, _) {
+          _takenSeats = Map<int, ZegoUIKitUser>.from(taken);
           int? mine;
           taken.forEach((index, user) {
             if (user.id == _userId) mine = index;
@@ -98,11 +138,20 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
       ),
     );
     _scheduleTokenRenewal();
+    // Server seat reservations expire after 120s; heartbeat keeps the
+    // mirrored seat (gifts/moderation) alive while seated.
+    _seatHeartbeat = Timer.periodic(const Duration(seconds: 60), (_) {
+      final seat = _selfSeat;
+      if (seat != null) {
+        unawaited(widget.updateSeat(seat).catchError((_) => <String, dynamic>{}));
+      }
+    });
   }
 
   @override
   void dispose() {
     _tokenTimer?.cancel();
+    _seatHeartbeat?.cancel();
     super.dispose();
   }
 
@@ -126,12 +175,131 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
     unawaited(widget.updateSeat(index).catchError((_) => <String, dynamic>{}));
   }
 
+  Future<void> _openGiftSheet(BuildContext context) async {
+    if (!_configFlag('allowGifts')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('الهدايا متوقفة في هذه الغرفة')));
+      return;
+    }
+    final recipients = _takenSeats.entries
+        .where((e) => e.value.id != _userId)
+        .toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    if (recipients.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('لا يوجد أحد على المقاعد لإرسال هدية له بعد')));
+      return;
+    }
+    const gifts = [('rose', '🌹 وردة'), ('crown', '👑 تاج ملكي'), ('falcon', '🦅 صقر ذهبي')];
+    var recipient = recipients.first.value;
+    var giftId = gifts.first.$1;
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('إرسال هدية',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, children: [
+                for (final entry in recipients)
+                  ChoiceChip(
+                    label: Text(entry.value.name.isEmpty
+                        ? 'مقعد ${entry.key + 1}'
+                        : entry.value.name),
+                    selected: recipient.id == entry.value.id,
+                    onSelected: (_) => setLocal(() => recipient = entry.value),
+                  ),
+              ]),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, children: [
+                for (final gift in gifts)
+                  ChoiceChip(
+                    label: Text(gift.$2),
+                    selected: giftId == gift.$1,
+                    onSelected: (_) => setLocal(() => giftId = gift.$1),
+                  ),
+              ]),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('إرسال'),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.sendGift(recipient.id, giftId, 1);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString().replaceFirst('Bad state: ', ''))));
+    }
+  }
+
+  void _openSettingsSheet(BuildContext context) {
+    String flag(bool value) => value ? 'مفعّل' : 'متوقف';
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('إعدادات الغرفة',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            ListTile(title: const Text('عدد المقاعد'), trailing: Text('$_micCount')),
+            ListTile(title: const Text('الدردشة'), trailing: Text(flag(_configFlag('allowChat')))),
+            ListTile(title: const Text('الهدايا'), trailing: Text(flag(_configFlag('allowGifts')))),
+            ListTile(title: const Text('مايك الضيوف'), trailing: Text(flag(_configFlag('allowGuestMic')))),
+            ListTile(title: const Text('دخول الضيوف'), trailing: Text(flag(_configFlag('allowGuestEntry')))),
+            ListTile(
+              title: const Text('صلاحيتك'),
+              trailing: Text(_isHost
+                  ? 'مالك/مشرف'
+                  : _canPublish
+                      ? 'متحدث'
+                      : 'مستمع'),
+            ),
+            Text(
+              _isHost
+                  ? 'تعديل هذه الإعدادات من لوحة إدارة هلا، ويُطبق عند دخول الغرفة من جديد.'
+                  : 'إعدادات الغرفة يديرها المالك والمشرفون من لوحة إدارة هلا.',
+              textAlign: TextAlign.center,
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final appID = int.tryParse('${widget.session['appID'] ?? 828861219}') ?? 828861219;
 
+    final giftButton = IconButton(
+      icon: const Icon(Icons.card_giftcard_rounded),
+      tooltip: 'الهدايا',
+      onPressed: () => _openGiftSheet(context),
+    );
+    _config.bottomMenuBar.hostExtendButtons = [giftButton];
+    _config.bottomMenuBar.speakerExtendButtons = [giftButton];
+    _config.bottomMenuBar.audienceExtendButtons = [giftButton];
+    _config.bottomMenuBar.maxCount = 6;
+
     return Scaffold(
       appBar: AppBar(
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.settings_rounded),
+            tooltip: 'إعدادات الغرفة',
+            onPressed: () => _openSettingsSheet(context),
+          ),
+        ],
         title: Text(
           widget.roomTitle.trim().isEmpty ? 'الغرفة الصوتية' : widget.roomTitle.trim(),
           maxLines: 1,
@@ -143,11 +311,10 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
         userID: _userId,
         userName: _userName,
         roomID: _roomId,
-                token: '${widget.session['token'] ?? ''}',
+        token: '${widget.session['token'] ?? ''}',
         config: _config,
         events: _events,
       ),
-      );
-  
+    );
   }
 }
