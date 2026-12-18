@@ -26,6 +26,7 @@ const checks = [
   ['chat follows room settings', native.includes('showInRoomMessageButton')],
   ['gift button wired', native.includes('_openGiftSheet') && native.includes('widget.sendGift')],
   ['settings sheet wired', native.includes('_openSettingsSheet')],
+  ['owner settings editable', native.includes('saveRoomConfig') && native.includes('SwitchListTile')],
   ['seat heartbeat', native.includes('_seatHeartbeat')],
   ['server-reserved host seat stays reserved', native.includes('_config.seat.hostIndexes = const [0]')],
   ['native room title remains visible', native.includes('widget.roomTitle.trim()')],

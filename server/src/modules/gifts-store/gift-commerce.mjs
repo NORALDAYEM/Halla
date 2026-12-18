@@ -49,7 +49,14 @@ export class GiftCommerce {
       if (value !== undefined && value !== user.id) throw commerceError('SENDER_MISMATCH',403);
     }
     const roomId = alias([body.roomId,body.room]);
-    const recipientId = alias([body.recipientId,body.receiverId,body.toUserId]);
+    let recipientId = alias([body.recipientId,body.receiverId,body.toUserId]);
+    // Seat occupants are identified by their ZEGO provider id, where a
+    // member UUID loses its dashes. Credit the real member account, not
+    // the dashless provider id, when that member is known.
+    if (recipientId && /^[0-9a-f]{32}$/i.test(recipientId) && !this.read?.('member:' + recipientId)) {
+      const uuid = recipientId.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+      if (this.read?.('member:' + uuid)) recipientId = uuid;
+    }
     const transfer = operation === 'transfer', send = operation === 'send', activate = operation === 'activate';
     if ((send || transfer) && !recipientId) throw commerceError('INVALID_RECIPIENT');
     if (recipientId === user.id || (!(send || transfer) && recipientId)) throw commerceError('INVALID_RECIPIENT');

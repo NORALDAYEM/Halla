@@ -73,7 +73,12 @@ class GiftCommerceClient {
       }
     }
     final data = _decode(response);
-    if (data['ok'] != true || data['recipientId'] != payload['recipientId'] ||
+    // The server maps a seat's ZEGO provider id (UUID without dashes)
+    // back to the member UUID, so compare ids ignoring dashes.
+    String normalizeId(Object? value) =>
+        value.toString().replaceAll('-', '').toLowerCase();
+    if (data['ok'] != true ||
+        normalizeId(data['recipientId']) != normalizeId(payload['recipientId']) ||
         data['roomId'] != room || data['transactionGroup'] is! String ||
         (data['transactionGroup'] as String).isEmpty ||
         data['status'] != (token.isEmpty ? 'guest_preview' : 'sent')) {

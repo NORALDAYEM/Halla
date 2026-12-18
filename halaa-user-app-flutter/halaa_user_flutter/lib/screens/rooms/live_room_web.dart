@@ -19,6 +19,7 @@ class HalaaRoomKit extends StatefulWidget {
     this.accessToken,
     this.roomTitle = '',
     this.onSignIn,
+    this.saveRoomConfig,
   });
 
   final Map<String, dynamic> session;
@@ -30,6 +31,7 @@ class HalaaRoomKit extends StatefulWidget {
   final Future<String> Function()? accessToken;
   final String roomTitle;
   final VoidCallback? onSignIn;
+  final Future<void> Function(Map<String, dynamic> config)? saveRoomConfig;
 
   @override
   State<HalaaRoomKit> createState() => _HalaaRoomKitState();

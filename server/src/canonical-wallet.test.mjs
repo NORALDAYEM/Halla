@@ -24,7 +24,7 @@ test('canonical wallet summary and gift catalog come from the financial ledger',
     currencies: CANONICAL_CURRENCIES,
     wallet: { currency: 'COINS', balance: 100, diamonds: 7 },
   });
-  assert.deepEqual(service.listGiftCatalog().map((gift) => [gift.id, gift.price]), [['rose', 10], ['crown', 100]]);
+  assert.deepEqual(service.listGiftCatalog().map((gift) => [gift.id, gift.price]), [['rose', 10], ['crown', 100], ['falcon', 500]]);
 });
 
 test('modular wallet route requires identity and reads the canonical ledger', async () => {

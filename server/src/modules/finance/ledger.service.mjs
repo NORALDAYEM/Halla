@@ -21,6 +21,7 @@ export const CANONICAL_CURRENCIES = Object.freeze({
 export const CANONICAL_GIFT_CATALOG = Object.freeze({
   rose: Object.freeze({ id: 'rose', name: 'وردة', coins: 10, price: 10, diamonds: 5, effect: 'rose', currency: 'COINS' }),
   crown: Object.freeze({ id: 'crown', name: 'تاج', coins: 100, price: 100, diamonds: 50, effect: 'crown', currency: 'COINS' }),
+  falcon: Object.freeze({ id: 'falcon', name: 'صقر ذهبي', coins: 500, price: 500, diamonds: 250, effect: 'falcon', currency: 'COINS' }),
 });
 
 export class FinancialLedgerService {
