@@ -43,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           b=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
-          version=$(sed -n 's/^version: //p' ../halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml)
+          version=$(sed -n 's/^version: //p' ../halaa-user-app-flutter/halaa_user_flutter/pubspec.yaml | tr -cd '0-9.+')
           for file in *.apk; do
             pkg=com.halla.halaa_user_app
             if [[ "$file" == 'Halaa-Rooms-Android.apk' ]]; then pkg="$pkg.rooms"; fi
