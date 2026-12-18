@@ -301,3 +301,15 @@ if (db2) db2.close();
 rmSync(dir, { recursive: true, force: true });
 }
 });
+
+test('seat gift recipient provider id credits the real member account',t=>{
+  const file=files(t)('provider-recipient.sqlite');prepare(file);
+  const app=open(file);
+  const uuid='123e4567-e89b-12d3-a456-426614174000';
+  app.db.prepare('INSERT INTO settings VALUES(?,?)').run('member:'+uuid,JSON.stringify({id:uuid}));
+  const receipt=send(app.service,'provider-recipient-01',{giftId:'falcon',recipientId:uuid.replaceAll('-','')});
+  assert.equal(receipt.recipientId,uuid);
+  assert.equal(app.service.wallet(uuid).diamonds,250);
+  assert.equal(app.repo.inventory(uuid).items[0].quantity,1);
+  app.db.close();
+});

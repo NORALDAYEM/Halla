@@ -122,6 +122,13 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     // fail after the seat was already granted and incorrectly undo the mic UI.
     return Map<String, dynamic>.from(_lastSession ?? const <String, dynamic>{});
   }
+  Future<void> _saveRoomConfig(Map<String, dynamic> config) async {
+    await _request('/api/rooms/config', body: {'room': widget.roomId, 'config': config});
+    if (_lastSession != null) {
+      final current = _roomConfig;
+      _lastSession = {..._lastSession!, 'roomConfig': {...current, ...config}};
+    }
+  }
   Future<void> _pollGifts() async {
     if (_polling || _lastSession == null) return;
     _polling = true;
@@ -176,7 +183,7 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
     if (token.isNotEmpty) HalaaUiRegistry.instance.applyGiftReceipt(receipt);
     _displayReceipt(receipt);
     final verb = receipt['status'] == 'guest_preview' ? 'عُرض تفاعل الضيف' : 'وصلت الهدية';
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$verb إلى ${receipt['recipientId']}')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(verb)));
   }
 
   @override
@@ -236,7 +243,7 @@ class _HalaaLiveRoomScreenState extends State<HalaaLiveRoomScreen> {
           child: Text(snapshot.error.toString(), textAlign: TextAlign.center))); }
         if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
         return Stack(children: [
-          HalaaRoomKit(session: snapshot.data!, renew: _loadSession, updateSeat: _updateSeat, sendGift: _sendGift, serverEndpoint: widget.serverEndpoint, accessToken: widget.accessToken, roomTitle: widget.title, onSignIn: widget.onSignIn),
+          HalaaRoomKit(session: snapshot.data!, renew: _loadSession, updateSeat: _updateSeat, sendGift: _sendGift, serverEndpoint: widget.serverEndpoint, accessToken: widget.accessToken, roomTitle: widget.title, onSignIn: widget.onSignIn, saveRoomConfig: _saveRoomConfig),
           const HalaaAnimationOverlay(),
         ]);
       }),

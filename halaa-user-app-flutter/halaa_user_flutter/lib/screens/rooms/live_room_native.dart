@@ -24,6 +24,7 @@ class HalaaRoomKit extends StatefulWidget {
   final Future<String> Function()? accessToken;
   final String roomTitle;
   final VoidCallback? onSignIn;
+  final Future<void> Function(Map<String, dynamic> config)? saveRoomConfig;
 
   const HalaaRoomKit({
     super.key,
@@ -35,6 +36,7 @@ class HalaaRoomKit extends StatefulWidget {
     this.accessToken,
     this.roomTitle = '',
     this.onSignIn,
+    this.saveRoomConfig,
   });
 
   @override
@@ -46,6 +48,7 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   Timer? _seatHeartbeat;
   int? _selfSeat;
   Map<int, ZegoUIKitUser> _takenSeats = const {};
+  Map<String, dynamic> _configOverride = const {};
   late final ZegoUIKitPrebuiltLiveAudioRoomConfig _config;
   late final ZegoUIKitPrebuiltLiveAudioRoomEvents _events;
 
@@ -58,9 +61,12 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
   }
 
   bool get _canPublish => widget.session['canPublish'] == true;
-  Map<String, dynamic> get _roomConfig => widget.session['roomConfig'] is Map
-      ? Map<String, dynamic>.from(widget.session['roomConfig'] as Map)
-      : const <String, dynamic>{};
+  Map<String, dynamic> get _roomConfig => {
+        ...(widget.session['roomConfig'] is Map
+            ? Map<String, dynamic>.from(widget.session['roomConfig'] as Map)
+            : const <String, dynamic>{}),
+        ..._configOverride,
+      };
   bool _configFlag(String key, {bool fallback = true}) =>
       _roomConfig[key] is bool ? _roomConfig[key] as bool : fallback;
   int get _micCount {
@@ -244,34 +250,80 @@ class _HalaaRoomKitState extends State<HalaaRoomKit> {
 
   void _openSettingsSheet(BuildContext context) {
     String flag(bool value) => value ? 'مفعّل' : 'متوقف';
+    final editable = _isHost && widget.saveRoomConfig != null;
+    var allowChat = _configFlag('allowChat');
+    var allowGifts = _configFlag('allowGifts');
+    var allowGuestMic = _configFlag('allowGuestMic');
+    var allowGuestEntry = _configFlag('allowGuestEntry');
+    var saving = false;
     showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('إعدادات الغرفة',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            ListTile(title: const Text('عدد المقاعد'), trailing: Text('$_micCount')),
-            ListTile(title: const Text('الدردشة'), trailing: Text(flag(_configFlag('allowChat')))),
-            ListTile(title: const Text('الهدايا'), trailing: Text(flag(_configFlag('allowGifts')))),
-            ListTile(title: const Text('مايك الضيوف'), trailing: Text(flag(_configFlag('allowGuestMic')))),
-            ListTile(title: const Text('دخول الضيوف'), trailing: Text(flag(_configFlag('allowGuestEntry')))),
-            ListTile(
-              title: const Text('صلاحيتك'),
-              trailing: Text(_isHost
-                  ? 'مالك/مشرف'
-                  : _canPublish
-                      ? 'متحدث'
-                      : 'مستمع'),
-            ),
-            Text(
-              _isHost
-                  ? 'تعديل هذه الإعدادات من لوحة إدارة هلا، ويُطبق عند دخول الغرفة من جديد.'
-                  : 'إعدادات الغرفة يديرها المالك والمشرفون من لوحة إدارة هلا.',
-              textAlign: TextAlign.center,
-            ),
-          ]),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('إعدادات الغرفة',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ListTile(title: const Text('عدد المقاعد'), trailing: Text('$_micCount')),
+              if (editable) ...[
+                SwitchListTile(title: const Text('الدردشة'), value: allowChat,
+                    onChanged: (v) => setLocal(() => allowChat = v)),
+                SwitchListTile(title: const Text('الهدايا'), value: allowGifts,
+                    onChanged: (v) => setLocal(() => allowGifts = v)),
+                SwitchListTile(title: const Text('مايك الضيوف'), value: allowGuestMic,
+                    onChanged: (v) => setLocal(() => allowGuestMic = v)),
+                SwitchListTile(title: const Text('دخول الضيوف'), value: allowGuestEntry,
+                    onChanged: (v) => setLocal(() => allowGuestEntry = v)),
+                FilledButton(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          setLocal(() => saving = true);
+                          final config = <String, dynamic>{
+                            'allowChat': allowChat,
+                            'allowGifts': allowGifts,
+                            'allowGuestMic': allowGuestMic,
+                            'allowGuestEntry': allowGuestEntry,
+                          };
+                          try {
+                            await widget.saveRoomConfig!(config);
+                            if (!mounted) return;
+                            setState(() => _configOverride = config);
+                            Navigator.of(ctx).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                                content: Text('حُفظت إعدادات الغرفة، وتُطبق كاملة عند دخول الغرفة من جديد')));
+                          } catch (error) {
+                            if (!ctx.mounted) return;
+                            setLocal(() => saving = false);
+                            ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+                                content: Text(error.toString().replaceFirst('Bad state: ', ''))));
+                          }
+                        },
+                  child: Text(saving ? 'جارٍ الحفظ…' : 'حفظ الإعدادات'),
+                ),
+              ] else ...[
+                ListTile(title: const Text('الدردشة'), trailing: Text(flag(_configFlag('allowChat')))),
+                ListTile(title: const Text('الهدايا'), trailing: Text(flag(_configFlag('allowGifts')))),
+                ListTile(title: const Text('مايك الضيوف'), trailing: Text(flag(_configFlag('allowGuestMic')))),
+                ListTile(title: const Text('دخول الضيوف'), trailing: Text(flag(_configFlag('allowGuestEntry')))),
+              ],
+              ListTile(
+                title: const Text('صلاحيتك'),
+                trailing: Text(_isHost
+                    ? 'مالك/مشرف'
+                    : _canPublish
+                        ? 'متحدث'
+                        : 'مستمع'),
+              ),
+              Text(
+                _isHost
+                    ? 'أنت مالك هذه الغرفة، ويمكنك تعديل إعداداتها من هنا أو من لوحة إدارة هلا.'
+                    : 'إعدادات الغرفة يديرها المالك والمشرفون.',
+                textAlign: TextAlign.center,
+              ),
+            ]),
+          ),
         ),
       ),
     );
